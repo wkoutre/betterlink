@@ -1,8 +1,9 @@
 import ApplicationServices
 
 /// One walk over a browser window's own chrome for its tab groups and
-/// toolbars (and, when asked, its lists): a few dozen elements, pages skipped. The tab takeover (where the
-/// tab strip is, `TabStripTakeover.read`) and the kind of window it is
+/// toolbars (and, when asked, its lists): a few dozen elements, pages
+/// skipped. The tab takeover (where the tab strip is,
+/// `TabStripTakeover.read`) and the kind of window it is
 /// (`AXWindow.tabs(in:)`) both read a window through this one walk, so the two
 /// can't come to see different windows.
 ///
