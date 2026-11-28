@@ -3,9 +3,10 @@ import Testing
 @testable import BetterlinkCore
 
 /// Readings taken live on 2026-11-25 with throwaway profiles, Chrome for
-/// Testing 158 and Brave 158 alike, and from Dia read only. Every window here
-/// is an AXWindow/AXStandardWindow with close, minimize, zoom and full screen
-/// buttons. A tab group is an AXTabGroup, a tab an AXTabButton in one.
+/// Testing 158 and Brave 158 alike, and from Dia 1.58.2 read only on
+/// 2026-11-28. Every window here is an AXWindow/AXStandardWindow with close,
+/// minimize, zoom and full screen buttons. A group of tabs is an AXTabGroup,
+/// or an AXList as in Dia; a tab an AXTabButton in one.
 @Suite struct WindowKindsTests {
     typealias R = WindowKinds.Reading
 
@@ -17,8 +18,12 @@ import Testing
     let popup = R(tabGroups: 0, tabs: 0)
     /// --app=URL, and DevTools on its own: neither tabs nor toolbar.
     let appWindow = R(tabGroups: 0, tabs: 0)
-    /// Dia's own browser window: about 82 elements, none of them a tab group.
-    let dia = R(tabGroups: 0, tabs: 0)
+    /// A window of a browser that shows its tabs in no group the walk knows:
+    /// what every Dia window read as while only tab groups counted.
+    let untabbed = R(tabGroups: 0, tabs: 0)
+    /// Dia's own browser window (bigBrowserWindow_…): its sidebar's tabs are
+    /// AXRadioButton/AXTabButton in an AXList/AXCollectionList.
+    let dia = R(tabGroups: 1, tabs: 1)
 
     /// As many looks without tabs as a window gets before it is not one.
     let looks = 1 + WindowKinds.waits.count
@@ -79,10 +84,10 @@ import Testing
         #expect(k.kind(of: 2) == .browser)
     }
 
-    /// Dia: no window of it shows a tab group, so none is taken away.
+    /// A browser whose windows show no group of tabs, so none is taken away.
     @Test func aBrowserNeverSeenWithTabsKeepsEveryWindow() {
         var k = WindowKinds()
-        for _ in 0..<20 { k.saw([1: dia, 2: dia]) }
+        for _ in 0..<20 { k.saw([1: untabbed, 2: untabbed]) }
         #expect(!k.readable)
         #expect(k.kind(of: 1) == .browser && k.kind(of: 2) == .browser)
         #expect(k.wait(for: 1) == nil)
@@ -145,10 +150,10 @@ import Testing
         // It gets the focus: named, it gets its looks afresh.
         k.startOver(2)
         #expect(k.needsLook(2))
-        // In a browser never seen with tabs (Dia) a new window is read, to
+        // In a browser never seen with tabs a new window is read, to
         // learn whether the browser shows them after all.
         var d = WindowKinds()
-        d.saw([1: dia])
+        d.saw([1: untabbed])
         #expect(d.needsLook(1) && d.needsLook(2))
         #expect(!d.isNew(1) && d.isNew(2))
     }
@@ -181,12 +186,13 @@ import Testing
         #expect(k.kind(of: 3) == .browser)
     }
 
-    /// A native tab view reads as a tab group with tabs too. Should one of
-    /// Dia's windows ever show one (a settings window, a sheet), Dia's real
-    /// windows, which show none, must not lose their sidebars for it.
+    /// A native tab view reads as a tab group with tabs too. Should a window
+    /// of a browser whose real windows show no group of tabs ever show one (a
+    /// settings window, a sheet), its real windows must not lose their
+    /// sidebars for it.
     @Test func aBrowserWhereANormalWindowShowsNoTabsIsNotOneTabsCanTell() {
         var k = WindowKinds()
-        k.saw([1: dia, 2: dia])
+        k.saw([1: untabbed, 2: untabbed])
         k.said([1: .normal])
         k.saw([9: R(tabGroups: 1, tabs: 3)])
         // For now it looks like a browser that shows its tabs.
@@ -197,7 +203,7 @@ import Testing
         for look in 1...looks {
             #expect(k.wait(for: 1) != nil, "before look \(look)")
             #expect(k.kind(of: 1) == .browser)
-            k.saw([1: dia, 2: dia])
+            k.saw([1: untabbed, 2: untabbed])
         }
         // It showed none: tabs don't tell this browser's windows apart.
         #expect(!k.readable)
@@ -211,18 +217,18 @@ import Testing
     @Test func theSameHoldsWhenTheWordComesAfterTheLooks() {
         var k = WindowKinds()
         k.saw([9: R(tabGroups: 1, tabs: 3)])
-        for _ in 1...looks { k.saw([1: dia, 2: dia]) }
+        for _ in 1...looks { k.saw([1: untabbed, 2: untabbed]) }
         #expect(k.kind(of: 1) == .notBrowser && k.kind(of: 2) == .notBrowser)
         k.said([1: .normal])
         #expect(!k.readable)
         #expect(k.kind(of: 1) == .browser && k.kind(of: 2) == .browser)
     }
 
-    /// Dia with the extension: the palette is a popup to the browser, and
-    /// that is all there is to tell it by.
+    /// A browser whose windows show no group of tabs, with the extension: the
+    /// palette is a popup to the browser, and that is all there is to tell it by.
     @Test func aWindowTheExtensionCallsAPopupIsNotABrowserWindow() {
         var k = WindowKinds()
-        k.saw([1: dia, 2: dia])
+        k.saw([1: untabbed, 2: untabbed])
         #expect(k.kind(of: 1) == .browser && k.kind(of: 2) == .browser)
         k.said([1: .normal, 2: .other])
         #expect(k.kind(of: 1) == .browser)
@@ -252,7 +258,7 @@ import Testing
     @Test func anEventThatStartsAWindowOverForgetsAWordThatItIsAPopup() {
         var k = WindowKinds()
         k.listening = true
-        k.saw([1: dia])
+        k.saw([1: untabbed])
         k.said([1: .other])
         #expect(k.kind(of: 1) == .notBrowser)
         k.startOver(1)
@@ -275,14 +281,14 @@ import Testing
     @Test func whereTabsCantTellANewWindowWaitsForTheExtensionsWordWhileItIsConnected() {
         var k = WindowKinds()
         k.listening = true
-        k.saw([1: dia])
+        k.saw([1: untabbed])
         #expect(k.kind(of: 1) == .unknown && k.awaitsWord(1))
         // Waiting for a word is not looking again.
         #expect(k.wait(for: 1) == nil)
         k.said([1: .other])
         #expect(k.kind(of: 1) == .notBrowser && !k.awaitsWord(1))
         // No word in time: a browser window, as before. A late word still counts.
-        k.saw([2: dia])
+        k.saw([2: untabbed])
         k.waited(2)
         #expect(k.kind(of: 2) == .browser && !k.awaitsWord(2))
         k.said([2: .other])
@@ -297,7 +303,7 @@ import Testing
         #expect(a.kind(of: 1) == .notBrowser)
         // Without the extension nothing is waited for.
         var d = WindowKinds()
-        d.saw([1: dia])
+        d.saw([1: untabbed])
         #expect(d.kind(of: 1) == .browser && !d.awaitsWord(1))
         // Where tabs do tell, a look decides and no word is waited for.
         var c = WindowKinds()
@@ -312,7 +318,7 @@ import Testing
     @Test func aClosedWindowLeavesNeitherItsWordNorItsWaitBehind() {
         var k = WindowKinds()
         k.listening = true
-        k.saw([1: dia, 2: dia, 3: dia])
+        k.saw([1: untabbed, 2: untabbed, 3: untabbed])
         k.said([1: .other])
         k.waited(2)
         #expect(k.kind(of: 1) == .notBrowser && k.kind(of: 2) == .browser && k.awaitsWord(3))
@@ -341,5 +347,38 @@ import Testing
         #expect(k.kind(of: 2) == .notBrowser)
         k.keep([])
         #expect(k.kind(of: 2) == .unknown)
+    }
+
+    /// Where tabs are kept: a tab group, or a list (Dia). Nothing else of a
+    /// window's chrome counts, a toolbar with an address field included (a
+    /// popup has one).
+    @Test func tabsAreKeptInATabGroupOrAList() {
+        #expect(R.holdsTabs(role: "AXTabGroup"))
+        #expect(R.holdsTabs(role: "AXList"))
+        for role in ["AXToolbar", "AXGroup", "AXScrollArea", "AXWebArea", "AXUnknown", "AXWindow"] {
+            #expect(!R.holdsTabs(role: role))
+        }
+    }
+
+    /// Nick, 2026-11-28: in Dia a sidebar attached to Traveler's palette, a
+    /// popup window. Read as tab groups alone, no Dia window showed tabs, so
+    /// a popup only the extension's word could tell, and none came. Read with
+    /// lists, Dia's browser window shows its tabs, and a palette beside it
+    /// gets none of its looks' worth and no sidebar, with or without the
+    /// extension.
+    @Test func inDiaAPaletteBesideABrowserWindowGetsNoSidebar() {
+        for listening in [false, true] {
+            var k = WindowKinds()
+            k.listening = listening
+            k.saw([1: dia, 2: popup])
+            #expect(k.readable)
+            #expect(k.kind(of: 1) == .browser && !k.awaitsWord(1))
+            #expect(k.kind(of: 2) == .unknown && !k.awaitsWord(2))
+            for _ in 1..<looks { k.saw([2: popup]) }
+            #expect(k.kind(of: 2) == .notBrowser)
+            // No word ever came for the palette: it stays one.
+            k.waited(2)
+            #expect(k.kind(of: 2) == .notBrowser)
+        }
     }
 }

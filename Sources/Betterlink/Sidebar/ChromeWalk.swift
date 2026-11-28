@@ -1,7 +1,7 @@
 import ApplicationServices
 
 /// One walk over a browser window's own chrome for its tab groups and
-/// toolbars: a few dozen elements, pages skipped. The tab takeover (where the
+/// toolbars (and, when asked, its lists): a few dozen elements, pages skipped. The tab takeover (where the
 /// tab strip is, `TabStripTakeover.read`) and the kind of window it is
 /// (`AXWindow.tabs(in:)`) both read a window through this one walk, so the two
 /// can't come to see different windows.
@@ -32,7 +32,13 @@ final class ChromeWalk {
     /// outermost first and without looking inside one. `found` says whether to
     /// go on. False when the window couldn't be read, or its browser stopped
     /// answering before the end: what was found then is not the whole window.
-    func run(_ window: AXUIElement, found: (_ role: String, _ element: AXUIElement, _ children: [AXUIElement]) -> Bool) -> Bool {
+    ///
+    /// `lists`: each list (AXList) is handed over too, where a browser can keep
+    /// its tabs (Dia 1.58: its sidebar's tabs are AXTabButtons in an AXList,
+    /// with no tab group anywhere). A list is looked inside as well, since
+    /// one need not hold tabs.
+    func run(_ window: AXUIElement, lists: Bool = false,
+             found: (_ role: String, _ element: AXUIElement, _ children: [AXUIElement]) -> Bool) -> Bool {
         var readWindow = false, stopped = false
         func walk(_ e: AXUIElement, _ depth: Int) {
             seen += 1
@@ -41,6 +47,10 @@ final class ChromeWalk {
             if p.role == "AXWebArea" { return }
             if p.role == kAXTabGroupRole as String || p.role == kAXToolbarRole as String {
                 if !found(p.role, e, p.children) { stopped = true }
+                return
+            }
+            if lists, p.role == kAXListRole as String, !found(p.role, e, p.children) {
+                stopped = true
                 return
             }
             for c in p.children { walk(c, depth + 1) }
