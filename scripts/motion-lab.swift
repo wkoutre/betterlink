@@ -425,10 +425,10 @@ func cocoa(_ r: CGRect) -> NSRect {
 
 // MARK: - Pictures
 
-struct Capturer {
+@MainActor final class Capturer {
     var window: SCWindow?
 
-    mutating func lookup(_ wid: CGWindowID) async -> Double {
+    func lookup(_ wid: CGWindowID) async -> Double {
         let t = now()
         let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         window = content?.windows.first { $0.windowID == wid }
@@ -939,7 +939,7 @@ func percentile(_ xs: [Double], _ p: Double) -> Double {
 let options = Options.parse()
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-let lab = Lab(options)
+let lab = MainActor.assumeIsolated { Lab(options) }
 Task { @MainActor in
     await lab.run()
     exit(0)
