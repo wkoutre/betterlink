@@ -85,9 +85,13 @@ public enum SidebarSeam {
     /// Beside a window: the sidebar's body, its two outer corners drawn as
     /// the window's own corner (`corner.window`), and at the seam the two
     /// notches (`corner.notch`). During a slide: only the strip from `reveal`
-    /// (x in pixels) to the outer edge, no notches. A panel too small for
-    /// its corners is a plain rect.
-    public static func mask(width: Int, height: Int, side: SidebarSide, reach: Int, corner: CornerPixels, reveal: CGFloat?) -> [CGRect] {
+    /// (x in pixels) to the outer edge; with the notches at that line when
+    /// the window's edge is there (`windowAtLine`), so the corner its rounded
+    /// edge leaves open is filled all the way through the slide instead of
+    /// all at once at its end (Nick's Dia recording, 2026-11-28). A panel
+    /// too small for its corners is a plain rect.
+    public static func mask(width: Int, height: Int, side: SidebarSide, reach: Int, corner: CornerPixels, reveal: CGFloat?,
+                            windowAtLine: Bool = false) -> [CGRect] {
         let w = CGFloat(width), n = corner.side
         // The body's span, and which of its ends (the outer one) is rounded.
         var x0: CGFloat = 0, x1 = w
@@ -139,6 +143,11 @@ public enum SidebarSeam {
         }
         if left { block(corner.window, within: x0, x1) { x0 + CGFloat($0) } }
         if right { block(corner.window, within: x0, x1) { x1 - 1 - CGFloat($0) } }
+        if reveal != nil, windowAtLine {
+            // The window's edge at the line, on whole pixels as at rest: its corner's notch beside it.
+            if side == .right { let line = x0.rounded(); block(corner.notch, within: 0, line) { line - 1 - CGFloat($0) } }
+            else { let line = x1.rounded(); block(corner.notch, within: line, w) { line + CGFloat($0) } }
+        }
         if reveal == nil, reach >= n {
             // Pixel `i` of the notch lies `i` pixels into the window from the seam.
             if side == .right { block(corner.notch, within: 0, x0) { x0 - 1 - CGFloat($0) } }
