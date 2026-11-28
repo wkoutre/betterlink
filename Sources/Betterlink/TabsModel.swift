@@ -98,6 +98,12 @@ final class TabsModel: ObservableObject {
         }
     }
 
+    /// Asks these sessions for a fresh list, without icons: where each
+    /// window is and which has the focus, as on a new connection.
+    func recheck(_ ids: [String]) {
+        for s in sessions where ids.contains(s.id) { hub?.send(.refresh(), to: s.socketPath) }
+    }
+
     /// What the Sidebar page says under a browser's row: which of its
     /// profiles have the Tabs extension connected, and on what version.
     func connections(_ b: Browser) -> ExtensionConnections {
