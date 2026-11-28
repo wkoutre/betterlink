@@ -178,7 +178,19 @@ final class SidebarInstance: ObservableObject {
 
     /// The shortcut and the menu item: hide the sidebar, the browser taking the
     /// pair's frame, or show it in the browser's frame.
+    /// Temporary trace (show tail timeline): when the last press was, what the window server showed last,
+    /// and whether this slide's end without its browser has been logged.
+    private var tailT0 = CACurrentMediaTime()
+    private var tailSeen: CGRect?
+    private var tailSlideEnded = false
+    private func tail(_ s: @autoclosure () -> String) {
+        guard DragTrace.enabled else { return }
+        DragTrace.log(String(format: "tail +%.1f ms: ", (CACurrentMediaTime() - tailT0) * 1000) + s())
+    }
+
     func toggle() {
+        tailT0 = CACurrentMediaTime(); tailSeen = nil; tailSlideEnded = false
+        tail("toggle, hidden \(hidden) -> \(!hidden)")
         refitWait = nil
         systemSlack = 0
         DragTrace.log("toggle: window \(window.number) hidden \(hidden) -> \(!hidden)")
@@ -413,9 +425,10 @@ final class SidebarInstance: ObservableObject {
     /// so someone else's change meanwhile ends it as it ends any steps.
     /// `settling`: every size held still before it counts (`WindowSteps.settles`).
     private func resend(_ frame: CGRect, watching: Bool, settling: Bool = false, then: @escaping () -> Void = {}) {
+        tail("resend start \(frame) watching \(watching) settling \(settling), on screen \(onScreenFrame)")
         steps = WindowSteps(target: frame, keep: nil, resends: true, watches: watching, settles: settling)
         steps?.slack = systemSlack
-        afterSteps = then
+        afterSteps = { [weak self] in self?.tail("resend end"); then() }
         stepWindow()
         runTicker()
     }
@@ -474,12 +487,17 @@ final class SidebarInstance: ObservableObject {
     }
 
     private func stepWindow() {
+        if DragTrace.enabled, glide != nil || steps != nil {
+            let seen = onScreenFrame
+            if seen != tailSeen { tail("on screen \(seen)"); tailSeen = seen }
+        }
         if var g = glide {
             let now = clock()
             let q = slideRun.map { $0.slide.progress(at: now) } ?? 1
             let end = slideRun.map { $0.slide.done(at: now) } ?? true
             var call = g.step(seen: onScreenFrame, now: now, progress: q, end: end, deadline: glideDeadline)
             let sending = call != nil
+            if sending { tail(String(format: "glide frame, progress %.3f, end \(end)", q)) }
             // Test flag (BETTERLINK_GLIDE_VIA_TABS=1): the frame's calls go to the browser as one
             // `chrome.windows.update` through the Tabs extension, so both edges move in the same frame. Each
             // call is taken as landing whole; the steps that end the motion still go through Accessibility.
@@ -496,12 +514,14 @@ final class SidebarInstance: ObservableObject {
                         call = g.next(width: nil, unanswered: false)
                     }
                 }
+                tail("glide bounds via Tabs \(f) (top-left)")
                 TabsModel.shared.send(.bounds(windowId: route.window, left: f.minX, top: f.minY, width: f.width, height: f.height), to: route.session)
             }
             // Every call of a frame in one go, within one display refresh: a size and a position sent
             // together land as one frame. The width read back after a size places the far edge.
             while let c = call {
                 holdFlag()
+                tail("glide call \(c)")
                 AXWindow.send(c, to: window.handle)
                 var w: CGFloat?, unanswered = false
                 // Read back at once. A read that got no answer in time (the browser busy) is no width: the window
@@ -525,6 +545,7 @@ final class SidebarInstance: ObservableObject {
             glide = nil
             // Slow: this motion's rest is the steps', and the next probes again. Never for good.
             if g.slow { setsInstant = false } else if g.proven { setsInstant = true }
+            tail("glide ends: \(g.interrupted ? "interrupted" : g.slow ? "slow" : g.capped ? "capped" : "done")")
             DragTrace.log("glide: window \(window.number) \(g.interrupted ? "moved by someone else" : g.slow ? "slow: sets animated or late (\(g.late) late frames in a row), this motion only" : g.capped ? "capped" : "done") at \(onScreenFrame)")
             let make = glideSteps
             glideSteps = nil
@@ -539,10 +560,12 @@ final class SidebarInstance: ObservableObject {
         }
         guard var s = steps else { return }
         if let call = s.step(seen: onScreenFrame, now: clock()) {
+            tail("steps call \(call)\(s.resends ? " (resend)" : "")")
             holdFlag()
             AXWindow.send(call, to: window.handle)
         }
         guard s.done else { steps = s; return }
+        tail("steps done\(s.resends ? " (resend)" : ""), capped \(s.capped), stopped short \(s.stoppedShort)")
         DragTrace.log("steps: window \(window.number) to \(s.target) done at \(onScreenFrame)\(s.capped ? ", capped" : "")\(s.interrupted ? ", interrupted" : "")\(s.stoppedShort ? ", stopped short" : "")")
         steps = nil
         if s.landedAtOnce { setsInstant = true }
@@ -729,6 +752,10 @@ final class SidebarInstance: ObservableObject {
         }
         panel.reveal(to: seam, atWindow: atWindow)
         run.frames += 1
+        if DragTrace.enabled, run.slide.done(at: now), !tailSlideEnded, steps != nil || glide != nil {
+            tailSlideEnded = true
+            tail("slide's own motion done, waiting for the browser: steps \(steps != nil), glide \(glide != nil)")
+        }
         guard run.slide.done(at: now), steps == nil, glide == nil else { slideRun = run; return runTicker() }
         run.slide.settle(at: now)
         slideRun = nil
@@ -736,6 +763,7 @@ final class SidebarInstance: ObservableObject {
     }
 
     private func finishSlide(_ run: SlideRun) {
+        tail("finishSlide")
         let ms = (CACurrentMediaTime() - run.started) * 1000
         let out = run.slide.phase == .hidden
         let asked = out ? run.hiddenWindow : run.shownWindow
@@ -767,6 +795,7 @@ final class SidebarInstance: ObservableObject {
         guard var o = opening, steps == nil else { return }
         let side = sidebar.side
         let real = onScreenFrame
+        tail("answer, on screen \(real)")
         // Past the cap: a browser slower than that, or one that never took the size.
         if lastCapped { return refuse(o, real: real, .noSize) }
         // Took part and stopped: as far as it goes. (Not moved at all and taken as stopped, `stops` already says so.)
