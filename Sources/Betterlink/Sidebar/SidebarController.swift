@@ -527,6 +527,7 @@ final class SidebarController: ObservableObject {
         let before = pairing.byFocus, was = found
         let others = WindowPairing.unlisted(server, followed: Set(followed.map(\.number)))
         found = pairing.update(windows, others: others, in: sessions, now: CACurrentMediaTime())
+        reportLost(windows, was: was, others: others, now: CACurrentMediaTime())
         checkUnseen(windows, others: others, now: CACurrentMediaTime())
         if DragTrace.enabled {
             let numbers = Dictionary(followed.map { ($0.id, $0.number) }, uniquingKeysWith: { a, _ in a })
@@ -560,6 +561,27 @@ final class SidebarController: ObservableObject {
     /// When each session was last asked for a fresh list because of that.
     private var rechecked: [String: Double] = [:]
     private var lastUnseenReport = -Double.infinity
+    private var lastLostReport = -Double.infinity
+
+    /// A shown sidebar whose pairing let go while its window is still
+    /// followed (Nick, macOS 27, Dia: every tab click blanked the sidebar
+    /// for a moment until it was hidden and shown) writes what the pairing
+    /// saw, at most every `UnseenRecovery.again`, so the cause can be read off.
+    private func reportLost(_ windows: [WindowPairing.Window], was: [Int: WindowPairing.Found], others: [Int: [WindowBounds]],
+                            now: Double) {
+        var lost: [Int: WindowPairing.Hit] = [:]
+        for w in windows where instances[w.id]?.isShown == true {
+            guard case .window(let hit)? = was[w.id] else { continue }
+            if case .window? = found[w.id] { continue }
+            lost[w.id] = hit
+        }
+        guard !lost.isEmpty else { return }
+        DragTrace.log("lost: \(lost.count) shown sidebar(s) let go of their browser window")
+        guard now - lastLostReport >= UnseenRecovery.again - 1e-9 else { return }
+        lastLostReport = now
+        UnseenReport.write(reason: "lost", windows: windows, stuck: [], lost: lost, others: others, sessions: sessions,
+                           byFocus: pairing.byFocus)
+    }
     private var unseenLook: DispatchWorkItem?
 
     /// A shown sidebar that has said "can't see this window's tabs" for
@@ -588,8 +610,8 @@ final class SidebarController: ObservableObject {
         }
         if plan.report {
             lastUnseenReport = now
-            UnseenReport.write(windows: windows, stuck: Set(stuck.map(\.id)), others: others, sessions: sessions,
-                               byFocus: pairing.byFocus)
+            UnseenReport.write(reason: "unseen", windows: windows, stuck: Set(stuck.map(\.id)), others: others,
+                               sessions: sessions, byFocus: pairing.byFocus)
         }
         if let at = plan.lookAgainAt {
             let work = DispatchWorkItem { [weak self] in self?.pair() }
