@@ -26,6 +26,12 @@ public struct TabStore: Equatable, Sendable {
     public private(set) var tabs: [Int: Tab] = [:]
     public private(set) var lastSeq: Int = 0
     public private(set) var hasSnapshot = false
+    /// Whether the browser has said where a window moved to (a `windowBounds`
+    /// event). Dia never does (1.58, read on Nick's laptop: no event when a
+    /// window was dragged or resized), so where its windows are is known only
+    /// from a snapshot, which is asked for when one comes to rest
+    /// (`PlaceRefresh`).
+    public private(set) var tellsMoves = false
 
     public init() {}
 
@@ -195,6 +201,7 @@ public struct TabStore: Equatable, Sendable {
             guard let wid = m.windowId, windows[wid] != nil,
                   let b = WindowBounds(left: m.left, top: m.top, width: m.width, height: m.height) else { return }
             windows[wid]!.bounds = b
+            tellsMoves = true
         case "windowRemoved":
             guard let wid = m.windowId else { return }
             for id in windows[wid]?.tabIds ?? [] { tabs[id] = nil }

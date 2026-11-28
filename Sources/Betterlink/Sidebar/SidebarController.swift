@@ -413,6 +413,13 @@ final class SidebarController: ObservableObject {
     }
 
     private func settled(_ t: WindowTracker.Target) {
+        // A browser that never says where its windows moved is asked now
+        // (`PlaceRefresh`); its answer pairs again when it comes.
+        let ask = PlaceRefresh.sessions(pid: Int(t.pid), app: t.appName, in: sessions)
+        if !ask.isEmpty {
+            DragTrace.log("places: \(t.appName) never says where its windows moved, asking \(ask.count) session(s)")
+            TabsModel.shared.refresh(ask)
+        }
         guard let i = instances[t.id] else {
             if awaiting[t.id] != nil { pair(countingWindows: true) }
             return
@@ -558,15 +565,13 @@ final class SidebarController: ObservableObject {
 
     /// Since when each shown sidebar has said it can't see its window's tabs.
     private var unseenSince: [Int: Double] = [:]
-    /// When each session was last asked for a fresh list because of that.
-    private var rechecked: [String: Double] = [:]
     private var lastUnseenReport = -Double.infinity
     private var lastLostReport = -Double.infinity
 
     /// A shown sidebar whose pairing let go while its window is still
     /// followed (Nick, macOS 27, Dia: every tab click blanked the sidebar
     /// for a moment until it was hidden and shown) writes what the pairing
-    /// saw, at most every `UnseenRecovery.again`, so the cause can be read off.
+    /// saw, at most every `UnseenReporting.again`, so the cause can be read off.
     private func reportLost(_ windows: [WindowPairing.Window], was: [Int: WindowPairing.Found], others: [Int: [WindowBounds]],
                             now: Double) {
         var lost: [Int: WindowPairing.Hit] = [:]
@@ -577,7 +582,7 @@ final class SidebarController: ObservableObject {
         }
         guard !lost.isEmpty else { return }
         DragTrace.log("lost: \(lost.count) shown sidebar(s) let go of their browser window")
-        guard now - lastLostReport >= UnseenRecovery.again - 1e-9 else { return }
+        guard now - lastLostReport >= UnseenReporting.again - 1e-9 else { return }
         lastLostReport = now
         UnseenReport.write(reason: "lost", windows: windows, stuck: [], lost: lost, others: others, sessions: sessions,
                            byFocus: pairing.byFocus)
@@ -585,12 +590,9 @@ final class SidebarController: ObservableObject {
     private var unseenLook: DispatchWorkItem?
 
     /// A shown sidebar that has said "can't see this window's tabs" for
-    /// `UnseenRecovery.grace` while its browser is connected asks that
-    /// browser's sessions for a fresh list: what a restart of betterlink
-    /// brought, which put it right (Nick on 0.3.47, macOS 27, Dia with two
-    /// profiles). And it writes what the pairing saw to
-    /// ~/Library/Logs/betterlink/sidebar-unseen.json, so the next time it
-    /// happens the cause can be read off.
+    /// `UnseenReporting.grace` while its browser is connected writes what the
+    /// pairing saw to ~/Library/Logs/betterlink/sidebar-unseen.json, so the
+    /// cause can be read off (`UnseenReport`).
     private func checkUnseen(_ windows: [WindowPairing.Window], others: [Int: [WindowBounds]], now: Double) {
         let stuck = windows.filter { found[$0.id] == .unseen && instances[$0.id]?.isShown == true }
         unseenSince = unseenSince.filter { id, _ in stuck.contains { $0.id == id } }
@@ -598,16 +600,7 @@ final class SidebarController: ObservableObject {
         unseenLook?.cancel()
         unseenLook = nil
         guard !stuck.isEmpty else { return }
-        let plan = UnseenRecovery.plan(stuck: stuck.map { w in
-            (since: unseenSince[w.id] ?? now,
-             sessions: WindowPairing.candidates(pid: w.pid, app: w.app, in: sessions).map(\.id))
-        }, rechecked: rechecked, lastReport: lastUnseenReport, now: now)
-        for id in plan.recheck { rechecked[id] = now }
-        rechecked = rechecked.filter { id, _ in sessions.contains { $0.id == id } }
-        if !plan.recheck.isEmpty {
-            DragTrace.log("unseen: asking \(plan.recheck.count) session(s) for a fresh list")
-            TabsModel.shared.recheck(plan.recheck)
-        }
+        let plan = UnseenReporting.plan(stuck: stuck.map { unseenSince[$0.id] ?? now }, lastReport: lastUnseenReport, now: now)
         if plan.report {
             lastUnseenReport = now
             UnseenReport.write(reason: "unseen", windows: windows, stuck: Set(stuck.map(\.id)), others: others,
