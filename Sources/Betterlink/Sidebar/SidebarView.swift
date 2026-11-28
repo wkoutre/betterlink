@@ -103,12 +103,10 @@ struct SidebarView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: DS.Space.space2) {
                             favorites(profile, m, windowTabs, several)
-                            // Lazy, though it makes the rows that come into view as a
-                            // folder opens or closes where they end up, at once (they show
-                            // over the rows still moving): with a plain VStack every row
-                            // moves together, but VoiceOver can no longer open a row's
-                            // menu (AXShowMenu fails, measured on macOS 26).
-                            LazyVStack(alignment: .leading, spacing: 1) {
+                            // Not lazy: a LazyVStack makes the rows that come into view as a
+                            // folder opens or closes where they end up, at once, over the rows
+                            // still sliding. Every row of an open folder is built with the panel.
+                            VStack(alignment: .leading, spacing: 1) {
                                 ForEach(profile.items) { item in
                                     node(item, depth: 0, profile, m, windowTabs, several).transition(Motion.reveal(reduceMotion))
                                 }
@@ -122,7 +120,8 @@ struct SidebarView: View {
                             } line: {
                                 newTabField(m)
                             }
-                            LazyVStack(alignment: .leading, spacing: 1) {
+                            // Not lazy either, for the same reason: closing a folder brings tab rows up from below.
+                            VStack(alignment: .leading, spacing: 1) {
                                 // Tabs that are open saved links show in their folder instead.
                                 ForEach(loose) { tab in
                                     SkipUnchanged(key: rowKey(tab, profile, m, order, several)) {
@@ -156,8 +155,14 @@ struct SidebarView: View {
                         // Room for the bar that says what is picked, so it never covers the last rows.
                         .padding(.bottom, DS.Space.space4 + (selection.isEmpty ? 0 : Self.selectionBarRoom))
                         .frame(maxWidth: .infinity, alignment: .topLeading)
-                        .contentShape(Rectangle())
-                        .contextMenu { Button("New Folder") { newFolder(in: nil, profile) } }
+                        // The list's own menu, for a right-click between the rows. Behind them, not
+                        // on the list: with the rows in plain VStacks, a menu on the view that holds
+                        // them is the one VoiceOver's Show Menu (AXShowMenu) opens on every row.
+                        .background {
+                            Color.clear
+                                .contentShape(Rectangle())
+                                .contextMenu { Button("New Folder") { newFolder(in: nil, profile) } }
+                        }
                     }
                     // No scroll bar, however macOS is set: with "Show scroll
                     // bars: Always", or a mouse plugged in, it took 17 pt of
