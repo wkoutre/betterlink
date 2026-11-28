@@ -195,6 +195,8 @@ final class SidebarInstance: ObservableObject {
         var hiddenWindow: CGRect
         var shownWindow: CGRect
         var frames = 0, started = CACurrentMediaTime(), worstGap: CGFloat = 0
+        /// For the trace: how far the browser's far edge strayed from where it stays.
+        var worstFar: CGFloat = 0
     }
     private var slideRun: SlideRun?
 
@@ -268,6 +270,16 @@ final class SidebarInstance: ObservableObject {
 
     /// The panel sliding, or the browser being moved.
     var sliding: Bool { slideRun != nil || steps != nil || glide != nil || refitWait != nil }
+
+    /// Test flag: the glide's frames go through the Tabs extension (`Command.bounds`) where it can take them.
+    static let glidesViaTabs = ProcessInfo.processInfo.environment["BETTERLINK_GLIDE_VIA_TABS"] == "1"
+
+    /// Where this window's glide frames go when they go through the Tabs extension: its session and its
+    /// window there. Nil without the flag, or when the extension isn't connected or can't take them.
+    private var tabsRoute: (session: BrowserSession, window: Int)? {
+        guard Self.glidesViaTabs, let m = look.match, m.session.can(.bounds), let id = m.window?.id else { return nil }
+        return (m.session, id)
+    }
 
     /// The browser moved with the slide, frame by frame, its far edge kept
     /// (`WindowGlide`), while its sets land at once; then the steps that end
@@ -468,6 +480,24 @@ final class SidebarInstance: ObservableObject {
             let end = slideRun.map { $0.slide.done(at: now) } ?? true
             var call = g.step(seen: onScreenFrame, now: now, progress: q, end: end, deadline: glideDeadline)
             let sending = call != nil
+            // Test flag (BETTERLINK_GLIDE_VIA_TABS=1): the frame's calls go to the browser as one
+            // `chrome.windows.update` through the Tabs extension, so both edges move in the same frame. Each
+            // call is taken as landing whole; the steps that end the motion still go through Accessibility.
+            if sending, let route = tabsRoute, let h = Displays.primaryHeight {
+                var f = SidebarGeometry.ax(fromCocoa: onScreenFrame, mainScreenHeight: h)
+                while let c = call {
+                    holdFlag()
+                    switch c {
+                    case .size(let r):
+                        f.size = r.size
+                        call = g.next(width: r.width, unanswered: false)
+                    case .position(let r):
+                        f.origin = SidebarGeometry.ax(fromCocoa: r, mainScreenHeight: h).origin
+                        call = g.next(width: nil, unanswered: false)
+                    }
+                }
+                TabsModel.shared.send(.bounds(windowId: route.window, left: f.minX, top: f.minY, width: f.width, height: f.height), to: route.session)
+            }
             // Every call of a frame in one go, within one display refresh: a size and a position sent
             // together land as one frame. The width read back after a size places the far edge.
             while let c = call {
@@ -691,6 +721,8 @@ final class SidebarInstance: ObservableObject {
         if run.hiddenWindow != run.shownWindow, let real = AXWindow.shownFrame(of: window.handle) {
             let edge = run.side == .left ? real.minX : real.maxX
             run.worstGap = max(run.worstGap, abs(edge - inner))
+            let far = run.side == .left ? real.maxX : real.minX
+            run.worstFar = max(run.worstFar, abs(far - (run.side == .left ? run.hiddenWindow.maxX : run.hiddenWindow.minX)))
             seam = SidebarSlide.seam(windowEdge: edge, innerEdge: inner,
                                      hiddenEdge: run.side == .left ? run.hiddenWindow.minX : run.hiddenWindow.maxX, side: run.side)
         }
@@ -708,8 +740,8 @@ final class SidebarInstance: ObservableObject {
         let asked = out ? run.hiddenWindow : run.shownWindow
         // What the window did, as the window server shows it, not what was asked.
         let got = onScreenFrame
-        DragTrace.log(String(format: "slide %@: %d frames in %.0f ms, worst seam gap %.1f pt, window asked %@ got %@ (%@)",
-                             out ? "out" : "in", run.frames, ms, run.worstGap,
+        DragTrace.log(String(format: "slide %@: %d frames in %.0f ms, worst seam gap %.1f pt, worst far edge %.1f pt%@, window asked %@ got %@ (%@)",
+                             out ? "out" : "in", run.frames, ms, run.worstGap, run.worstFar, tabsRoute == nil ? "" : " (via Tabs)",
                              "\(asked)", "\(got)", SidebarGeometry.same(asked, got) ? "as asked" : "not as asked"))
         if out {
             // Ordered out first, then the mask lifted: the whole panel never flashes (`closePanelNow`).

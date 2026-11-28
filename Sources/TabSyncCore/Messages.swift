@@ -155,15 +155,18 @@ public struct Command: Codable, Equatable, Sendable {
     /// snapshot: false leaves the icons out (`refresh()`). An extension
     /// before 0.3.4 sends them anyway.
     public var icons: Bool?
+    /// bounds: the window's frame, screen points from the top left (as Accessibility).
+    public var left: Int?, top: Int?, width: Int?, height: Int?
     public var t: Double
 
     /// Every command. The first four are the ones every extension runs; the
     /// rest arrived with extension 0.2, which lists what it runs in its hello.
-    /// `reloadSelf` arrived with 0.3.
+    /// `reloadSelf` arrived with 0.3, `bounds` with 0.3.5.
     public enum Op: String, CaseIterable, Sendable {
         case snapshot, open, close, activate
         case move, mute, duplicate, reload, navigate, closeMany, newWindow
         case reloadSelf
+        case bounds
 
         /// What an extension that sends no list (0.1) runs.
         public static let original: Set<String> = [Op.snapshot, .open, .close, .activate].reduce(into: []) { $0.insert($1.rawValue) }
@@ -206,6 +209,15 @@ public struct Command: Codable, Equatable, Sendable {
     /// Asks the extension to restart from its files on disk. It does only when
     /// they are another version than the one running (see `ExtensionCopy`).
     public static func reloadSelf() -> Command { Command(.reloadSelf) }
+    /// Sets a window's whole frame in one call (`chrome.windows.update`), in
+    /// screen points from the top left, rounded to whole points: both its
+    /// edges move in the same frame, where two Accessibility calls land apart.
+    public static func bounds(windowId: Int, left: Double, top: Double, width: Double, height: Double) -> Command {
+        var c = Command(.bounds, windowId: windowId)
+        c.left = Int(left.rounded()); c.top = Int(top.rounded())
+        c.width = Int(width.rounded()); c.height = Int(height.rounded())
+        return c
+    }
 }
 
 public func nowMs() -> Double { Date().timeIntervalSince1970 * 1000 }
