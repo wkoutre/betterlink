@@ -99,8 +99,8 @@ final class TabsModel: ObservableObject {
     }
 
     /// Asks these sessions for a fresh list, without icons: where each
-    /// window is and which has the focus, as on a new connection.
-    func recheck(_ ids: [String]) {
+    /// window is and which has the focus (`PlaceRefresh`).
+    func refresh(_ ids: [String]) {
         for s in sessions where ids.contains(s.id) { hub?.send(.refresh(), to: s.socketPath) }
     }
 

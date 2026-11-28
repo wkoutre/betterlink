@@ -4,7 +4,7 @@ import TabSyncCore
 /// What the pairing saw when a sidebar couldn't see its window's tabs, or
 /// lost the browser window it was showing, for a person to send in:
 /// ~/Library/Logs/betterlink/sidebar-unseen.json, replaced each time (at most
-/// every `UnseenRecovery.again`). It stays on this Mac and holds the windows'
+/// every `UnseenReporting.again`). It stays on this Mac and holds the windows'
 /// and active tabs' titles.
 @MainActor
 enum UnseenReport {
