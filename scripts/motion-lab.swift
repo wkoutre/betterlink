@@ -440,13 +440,25 @@ func cocoa(_ r: CGRect) -> NSRect {
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let cfg = SCStreamConfiguration()
         let scale = CGFloat(filter.pointPixelScale)
-        cfg.width = Int(filter.contentRect.width * scale)
-        cfg.height = Int(filter.contentRect.height * scale)
+        // The SCWindow is looked up once, so its frame is the size at lookup time; a window
+        // resized since then would come back on that old canvas. Size the picture to the
+        // window as it is now.
+        let size = currentSize(window.windowID) ?? filter.contentRect.size
+        cfg.sourceRect = CGRect(origin: .zero, size: size)
+        cfg.width = Int(size.width * scale)
+        cfg.height = Int(size.height * scale)
         cfg.showsCursor = false
         cfg.ignoreShadowsSingleWindow = true
         cfg.captureResolution = .best
         return try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
     }
+}
+
+func currentSize(_ wid: CGWindowID) -> CGSize? {
+    guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], wid) as? [[String: Any]])?.first,
+          let b = info[kCGWindowBounds as String] as? [String: CGFloat],
+          let w = b["Width"], let h = b["Height"] else { return nil }
+    return CGSize(width: w, height: h)
 }
 
 func pixels(_ img: CGImage, width: Int) -> (buf: [UInt8], w: Int, h: Int) {
