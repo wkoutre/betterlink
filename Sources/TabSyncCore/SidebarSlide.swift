@@ -68,7 +68,23 @@ public struct SidebarSlide: Equatable, Sendable {
     /// Where the sidebar is revealed up to, given where the window's seam edge
     /// really is (`windowEdge`), where this moment of the slide puts the
     /// sidebar's inner edge, and the window's edge at its full width.
-    public static func seam(windowEdge: CGFloat, innerEdge: CGFloat, hiddenEdge: CGFloat, side: SidebarSide) -> CGFloat {
+    /// `leads`: a show, with the sidebar leading (`showLeads`).
+    public static func seam(windowEdge: CGFloat, innerEdge: CGFloat, hiddenEdge: CGFloat, side: SidebarSide,
+                            leads: Bool = false) -> CGFloat {
+        // Showing, the sidebar may lead: it goes on with the slide over the
+        // window's edge, and the window narrows under it. Following the edge
+        // instead, it is revealed only after each step the window shows, a
+        // display frame late, and the windows behind show through the gap
+        // that step opened: a browser slow to redraw while it is resized (Dia
+        // on macOS 27, 33-67 ms a step, Nick's recording 2026-11-28) moves in
+        // steps of up to 170 pt, and the gap is that wide. A window ahead of
+        // the slide is still followed: the sidebar never leaves a gap. (One
+        // still at its full width hasn't moved: short of it, the sidebar
+        // goes on alone, as below.)
+        if leads {
+            let ahead = side == .left ? windowEdge > innerEdge : windowEdge < innerEdge
+            return ahead && abs(windowEdge - hiddenEdge) > 1 ? windowEdge : innerEdge
+        }
         // The window's real edge, however late the browser is: the sidebar
         // never runs ahead of it. Past the window's full width, where the
         // window never goes, the sidebar goes on alone once the window is there.

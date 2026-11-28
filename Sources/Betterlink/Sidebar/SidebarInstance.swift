@@ -285,6 +285,9 @@ final class SidebarInstance: ObservableObject {
 
     /// Test flag: the glide's frames go through the Tabs extension (`Command.bounds`) where it can take them.
     static let glidesViaTabs = ProcessInfo.processInfo.environment["BETTERLINK_GLIDE_VIA_TABS"] == "1"
+    /// A test flag (Nick, 2026-11-28): on a show, the sidebar leads the
+    /// window instead of following its edge (`SidebarSlide.seam`'s `leads`).
+    static let showLeads = ProcessInfo.processInfo.environment["BETTERLINK_SHOW_LEADS"] == "1"
 
     /// Where this window's glide frames go when they go through the Tabs extension: its session and its
     /// window there. Nil without the flag, or when the extension isn't connected or can't take them.
@@ -747,7 +750,8 @@ final class SidebarInstance: ObservableObject {
             let far = run.side == .left ? real.maxX : real.minX
             run.worstFar = max(run.worstFar, abs(far - (run.side == .left ? run.hiddenWindow.maxX : run.hiddenWindow.minX)))
             seam = SidebarSlide.seam(windowEdge: edge, innerEdge: inner,
-                                     hiddenEdge: run.side == .left ? run.hiddenWindow.minX : run.hiddenWindow.maxX, side: run.side)
+                                     hiddenEdge: run.side == .left ? run.hiddenWindow.minX : run.hiddenWindow.maxX, side: run.side,
+                                     leads: Self.showLeads && run.slide.phase == .showing)
             atWindow = abs(seam - edge) < 0.5
         }
         panel.reveal(to: seam, atWindow: atWindow)
