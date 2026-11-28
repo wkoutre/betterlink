@@ -1357,6 +1357,9 @@ final class SidebarInstance: ObservableObject {
         panel.setTint(tint)
         // A press brings the panel in front of every window: back to its place.
         panel.onClick = { [weak self] in self?.tracker.orderMayHaveChanged() }
+        // A press on the sidebar of a window behind brings that window, and
+        // the sidebar with it, in front of the others.
+        panel.onPress = { [weak self] in self?.bringWindowForward() }
         self.panel = panel
         for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
             panelTokens.append(NotificationCenter.default.addObserver(forName: name, object: panel, queue: .main) { [weak self] _ in
@@ -1408,6 +1411,14 @@ final class SidebarInstance: ObservableObject {
         panel?.setTint(tint)
     }
     private var tint: UInt32?
+
+    /// The sidebar was pressed: its browser window comes to the front, unless
+    /// it is there already (the browser in front, this its focused window).
+    func bringWindowForward() {
+        guard let watcher = window.watcher else { return }
+        if tracker.frontPid == watcher.pid, watcher.isFocusedMain(window) { return }
+        watcher.activate(window)
+    }
 
     /// After a click or a typed link in the sidebar, hand the keyboard back to
     /// the browser, in this window.
