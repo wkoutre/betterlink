@@ -132,19 +132,25 @@ enum AXWindow {
         return minimize != nil && fullScreen != nil
     }
 
-    /// One look at what a window holds, for `WindowKinds`: its tab groups and
-    /// whether one has a tab in it, by the walk the tab takeover reads the
-    /// window with (`ChromeWalk`). Stops at the first tab. Nil when the window
-    /// can't be read now: it is gone, or its browser didn't answer in time
-    /// (`timedOut`).
+    /// One look at what a window holds, for `WindowKinds`: its groups of tabs
+    /// (`WindowKinds.Reading.holdsTabs(role:)`: a tab group, or a list as in
+    /// Dia) and whether one has a tab in it, by the walk the tab takeover
+    /// reads the window with (`ChromeWalk`). Stops at the first tab. Nil when
+    /// the window can't be read now: it is gone, or its browser didn't answer
+    /// in time (`timedOut`).
     static func tabs(in win: AXUIElement) -> WindowKinds.Reading? {
         var reading = WindowKinds.Reading(tabGroups: 0, tabs: 0)
         let walk = ChromeWalk()
         let began = CACurrentMediaTime()
-        let read = walk.run(win) { role, _, children in
-            guard role == kAXTabGroupRole as String else { return true }
+        let read = walk.run(win, lists: true) { role, _, children in
+            guard WindowKinds.Reading.holdsTabs(role: role) else { return true }
+            guard walk.firstTab(in: children) != nil else {
+                // A tab group counts without tabs (it says what a window is
+                // meant to hold); a list holds many things besides tabs.
+                if role == kAXTabGroupRole as String { reading.tabGroups += 1 }
+                return true
+            }
             reading.tabGroups += 1
-            guard walk.firstTab(in: children) != nil else { return true }
             reading.tabs = 1
             return false
         }
