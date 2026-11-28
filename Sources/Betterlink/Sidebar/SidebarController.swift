@@ -525,8 +525,9 @@ final class SidebarController: ObservableObject {
         // each accounts for its own window where the windows at a place are
         // counted, and what a window is paired with is the browser's word for it.
         let before = pairing.byFocus, was = found
-        found = pairing.update(windows, others: WindowPairing.unlisted(server, followed: Set(followed.map(\.number))),
-                               in: sessions, now: CACurrentMediaTime())
+        let others = WindowPairing.unlisted(server, followed: Set(followed.map(\.number)))
+        found = pairing.update(windows, others: others, in: sessions, now: CACurrentMediaTime())
+        checkUnseen(windows, others: others, now: CACurrentMediaTime())
         if DragTrace.enabled {
             let numbers = Dictionary(followed.map { ($0.id, $0.number) }, uniquingKeysWith: { a, _ in a })
             let number = { (id: Int) in numbers[id].map { String($0) } ?? "?" }
@@ -549,6 +550,51 @@ final class SidebarController: ObservableObject {
             let work = DispatchWorkItem { [weak self] in self?.pair() }
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0, at - CACurrentMediaTime()) + 0.01, execute: work)
             return work
+        }
+    }
+
+    // MARK: - A sidebar that can't see its tabs
+
+    /// Since when each shown sidebar has said it can't see its window's tabs.
+    private var unseenSince: [Int: Double] = [:]
+    /// When each session was last asked for a fresh list because of that.
+    private var rechecked: [String: Double] = [:]
+    private var lastUnseenReport = -Double.infinity
+    private var unseenLook: DispatchWorkItem?
+
+    /// A shown sidebar that has said "can't see this window's tabs" for
+    /// `UnseenRecovery.grace` while its browser is connected asks that
+    /// browser's sessions for a fresh list: what a restart of betterlink
+    /// brought, which put it right (Nick on 0.3.47, macOS 27, Dia with two
+    /// profiles). And it writes what the pairing saw to
+    /// ~/Library/Logs/betterlink/sidebar-unseen.json, so the next time it
+    /// happens the cause can be read off.
+    private func checkUnseen(_ windows: [WindowPairing.Window], others: [Int: [WindowBounds]], now: Double) {
+        let stuck = windows.filter { found[$0.id] == .unseen && instances[$0.id]?.isShown == true }
+        unseenSince = unseenSince.filter { id, _ in stuck.contains { $0.id == id } }
+        for w in stuck where unseenSince[w.id] == nil { unseenSince[w.id] = now }
+        unseenLook?.cancel()
+        unseenLook = nil
+        guard !stuck.isEmpty else { return }
+        let plan = UnseenRecovery.plan(stuck: stuck.map { w in
+            (since: unseenSince[w.id] ?? now,
+             sessions: WindowPairing.candidates(pid: w.pid, app: w.app, in: sessions).map(\.id))
+        }, rechecked: rechecked, lastReport: lastUnseenReport, now: now)
+        for id in plan.recheck { rechecked[id] = now }
+        rechecked = rechecked.filter { id, _ in sessions.contains { $0.id == id } }
+        if !plan.recheck.isEmpty {
+            DragTrace.log("unseen: asking \(plan.recheck.count) session(s) for a fresh list")
+            TabsModel.shared.recheck(plan.recheck)
+        }
+        if plan.report {
+            lastUnseenReport = now
+            UnseenReport.write(windows: windows, stuck: Set(stuck.map(\.id)), others: others, sessions: sessions,
+                               byFocus: pairing.byFocus)
+        }
+        if let at = plan.lookAgainAt {
+            let work = DispatchWorkItem { [weak self] in self?.pair() }
+            unseenLook = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, at - now) + 0.01, execute: work)
         }
     }
 
