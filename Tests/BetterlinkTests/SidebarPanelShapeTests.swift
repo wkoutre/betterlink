@@ -63,7 +63,7 @@ import TabSyncCore
 
 /// A press of any button keeps the panel from being raised over its browser
 /// window when the button comes up (`preventWindowOrdering`).
-@Suite struct SidebarPanelPressTests {
+@Suite struct SidebarPanelNoRaiseTests {
     @Test func everyButtonsPressCounts() {
         #expect(SidebarPanel.isPress(.leftMouseDown))
         #expect(SidebarPanel.isPress(.rightMouseDown))
