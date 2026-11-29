@@ -125,7 +125,7 @@ struct SyncSettingsSection: View {
                 HStack(spacing: DS.Space.space2) {
                     SyncPartChip(label: "Favorites", symbol: "star", isOn: parts.favorites) { sync.selection.profiles[id]?.favorites.toggle() }
                     SyncPartChip(label: "Folders", symbol: "folder", isOn: parts.folders) { sync.selection.profiles[id]?.folders.toggle() }
-                    SyncPartChip(label: "Name", symbol: "textformat", isOn: parts.appearance) { sync.selection.profiles[id]?.appearance.toggle() }
+                    SyncPartChip(label: "Name and theme", symbol: "textformat", isOn: parts.appearance) { sync.selection.profiles[id]?.appearance.toggle() }
                 }
                 .transition(.opacity)
             }
@@ -170,7 +170,7 @@ struct SyncSettingsSection: View {
     /// What this profile's switch covers now, in words.
     private func summary(_ parts: SyncSelection.Parts?) -> String {
         guard let parts else { return "Stays on this Mac." }
-        let names = [parts.favorites ? "favorites" : nil, parts.folders ? "folders" : nil, parts.appearance ? "name" : nil].compactMap { $0 }
+        let names = [parts.favorites ? "favorites" : nil, parts.folders ? "folders" : nil, parts.appearance ? "name and theme" : nil].compactMap { $0 }
         switch names.count {
         case 0: return "Pick what syncs below."
         case 1: return "Syncs its \(names[0])."

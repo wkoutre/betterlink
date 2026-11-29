@@ -29,22 +29,65 @@ public struct SidebarPalette: Equatable, Sendable {
     /// The minimum WCAG contrast for normal text (AA).
     public static let minimumContrast = 4.5
 
-    public init(profileColor hex: UInt32) {
+    /// How opaque the background is drawn over whatever is behind the
+    /// sidebar (1: solid). Never below what keeps the text readable.
+    public var opacity: Double
+
+    /// `opacity` below 1 lets what is behind the sidebar show through, and
+    /// that can be anything from a white page to a black one: the text must
+    /// read over both, so the background is darkened (or lightened) further,
+    /// and when even black (or white) can't make it read, the opacity is
+    /// raised to the lowest that does.
+    public init(profileColor hex: UInt32, opacity: Double = 1) {
         let base = RGB(hex: hex)
         // White text on dark colors, near-black on pale ones: whichever reads better.
         let white = RGB(1, 1, 1), ink = RGB(0.07, 0.07, 0.08)
         let fg = Self.contrast(white, base) >= Self.contrast(ink, base) ? white : ink
         let (h, s, l0) = Self.hsl(base)
-        var l = l0
-        var bg = base
-        // Step lightness away from the text until the faintest level passes.
-        for _ in 0..<60 {
-            if Self.contrast(Self.blend(fg, Self.tertiaryOpacity, over: bg), bg) >= Self.minimumContrast { break }
-            l = fg == white ? max(0, l - 0.01) : min(1, l + 0.01)
-            bg = Self.rgb(h, s, l)
+        // Whole hundredths, so a stored opacity reads back as the same one.
+        var a = (min(max(opacity.isFinite ? opacity : 1, 0), 1) * 100).rounded() / 100
+        while true {
+            // Step lightness away from the text until every level passes.
+            var l = l0, bg = base, found: RGB?
+            for _ in 0...100 {
+                if Self.reads(fg, on: bg, opacity: a) { found = bg; break }
+                let next = fg == white ? max(0, l - 0.01) : min(1, l + 0.01)
+                if next == l { break }
+                l = next
+                bg = Self.rgb(h, s, l)
+            }
+            if let found {
+                background = found
+                self.opacity = a
+                break
+            }
+            a = min(1, ((a + 0.01) * 100).rounded() / 100)
         }
-        background = bg
         foreground = fg
+    }
+
+    /// The lowest opacity a sidebar of `hex` can have and keep its text readable.
+    public static func lowestOpacity(profileColor hex: UInt32) -> Double {
+        SidebarPalette(profileColor: hex, opacity: 0).opacity
+    }
+
+    /// Every text level reads on `bg` drawn at `opacity` over white and over
+    /// black, and so over anything between: the text is on the same side
+    /// (lighter or darker) of both, so no backdrop between them can match it.
+    static func reads(_ fg: RGB, on bg: RGB, opacity: Double) -> Bool {
+        let over = [RGB(1, 1, 1), RGB(0, 0, 0)].map { blend(bg, opacity, over: $0) }
+        for level in [1.0, secondaryOpacity, tertiaryOpacity] {
+            let text = blend(fg, level, over: bg)
+            let lt = luminance(text)
+            var side: Bool?
+            for b in over {
+                guard contrast(text, b) >= minimumContrast else { return false }
+                let lighter = lt > luminance(b)
+                if let side, side != lighter { return false }
+                side = lighter
+            }
+        }
+        return true
     }
 
     /// True when the text is light, so the system's dark scheme (its text

@@ -233,6 +233,7 @@ public enum SyncSafety {
         case "backups": return "other profiles"
         case "fallbackBrowser", "fallbackProfile", "fallbackName", "fallbackAccount": return "fallback"
         case "showLog": return "Show log"
+        case "theme": return "theme"
         default: return k
         }
     }

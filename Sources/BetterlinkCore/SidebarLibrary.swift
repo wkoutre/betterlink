@@ -87,11 +87,21 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
     public var favorites: [SavedLink]
     /// Folders and links, in order.
     public var items: [SidebarItem]
+    /// How its sidebar is drawn. Nil until a theme is set on some Mac (a
+    /// reset sets the standard one), and left out of sidebar.json until then,
+    /// so a file from before themes reads the same. Use `look` to read it.
+    public var theme: SidebarTheme?
 
     public init(id: UUID = UUID(), name: String, browserProfiles: [ProfileRef] = [],
-                favorites: [SavedLink] = [], items: [SidebarItem] = []) {
+                favorites: [SavedLink] = [], items: [SidebarItem] = [], theme: SidebarTheme? = nil) {
         self.id = id; self.name = name; self.browserProfiles = browserProfiles
-        self.favorites = favorites; self.items = items
+        self.favorites = favorites; self.items = items; self.theme = theme
+    }
+
+    /// Its theme: the standard one unless it has its own.
+    public var look: SidebarTheme {
+        get { theme ?? .standard }
+        set { theme = newValue }
     }
 
     // MARK: - Editing

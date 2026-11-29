@@ -375,6 +375,29 @@
       ]
     },
     {
+      "id": "sidebar-theme",
+      "title": "Sidebar themes",
+      "summary": "A color, opacity and blur for each Sidebar Profile.",
+      "symbol": "paintpalette",
+      "tile": "tileViolet",
+      "tier": "more",
+      "page": "tabs",
+      "requires": "sidebarBrowser",
+      "steps": [
+        {
+          "id": "sidebar-theme",
+          "revision": 1,
+          "title": "Give each Sidebar Profile its own look",
+          "body": "The sidebar takes its browser profile's color unless you choose another. Pick a color, lower the opacity to see the windows behind it, and blur them or not. Text stays readable whatever you pick, so opacity stops where it would not be.",
+          "control": "sidebarTheme",
+          "cli": "betterlink sidebar profiles theme --profile Primary --color \"#3366CC\" --opacity 85",
+          "covers": {
+            "settings": ["SidebarThemeEditor.editing", "SidebarThemeEditor.colorKind", "SidebarThemeEditor.customColor", "SidebarThemeEditor.opacity", "SidebarThemeEditor.blur"]
+          }
+        }
+      ]
+    },
+    {
       "id": "sync",
       "title": "Sync between Macs",
       "summary": "Share rules and Sidebar Profiles through a folder your cloud drive syncs.",

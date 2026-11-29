@@ -144,10 +144,9 @@ final class SidebarInstance: ObservableObject {
     /// to the titles' rows (`TabTitle`), and the view is told nothing.
     func show(_ new: SidebarLook) {
         guard new != look else { return }
-        let color = new.match?.profile?.color
-        if color != look.match?.profile?.color { setTint(color) }
         if !look.differsOnlyInTitles(from: new) { objectWillChange.send() }
         look = new
+        restyle()
         var kept: [Int: TabTitle] = [:]
         for t in new.match?.window?.tabs ?? [] {
             guard let title = titles[t.id] else { continue }
@@ -1361,7 +1360,7 @@ final class SidebarInstance: ObservableObject {
         // The browser window sets the panel's size; the content must never grow it.
         host.sizingOptions = []
         let panel = SidebarPanel(contentView: host)
-        panel.setTint(tint)
+        panel.setStyle(style)
         // A press brings the panel in front of every window: back to its place.
         panel.onClick = { [weak self] in self?.tracker.orderMayHaveChanged() }
         // A press on the sidebar of a window behind brings that window, and
@@ -1409,15 +1408,27 @@ final class SidebarInstance: ObservableObject {
 
     // MARK: - Actions from the sidebar
 
-    /// Paints the sidebar in the browser profile's frame color (nil: the
-    /// standard sidebar material), so it reads as part of that window.
-    private func setTint(_ rgb: UInt32?) {
-        let p = rgb.map { SidebarPalette(profileColor: $0) }
-        if palette != p { palette = p }
-        tint = p?.background.hex
-        panel?.setTint(tint)
+    /// Paints the sidebar as its Sidebar Profile's theme says: by default in
+    /// the browser profile's frame color (none: the standard sidebar
+    /// material), so it reads as part of that window. Called when what it
+    /// shows changes and when the library does (`library`: the one about to
+    /// be published, when it is).
+    func restyle(library: SidebarLibrary? = nil) {
+        let lib = library ?? SidebarLibraryModel.shared.library
+        let browser = look.match?.profile
+        // Until the window's tabs are known, which Sidebar Profile it shows isn't either.
+        let theme = look.match == nil ? .standard : lib.profile(for: browser?.ref)?.look ?? .standard
+        let inputs = StyleInputs(browserColor: browser?.color, theme: theme)
+        guard inputs != styledFrom else { return }
+        styledFrom = inputs
+        let new = theme.style(browserColor: browser?.color)
+        if palette != new.palette { palette = new.palette }
+        style = new
+        panel?.setStyle(new)
     }
-    private var tint: UInt32?
+    private struct StyleInputs: Equatable { var browserColor: UInt32?; var theme: SidebarTheme }
+    private var styledFrom: StyleInputs?
+    private var style = SidebarStyle.standard
 
     /// The sidebar was pressed: its browser window comes to the front, unless
     /// it is there already (the browser in front, this its focused window).

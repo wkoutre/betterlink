@@ -10,7 +10,7 @@ The Sync page, per Mac:
 
 1. **Sync folder**: any folder (for example `~/Dropbox/betterlink`). Off until one is picked.
 2. **Global settings**: one switch. Covers Link Rules, modifier rules, the fallback profile, Show log, and config.ts.
-3. **Sidebar Profiles**: a switch per profile. For each synced profile, choose its parts: **Favorites**, **Folders and saved links**, and **Appearance** (name and color).
+3. **Sidebar Profiles**: a switch per profile. For each synced profile, choose its parts: **Favorites**, **Folders and saved links**, and **Appearance** (its name and its theme: color, opacity and blur).
 
 Never synced (they belong to one Mac): browser profiles themselves (each Mac's own Chrome profiles, found on that Mac), which Sidebar Profile each browser profile shows (Nick: "That is local to each machine"), the sidebar's side, width, shortcut and attach-to list, the tab takeover setting, window positions, the Accessibility grant, browser setup, and the Sync choices above.
 

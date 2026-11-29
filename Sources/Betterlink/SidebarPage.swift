@@ -7,7 +7,7 @@ import TabSyncCore
 /// switch come first. While the sidebar is off the switch is all there is:
 /// nothing else on the page does anything until it is on.
 struct SidebarPagePlan: Equatable {
-    enum Section: Hashable { case sidebar, browsers, options, imports }
+    enum Section: Hashable { case sidebar, browsers, options, theme, imports }
     /// A row of the Sidebar section.
     enum Row: Hashable { case show, windowsWarning, cornersNote, accessibility, side, shortcut, findShortcut }
 
@@ -20,7 +20,7 @@ struct SidebarPagePlan: Equatable {
             rows = [.show]
             return
         }
-        sections = [.sidebar, .browsers, .options, .imports]
+        sections = [.sidebar, .browsers, .options, .theme, .imports]
         var rows: [Row] = [.show]
         if !canTellWindowsApart { rows.append(.windowsWarning) }
         if !readsWindowCorners { rows.append(.cornersNote) }
@@ -65,6 +65,7 @@ struct SidebarPage: View {
         case .sidebar: settings(rows)
         case .browsers: browsers
         case .options: options
+        case .theme: theme
         case .imports: SidebarImportSection()
         }
     }
@@ -157,6 +158,18 @@ struct SidebarPage: View {
             }
         } header: {
             Text("Sidebar")
+        }
+    }
+
+    private var theme: some View {
+        DSSection {
+            SidebarThemeEditor()
+        } header: {
+            Text("Theme")
+        } footer: {
+            Text("Each Sidebar Profile has its own. By default the sidebar takes its browser profile's color.")
+                .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

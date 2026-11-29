@@ -16,7 +16,7 @@ extension Agent {
     static let sidebarCommands: [String] = [
         "sidebar.list",
         "sidebar.profiles.add", "sidebar.profiles.rename", "sidebar.profiles.remove",
-        "sidebar.profiles.assign", "sidebar.profiles.unassign",
+        "sidebar.profiles.assign", "sidebar.profiles.unassign", "sidebar.profiles.theme",
         "sidebar.folders.add", "sidebar.folders.icon", "sidebar.links.add",
         "sidebar.items.update", "sidebar.items.move", "sidebar.items.remove", "sidebar.items.expand",
         "sidebar.import",
@@ -42,6 +42,7 @@ extension Agent {
         case "sidebar.profiles.remove": return try profilesRemoveSidebar(input, env)
         case "sidebar.profiles.assign": return try assign(input, env)
         case "sidebar.profiles.unassign": return try unassign(input, env)
+        case "sidebar.profiles.theme": return try profilesTheme(input, env)
         case "sidebar.folders.add": return try foldersAdd(input, env)
         case "sidebar.folders.icon": return try foldersIcon(input, env)
         case "sidebar.links.add": return try linksAdd(input, env)
@@ -78,7 +79,16 @@ extension Agent {
             "browserProfiles": p.browserProfiles.map { ["browser": $0.browser, "profile": $0.directory] },
             "favorites": p.favorites.map(describeLink),
             "items": p.items.map(describeItem),
+            "theme": describeTheme(p.look),
         ]
+    }
+
+    /// {"color": "browser" | "none" | "#RRGGBB", "opacity": 0 to 100, "blur": true}.
+    /// With a color of its own, also the lowest opacity that keeps its text readable.
+    static func describeTheme(_ t: SidebarTheme) -> [String: Any] {
+        var out: [String: Any] = ["color": t.colorWord, "opacity": Int((t.opacity * 100).rounded()), "blur": t.blur]
+        if case .custom(let c) = t.color { out["lowestOpacity"] = Int((SidebarPalette.lowestOpacity(profileColor: c) * 100).rounded()) }
+        return out
     }
 
     static func describeLink(_ l: SavedLink) -> [String: Any] {
@@ -217,6 +227,48 @@ extension Agent {
             made = lib.addProfile(named: name)
         }
         return .success(made.map(describeProfile))
+    }
+
+    /// Changes what is given of a Sidebar Profile's theme (color, opacity,
+    /// blur), or puts it back to the standard one (reset). An opacity too low
+    /// for its color to keep the text readable is raised, and the reply says so.
+    static func profilesTheme(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
+        let colorWord = try string(input, "color"), blur = try bool(input, "blur"), reset = try bool(input, "reset") == true
+        var opacity: Double?
+        if let v = input["opacity"], !(v is NSNull) {
+            guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite,
+                  (0...100).contains(n.doubleValue) else { throw fail("opacity must be a number from 0 to 100 (percent).") }
+            opacity = n.doubleValue / 100
+        }
+        let color = try colorWord.map { w -> SidebarTheme.ColorChoice in
+            guard let c = SidebarTheme.color(w) else {
+                throw fail("color must be browser (the browser profile's own), none (the standard look) or a color such as #3366CC.")
+            }
+            return c
+        }
+        guard reset || color != nil || opacity != nil || blur != nil else {
+            throw fail("Give color, opacity or blur to change, or reset: true for the standard theme.")
+        }
+        if reset, color != nil || opacity != nil || blur != nil { throw fail("Give reset alone, or what to change.") }
+        var raised: (asked: Double, got: Double)?
+        let response = try edit(input, env) { lib, pid in
+            lib.update(pid) { p in
+                var t = reset ? SidebarTheme.standard : p.look
+                if let color { t.color = color }
+                if let blur { t.blur = blur }
+                if let opacity {
+                    t.opacity = (opacity * 100).rounded() / 100
+                    if case .custom(let c) = t.color {
+                        let lowest = SidebarPalette.lowestOpacity(profileColor: c)
+                        if t.opacity < lowest { raised = (t.opacity, lowest); t.opacity = lowest }
+                    }
+                }
+                p.look = t
+            }
+        }
+        guard let raised, var dict = response.data as? [String: Any] else { return response }
+        dict["note"] = "Opacity \(Int((raised.asked * 100).rounded())) is too low for this color's text to stay readable over a white or black window; it is \(Int((raised.got * 100).rounded()))."
+        return .success(dict)
     }
 
     static func profilesRemoveSidebar(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {

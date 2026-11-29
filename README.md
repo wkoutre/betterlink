@@ -182,6 +182,7 @@ betterlink sidebar move 3f2a --to favorites --position 1      # the first 4+ cha
 betterlink sidebar move 3f2a,9c1d --to top                    # several at once, as Command-click and Shift-click pick them in the sidebar
 betterlink sidebar add-folder --name Trip --with 3f2a,9c1d    # a new folder holding them
 betterlink sidebar profiles assign --profile Work --browser "Google Chrome" --browserProfile "Profile 1"
+betterlink sidebar profiles theme --profile Work --color "#3366CC" --opacity 85 --blur off   # or --reset
 betterlink sidebar settings set --side left --width 300
 betterlink tabs list
 betterlink tabs close-others --tab 1234

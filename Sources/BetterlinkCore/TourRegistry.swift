@@ -21,6 +21,7 @@ public enum TourControl: String, CaseIterable, Sendable {
     case showExtension
     case allowAccessibility
     case showSidebar
+    case sidebarTheme
     case chooseSyncFolder
     case installCommand
     case askDiaAutomation
@@ -226,6 +227,16 @@ public enum TourRegistry {
                      changed: nil, symbol: "arrow.left.arrow.right",
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink tabs save 12,34 --folder \"Read later\"", cliWhy: nil),
+        ]),
+        TourTopic(id: "sidebar-theme", title: "Sidebar themes",
+                  summary: "A color, opacity and blur for each Sidebar Profile.",
+                  symbol: "paintpalette", tile: .tileViolet, tier: .more, page: "tabs", steps: [
+            TourStep(id: "sidebar-theme", revision: 1,
+                     title: "Give each Sidebar Profile its own look",
+                     body: "The sidebar takes its browser profile's color unless you choose another. Pick a color, lower the opacity to see the windows behind it, and blur them or not. Text stays readable whatever you pick, so opacity stops where it would not be.",
+                     changed: nil, symbol: "paintpalette",
+                     status: nil, control: .sidebarTheme, requires: .sidebarBrowser,
+                     cli: "betterlink sidebar profiles theme --profile Primary --color \"#3366CC\" --opacity 85", cliWhy: nil),
         ]),
         TourTopic(id: "sync", title: "Sync between Macs",
                   summary: "Share rules and Sidebar Profiles through a folder your cloud drive syncs.",

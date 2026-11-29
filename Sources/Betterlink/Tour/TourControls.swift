@@ -127,6 +127,10 @@ struct TourControlView: View {
         case .sidebarBrowsers: sidebarBrowsers
         case .showExtension: showExtension
         case .allowAccessibility: allowAccessibility
+        case .sidebarTheme:
+            VStack(alignment: .leading, spacing: DS.Space.space3) {
+                SidebarThemeEditor()
+            }
         case .showSidebar:
             row("Show a sidebar beside every window of an attached browser.") { toggle("Show the sidebar", $sidebar.enabled) }
         case .chooseSyncFolder: chooseSyncFolder

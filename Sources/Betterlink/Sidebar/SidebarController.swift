@@ -260,6 +260,12 @@ final class SidebarController: ObservableObject {
                     self?.ledger = l
                     self?.refreshLooks()
                 },
+                // A Sidebar Profile's theme changed (here, from the command,
+                // or from another Mac): every sidebar showing it is painted again.
+                SidebarLibraryModel.shared.$library.sink { [weak self] lib in
+                    guard let self else { return }
+                    for i in self.instances.values { i.restyle(library: lib) }
+                },
             ]
         }
         tracker.start()
