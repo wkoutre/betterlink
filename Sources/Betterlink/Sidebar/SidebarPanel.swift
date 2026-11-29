@@ -221,8 +221,25 @@ final class SidebarPanel: NSPanel {
     /// brings a pressed window in front of the others.
     var onClick: (() -> Void)?
 
+    /// Called as the mouse goes down in the panel, before the panel handles
+    /// it, when a press there should bring its browser window forward
+    /// (`raisesItsWindow`).
+    var onPress: (() -> Void)?
+
+    /// Whether a press brings the panel's browser window to the front with it,
+    /// as a press on any window behind brings that window forward. Not a
+    /// right-click (or ⌃-click) or a ⌘-click, which leave a window behind where
+    /// it is.
+    static func raisesItsWindow(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags) -> Bool {
+        type == .leftMouseDown && flags.isDisjoint(with: [.command, .control])
+    }
+
     override func sendEvent(_ event: NSEvent) {
         PerfTrace.mouse(event)
+        // First, so the browser window is in front before the panel takes the
+        // click: raising it later could take the keyboard from a text field
+        // the click focuses here.
+        if Self.raisesItsWindow(event.type, event.modifierFlags) { onPress?() }
         super.sendEvent(event)
         switch event.type {
         case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp:

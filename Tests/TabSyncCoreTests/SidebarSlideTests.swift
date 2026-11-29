@@ -39,8 +39,8 @@ struct SidebarSlideTests {
         #expect(s.phase == .hidden && s.progress(at: 0) == 0)
     }
 
-    /// The sidebar's revealed edge is the window's real edge: a browser slow to
-    /// resize is waited for, never run ahead of, showing or hiding.
+    /// Not leading (a hide), the sidebar's revealed edge is the window's real
+    /// edge: a browser slow to resize is waited for, never run ahead of.
     @Test func theSeamWaitsForASlowBrowser() {
         // Left: the window's edge goes 0...280. Right: 1028...748.
         #expect(SidebarSlide.seam(windowEdge: 280, innerEdge: 100, hiddenEdge: 0, side: .left) == 280)   // hiding, not widened yet

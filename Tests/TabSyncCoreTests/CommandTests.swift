@@ -28,16 +28,6 @@ struct CommandTests {
         #expect(reloadSelf["op"] as? String == "reloadSelf")
         #expect(reloadSelf["tabId"] == nil)
 
-        let bounds = json(.bounds(windowId: 4, left: 300.4, top: 40, width: 999.6, height: 800))
-        #expect(bounds["op"] as? String == "bounds")
-        #expect(bounds["windowId"] as? Int == 4)
-        #expect(bounds["left"] as? Int == 300)
-        #expect(bounds["top"] as? Int == 40)
-        #expect(bounds["width"] as? Int == 1000)
-        #expect(bounds["height"] as? Int == 800)
-        #expect(bounds["tabId"] == nil)
-        #expect(json(.move(7, to: 2))["left"] == nil)
-
         let nav = json(.navigate(7, to: "https://home.example/"))
         #expect(nav["op"] as? String == "navigate")
         #expect(nav["url"] as? String == "https://home.example/")

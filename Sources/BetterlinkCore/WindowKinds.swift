@@ -9,9 +9,10 @@ import Foundation
 /// and full screen buttons: a normal window, a popup (an extension's palette),
 /// an app window and DevTools on its own all read the same that far (Chrome
 /// for Testing 158 and Brave 158, 2026-11-25). What only a normal window has
-/// is a group of tabs, with the tabs across the top, in a column or collapsed.
+/// is a group of tabs, with the tabs across the top, in a column or collapsed,
+/// or in a list (Dia's sidebar).
 ///
-/// Not every browser shows one: Dia's own windows have none. So tabs decide
+/// Not every browser shows one. So tabs decide
 /// only in a browser one of whose windows has been seen with them since it
 /// was first watched (`readable`). A browser never seen with tabs keeps every
 /// window, as before.
@@ -27,13 +28,22 @@ import Foundation
 /// of tabs too, so once a window the extension calls normal has had its looks
 /// and shown none, tabs no longer decide anything in that browser.
 public struct WindowKinds: Equatable, Sendable {
-    /// One look at a window, pages skipped: its tab groups (AXTabGroup) and
-    /// the tabs (AXTabButton) in them. A look stops at the first tab.
+    /// One look at a window, pages skipped: its groups of tabs and the tabs
+    /// (AXTabButton) in them. A look stops at the first tab.
     public struct Reading: Equatable, Sendable {
+        /// Tab groups (AXTabGroup), and lists (AXList) holding a tab.
         public var tabGroups: Int
         public var tabs: Int
         public init(tabGroups: Int, tabs: Int) { self.tabGroups = tabGroups; self.tabs = tabs }
         public var holdsTabs: Bool { tabGroups > 0 && tabs > 0 }
+
+        /// Whether an element of this role is where a browser keeps a
+        /// window's tabs: a tab group (Chrome, Brave: across the top, in a
+        /// column or the column collapsed), or a list (Dia 1.58 keeps its
+        /// tabs, AXRadioButton/AXTabButton, in an AXList/AXCollectionList in
+        /// its sidebar, with no tab group anywhere). Only a list with a tab in
+        /// it counts: a list can hold anything.
+        public static func holdsTabs(role: String) -> Bool { role == "AXTabGroup" || role == "AXList" }
     }
 
     public enum Kind: Equatable, Sendable {

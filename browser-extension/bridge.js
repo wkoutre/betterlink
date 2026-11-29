@@ -11,7 +11,7 @@ export const PROTOCOL = 1;
 
 // Every command this copy runs. Sent in the hello, so the app only offers what
 // the installed extension can do (an older copy keeps working, with less).
-export const OPS = ["snapshot", "open", "close", "activate", "move", "mute", "duplicate", "reload", "navigate", "closeMany", "newWindow", "reloadSelf", "bounds"];
+export const OPS = ["snapshot", "open", "close", "activate", "move", "mute", "duplicate", "reload", "navigate", "closeMany", "newWindow", "reloadSelf"];
 
 // The windows the app is told of: the snapshot lists these types, and the
 // window events are asked for the same ones (left to itself Chrome sends them
@@ -297,20 +297,6 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
         // The tab leaves its window for a new one of its own.
         await chrome.windows.create({ tabId: tabId(cmd), focused: true });
         return;
-      case "bounds": {
-        // The sidebar's glide: the window's whole frame in one call, so its two
-        // edges move in the same frame (screen points, top-left origin). Never
-        // focuses or changes the window's state.
-        if (!Number.isInteger(cmd.windowId)) throw new Error("no window id");
-        const b = {};
-        for (const k of ["left", "top", "width", "height"]) {
-          if (!Number.isInteger(cmd[k])) throw new Error("no " + k);
-          b[k] = cmd[k];
-        }
-        if (b.width < 1 || b.height < 1) throw new Error("empty bounds");
-        await chrome.windows.update(cmd.windowId, b);
-        return;
-      }
       case "reloadSelf": {
         // The app says the files this copy was loaded from have changed. Reload
         // only if they really are another version: a copy loaded from somewhere

@@ -298,25 +298,6 @@ test("move, mute, duplicate, reload and newWindow drive the real tab API", async
   assert.equal(out[4].tabId, 77, "duplicate names the copy");
 });
 
-test("bounds sets a window's whole frame in one call, and refuses anything but whole numbers", async () => {
-  const { chrome, out, b } = setup();
-  await b.handle({ type: "cmd", id: "b1", op: "bounds", windowId: 1, left: 300, top: 40, width: 1000, height: 800 });
-  assert.deepEqual(chrome.calls, [["windows.update", 1, { left: 300, top: 40, width: 1000, height: 800 }]]);
-  assert.equal(out.at(-1).ok, true);
-  for (const bad of [
-    { left: 300, top: 40, width: 1000, height: 800 },
-    { windowId: 1, left: 300, top: 40, width: 1000 },
-    { windowId: 1, left: "300", top: 40, width: 1000, height: 800 },
-    { windowId: 1, left: 1.5, top: 40, width: 1000, height: 800 },
-    { windowId: 1, left: 300, top: 40, width: 0, height: 800 },
-  ]) {
-    await b.handle({ type: "cmd", id: "bad", op: "bounds", ...bad });
-    assert.equal(out.at(-1).ok, false, JSON.stringify(bad));
-  }
-  assert.equal(chrome.calls.length, 1);
-  assert.ok(OPS.includes("bounds"), "the hello lists it");
-});
-
 test("closeMany closes the listed tabs in one call, and nothing for an empty list", async () => {
   const { chrome, out, b } = setup();
   await b.handle({ type: "cmd", id: "x1", op: "closeMany", tabIds: [10, 11, "12", null] });

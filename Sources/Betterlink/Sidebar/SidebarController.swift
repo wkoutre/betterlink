@@ -413,6 +413,13 @@ final class SidebarController: ObservableObject {
     }
 
     private func settled(_ t: WindowTracker.Target) {
+        // A browser that never says where its windows moved is asked now
+        // (`PlaceRefresh`); its answer pairs again when it comes.
+        let ask = PlaceRefresh.sessions(pid: Int(t.pid), app: t.appName, in: sessions)
+        if !ask.isEmpty {
+            DragTrace.log("places: \(t.appName) never says where its windows moved, asking \(ask.count) session(s)")
+            TabsModel.shared.refresh(ask)
+        }
         guard let i = instances[t.id] else {
             if awaiting[t.id] != nil { pair(countingWindows: true) }
             return
@@ -525,8 +532,10 @@ final class SidebarController: ObservableObject {
         // each accounts for its own window where the windows at a place are
         // counted, and what a window is paired with is the browser's word for it.
         let before = pairing.byFocus, was = found
-        found = pairing.update(windows, others: WindowPairing.unlisted(server, followed: Set(followed.map(\.number))),
-                               in: sessions, now: CACurrentMediaTime())
+        let others = WindowPairing.unlisted(server, followed: Set(followed.map(\.number)))
+        found = pairing.update(windows, others: others, in: sessions, now: CACurrentMediaTime())
+        reportLost(windows, was: was, others: others, now: CACurrentMediaTime())
+        checkUnseen(windows, others: others, now: CACurrentMediaTime())
         if DragTrace.enabled {
             let numbers = Dictionary(followed.map { ($0.id, $0.number) }, uniquingKeysWith: { a, _ in a })
             let number = { (id: Int) in numbers[id].map { String($0) } ?? "?" }
@@ -549,6 +558,58 @@ final class SidebarController: ObservableObject {
             let work = DispatchWorkItem { [weak self] in self?.pair() }
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0, at - CACurrentMediaTime()) + 0.01, execute: work)
             return work
+        }
+    }
+
+    // MARK: - A sidebar that can't see its tabs
+
+    /// Since when each shown sidebar has said it can't see its window's tabs.
+    private var unseenSince: [Int: Double] = [:]
+    private var lastUnseenReport = -Double.infinity
+    private var lastLostReport = -Double.infinity
+
+    /// A shown sidebar whose pairing let go while its window is still
+    /// followed (Nick, macOS 27, Dia: every tab click blanked the sidebar
+    /// for a moment until it was hidden and shown) writes what the pairing
+    /// saw, at most every `UnseenReporting.again`, so the cause can be read off.
+    private func reportLost(_ windows: [WindowPairing.Window], was: [Int: WindowPairing.Found], others: [Int: [WindowBounds]],
+                            now: Double) {
+        var lost: [Int: WindowPairing.Hit] = [:]
+        for w in windows where instances[w.id]?.isShown == true {
+            guard case .window(let hit)? = was[w.id] else { continue }
+            if case .window? = found[w.id] { continue }
+            lost[w.id] = hit
+        }
+        guard !lost.isEmpty else { return }
+        DragTrace.log("lost: \(lost.count) shown sidebar(s) let go of their browser window")
+        guard now - lastLostReport >= UnseenReporting.again - 1e-9 else { return }
+        lastLostReport = now
+        UnseenReport.write(reason: "lost", windows: windows, stuck: [], lost: lost, others: others, sessions: sessions,
+                           byFocus: pairing.byFocus)
+    }
+    private var unseenLook: DispatchWorkItem?
+
+    /// A shown sidebar that has said "can't see this window's tabs" for
+    /// `UnseenReporting.grace` while its browser is connected writes what the
+    /// pairing saw to ~/Library/Logs/betterlink/sidebar-unseen.json, so the
+    /// cause can be read off (`UnseenReport`).
+    private func checkUnseen(_ windows: [WindowPairing.Window], others: [Int: [WindowBounds]], now: Double) {
+        let stuck = windows.filter { found[$0.id] == .unseen && instances[$0.id]?.isShown == true }
+        unseenSince = unseenSince.filter { id, _ in stuck.contains { $0.id == id } }
+        for w in stuck where unseenSince[w.id] == nil { unseenSince[w.id] = now }
+        unseenLook?.cancel()
+        unseenLook = nil
+        guard !stuck.isEmpty else { return }
+        let plan = UnseenReporting.plan(stuck: stuck.map { unseenSince[$0.id] ?? now }, lastReport: lastUnseenReport, now: now)
+        if plan.report {
+            lastUnseenReport = now
+            UnseenReport.write(reason: "unseen", windows: windows, stuck: Set(stuck.map(\.id)), others: others,
+                               sessions: sessions, byFocus: pairing.byFocus)
+        }
+        if let at = plan.lookAgainAt {
+            let work = DispatchWorkItem { [weak self] in self?.pair() }
+            unseenLook = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, at - now) + 0.01, execute: work)
         }
     }
 

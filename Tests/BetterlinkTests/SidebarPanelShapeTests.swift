@@ -42,3 +42,21 @@ import TabSyncCore
         #expect(c16.window[0][45] > 0.5 && corner.window[0][45] < 0.5)
     }
 }
+
+/// A press on the sidebar of a window behind brings that window forward, as a
+/// press on the window itself would; a right-click or a ⌘-click doesn't.
+@Suite struct SidebarPanelPressTests {
+    @Test func aPlainPressRaisesTheWindow() {
+        #expect(SidebarPanel.raisesItsWindow(.leftMouseDown, []))
+        #expect(SidebarPanel.raisesItsWindow(.leftMouseDown, [.option]))
+        #expect(SidebarPanel.raisesItsWindow(.leftMouseDown, [.shift]))
+    }
+
+    @Test func aCommandPressRightClickOrReleaseDoesNot() {
+        #expect(!SidebarPanel.raisesItsWindow(.leftMouseDown, [.command]))
+        #expect(!SidebarPanel.raisesItsWindow(.leftMouseDown, [.control]))
+        #expect(!SidebarPanel.raisesItsWindow(.rightMouseDown, []))
+        #expect(!SidebarPanel.raisesItsWindow(.leftMouseUp, []))
+        #expect(!SidebarPanel.raisesItsWindow(.leftMouseDragged, []))
+    }
+}

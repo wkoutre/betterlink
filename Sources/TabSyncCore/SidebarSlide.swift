@@ -4,8 +4,10 @@ import CoreGraphics
 #endif
 
 /// Showing and hiding the sidebar as a slide (Nick, 2026-11-24). The
-/// sidebar's outer edge stays put and its inner edge moves, never past where
-/// the browser window really is, so the seam never opens or overlaps.
+/// sidebar's outer edge stays put and its inner edge moves. Hiding, it never
+/// goes past where the browser window really is; showing, it leads the window
+/// and covers its edge while the window catches up (`seam`), so the seam never
+/// opens.
 public struct SidebarSlide: Equatable, Sendable {
     public enum Phase: Equatable, Sendable { case shown, hidden, showing, hiding }
 
@@ -68,7 +70,7 @@ public struct SidebarSlide: Equatable, Sendable {
     /// Where the sidebar is revealed up to, given where the window's seam edge
     /// really is (`windowEdge`), where this moment of the slide puts the
     /// sidebar's inner edge, and the window's edge at its full width.
-    /// `leads`: a show, with the sidebar leading (`showLeads`).
+    /// `leads`: a show, where the sidebar leads the window.
     public static func seam(windowEdge: CGFloat, innerEdge: CGFloat, hiddenEdge: CGFloat, side: SidebarSide,
                             leads: Bool = false) -> CGFloat {
         // Showing, the sidebar may lead: it goes on with the slide over the
