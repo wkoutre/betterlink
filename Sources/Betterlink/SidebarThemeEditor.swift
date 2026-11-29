@@ -60,7 +60,7 @@ struct SidebarThemeEditor: View {
             }
             LabeledContent("Opacity") {
                 HStack(spacing: DS.Space.space2) {
-                    Slider(value: opacity, in: lowest...1, onEditingChanged: { editing in
+                    Slider(value: opacity, in: min(lowest, 0.99)...1, onEditingChanged: { editing in
                         if !editing, let d = dragging { save { $0.opacity = d }; dragging = nil }
                     })
                     .frame(width: DS.scaled(160))
