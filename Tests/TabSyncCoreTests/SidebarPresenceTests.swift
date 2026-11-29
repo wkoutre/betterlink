@@ -7,23 +7,24 @@ struct SidebarPresenceTests {
         SidebarPresence.decide(window: 10, panel: panel, onScreen: onScreen, hidden: hidden, settled: settled)
     }
 
-    /// The panel is directly above its window: under it, the window's shadow
-    /// would fall across the sidebar (measured 15 to 32 percent darker along
-    /// the seam), and the two would no longer read as one window.
-    @Test func thePanelIsAboveItsWindow() {
-        #expect(SidebarPresence.relation == .above)
+    /// The panel is directly under its window, so the window's edge, rounded
+    /// corners and shadow are drawn over the sidebar, as over any window
+    /// behind it (Nick, 2026-11-29).
+    @Test func thePanelIsUnderItsWindow() {
+        #expect(SidebarPresence.relation == .below)
     }
 
     @Test func aWindowOnScreenShowsItsSidebarWhateverIsInFront() {
-        #expect(decide(onScreen: [1, 2, 99, 10, 3]) == .shown(rehome: false, reorder: false))
+        #expect(decide(onScreen: [1, 2, 10, 99, 3]) == .shown(rehome: false, reorder: false))
     }
 
-    @Test func theSidebarStaysDirectlyAboveItsWindow() {
-        // Left in front of another app's window by a click in it.
+    @Test func theSidebarStaysDirectlyUnderItsWindow() {
+        // Brought in front of every window by a click in it.
+        #expect(decide(onScreen: [99, 10, 1]) == .shown(rehome: false, reorder: true))
         #expect(decide(onScreen: [99, 1, 10]) == .shown(rehome: false, reorder: true))
-        // Its window was raised past it.
-        #expect(decide(onScreen: [10, 99, 1]) == .shown(rehome: false, reorder: true))
-        #expect(decide(onScreen: [1, 10, 99, 3]) == .shown(rehome: false, reorder: true))
+        // Its window was raised, leaving it behind another app's window.
+        #expect(decide(onScreen: [10, 1, 99]) == .shown(rehome: false, reorder: true))
+        #expect(decide(onScreen: [1, 99, 10, 3]) == .shown(rehome: false, reorder: true))
     }
 
     @Test func notOrderedInYet() {
