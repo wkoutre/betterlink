@@ -22,12 +22,18 @@ public struct Browser: Equatable, Hashable, Sendable, Identifiable {
     /// fresh command line: betterlink switches the running browser to the
     /// profile by AppleScript instead (Dia, whose profiles are its spaces).
     public let switchesProfileByScript: Bool
+    /// The browser keeps each profile's color as a user color theme in the
+    /// profile's Preferences and records no frame color in Local State (Dia:
+    /// `profile_highlight_color` is black for every profile), so the color is
+    /// read from Preferences only (`ProfileCatalog.profileColor`).
+    public let colorsByUserColor: Bool
     public var id: String { bundleId }
 
     public init(name: String, bundleId: String, family: Family, dataFolder: String?,
-                switchesProfileByScript: Bool = false) {
+                switchesProfileByScript: Bool = false, colorsByUserColor: Bool = false) {
         self.name = name; self.bundleId = bundleId; self.family = family; self.dataFolder = dataFolder
         self.switchesProfileByScript = switchesProfileByScript
+        self.colorsByUserColor = colorsByUserColor
     }
 
     /// The file listing the browser's profiles, under `home`.
@@ -58,7 +64,7 @@ public struct Browser: Equatable, Hashable, Sendable, Identifiable {
         Browser(name: "Google Chrome Canary", bundleId: "com.google.Chrome.canary", family: .chromium, dataFolder: "Google/Chrome Canary"),
         Browser(name: "Chromium", bundleId: "org.chromium.Chromium", family: .chromium, dataFolder: "Chromium"),
         Browser(name: "Microsoft Edge", bundleId: "com.microsoft.edgemac", family: .chromium, dataFolder: "Microsoft Edge"),
-        Browser(name: "Dia", bundleId: "company.thebrowser.dia", family: .chromium, dataFolder: "Dia/User Data", switchesProfileByScript: true),
+        Browser(name: "Dia", bundleId: "company.thebrowser.dia", family: .chromium, dataFolder: "Dia/User Data", switchesProfileByScript: true, colorsByUserColor: true),
         Browser(name: "Comet", bundleId: "ai.perplexity.comet", family: .chromium, dataFolder: "Comet"),
         Browser(name: "Vivaldi", bundleId: "com.vivaldi.Vivaldi", family: .chromium, dataFolder: "Vivaldi"),
         Browser(name: "Helium", bundleId: "net.imput.helium", family: .chromium, dataFolder: "net.imput.helium"),
@@ -293,13 +299,11 @@ public struct ProfileCatalog: Equatable, Sendable {
 
     /// The color a profile with a custom color theme ("Customize Chrome" ›
     /// a color) paints its frame with, from that profile's Preferences, as RGB.
-    /// Dia keeps each profile's color as a user color theme instead
-    /// (`user_color_theme_id`, the color in `browser.theme.user_color2`; Dia
-    /// 1.58.2, whose Local State gives every profile a black frame color), so
-    /// `readsUserColor` is for Dia only. Chrome uses the same theme, but there
-    /// `user_color2` is the seed Chrome makes a palette from, not its frame
-    /// (a "Claude" profile here: seed #FF8000, frame #2F1B0C in Local State),
-    /// so Chrome keeps the frame color.
+    /// `readsUserColor` (a browser that `colorsByUserColor`, Dia) also takes a
+    /// user color theme's color (`user_color_theme_id`, `browser.theme.user_color2`).
+    /// Chrome uses the same theme, but there `user_color2` is the seed Chrome
+    /// makes a palette from, not its frame (a "Claude" profile here: seed
+    /// #FF8000, frame #2F1B0C in Local State), so Chrome keeps the frame color.
     /// nil for other themes; `frameColor(localStateJSON:)` covers those.
     public static func themeColor(preferencesJSON data: Data, readsUserColor: Bool = false) -> UInt32? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
@@ -315,6 +319,16 @@ public struct ProfileCatalog: Equatable, Sendable {
         default: n = nil
         }
         return n.map { UInt32(truncatingIfNeeded: $0) & 0xFFFFFF }
+    }
+
+    /// The color for a profile's sidebar, or nil for the standard look: a
+    /// custom color theme's own color first (it is what the frame shows), else
+    /// the frame color the browser records in Local State. A browser that
+    /// `colorsByUserColor` records none there, so it gets its user color or nil.
+    public static func profileColor(_ browser: Browser, preferencesJSON: Data?, localStateJSON: Data?, directory: String) -> UInt32? {
+        let theme = preferencesJSON.flatMap { themeColor(preferencesJSON: $0, readsUserColor: browser.colorsByUserColor) }
+        if browser.colorsByUserColor { return theme }
+        return theme ?? localStateJSON.flatMap { frameColor(localStateJSON: $0, directory: directory) }
     }
 
     /// The profiles in a Firefox profiles.ini: each [ProfileN] section's Name.

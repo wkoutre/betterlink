@@ -175,11 +175,8 @@ final class TabsModel: ObservableObject {
         let name = state.flatMap { ProfileCatalog.parse(localStateJSON: $0, browser: browser.bundleId)
             .profiles.first { $0.directory == dir }?.name } ?? dir
         let ref = ProfileRef(browser: browser.bundleId, directory: dir)
-        // A custom color theme's own color first (it is what the frame
-        // shows), else the frame color Chrome records for the profile.
         let prefs = FileManager.default.contents(atPath: root.appendingPathComponent(dir).appendingPathComponent("Preferences").path)
-        let color = prefs.flatMap { ProfileCatalog.themeColor(preferencesJSON: $0, readsUserColor: browser.bundleId == "company.thebrowser.dia") }
-            ?? state.flatMap { ProfileCatalog.frameColor(localStateJSON: $0, directory: dir) }
+        let color = ProfileCatalog.profileColor(browser, preferencesJSON: prefs, localStateJSON: state, directory: dir)
         return (ref, name, color)
     }
 

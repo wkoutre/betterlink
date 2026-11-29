@@ -157,13 +157,31 @@ struct SidebarLibraryTests {
         #expect(ProfileCatalog.themeColor(preferencesJSON: Data(other.utf8), readsUserColor: true) == nil)
     }
 
-    @Test func chromesUserColorIsASeedSoItsFrameColorWins() {
+    @Test func chromesUserColorIsASeedSoItsFrameColorWins() throws {
         // Chrome on MAC-MINI-24, "Claude" (Profile 1): a user color theme whose
         // user_color2 is the seed #FF8000; the frame Chrome records is #2F1B0C.
         let prefs = #"{"extensions":{"theme":{"id":"user_color_theme_id"}},"browser":{"theme":{"user_color2":-32768,"color_variant2":1}}}"#
         #expect(ProfileCatalog.themeColor(preferencesJSON: Data(prefs.utf8)) == nil)
         let state = #"{"profile":{"info_cache":{"Profile 1":{"name":"Claude","profile_highlight_color":-13690100}}}}"#
         #expect(ProfileCatalog.frameColor(localStateJSON: Data(state.utf8), directory: "Profile 1") == 0x2F1B0C)
+        let chrome = try #require(Browser.known(bundleId: "com.google.Chrome"))
+        #expect(ProfileCatalog.profileColor(chrome, preferencesJSON: Data(prefs.utf8), localStateJSON: Data(state.utf8), directory: "Profile 1") == 0x2F1B0C)
+    }
+
+    @Test func diaTakesItsUserColorAndNeverLocalStatesBlack() throws {
+        // Dia 1.58.2 on MAC-MINI-24: Local State gives every profile -16777216
+        // (opaque black). "Primary" (Default) has a red user color; "UTILITY AI"
+        // (Profile 23) has no theme at all and gets the standard look.
+        let dia = try #require(Browser.known(bundleId: "company.thebrowser.dia"))
+        #expect(dia.colorsByUserColor)
+        let state = #"{"profile":{"info_cache":{"Default":{"name":"Primary","profile_highlight_color":-16777216},"Profile 23":{"name":"UTILITY AI","profile_highlight_color":-16777216}}}}"#
+        let primary = #"{"extensions":{"theme":{"id":"user_color_theme_id"}},"browser":{"theme":{"user_color2":-4106404}}}"#
+        #expect(ProfileCatalog.profileColor(dia, preferencesJSON: Data(primary.utf8), localStateJSON: Data(state.utf8), directory: "Default") == 0xC1575C)
+        let utilityAI = #"{"profile":{"name":"UTILITY AI"}}"#
+        #expect(ProfileCatalog.profileColor(dia, preferencesJSON: Data(utilityAI.utf8), localStateJSON: Data(state.utf8), directory: "Profile 23") == nil)
+        #expect(ProfileCatalog.profileColor(dia, preferencesJSON: nil, localStateJSON: Data(state.utf8), directory: "Profile 23") == nil)
+        // Only Dia: Chrome and Brave don't.
+        #expect(Browser.known.filter(\.colorsByUserColor).map(\.bundleId) == ["company.thebrowser.dia"])
     }
 
     @Test func theStoreStartsWithPrimaryAndRoundTrips() throws {
