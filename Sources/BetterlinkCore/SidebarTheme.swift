@@ -108,4 +108,6 @@ public struct SidebarStyle: Equatable, Sendable {
     public var blur: Bool
     public init(palette: SidebarPalette?, blur: Bool) { self.palette = palette; self.blur = blur }
     public static let standard = SidebarStyle(palette: nil, blur: true)
+    /// How opaque its color is drawn (1 without one: the material alone).
+    public var opacity: Double { palette?.opacity ?? 1 }
 }
