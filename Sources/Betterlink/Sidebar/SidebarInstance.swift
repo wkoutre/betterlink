@@ -209,8 +209,6 @@ final class SidebarInstance: ObservableObject {
         var frames = 0, started = CACurrentMediaTime(), worstGap: CGFloat = 0
         /// For the trace: how far the browser's far edge strayed from where it stays.
         var worstFar: CGFloat = 0
-        /// Where the frames sent to the window so far put its seam edge (`SidebarSlide.seam`'s `headedEdge`).
-        var headedEdge: CGFloat?
     }
     private var slideRun: SlideRun?
 
@@ -521,7 +519,6 @@ final class SidebarInstance: ObservableObject {
                 }
                 tail("glide bounds via Tabs \(f) (top-left)")
                 TabsModel.shared.send(.bounds(windowId: route.window, left: f.minX, top: f.minY, width: f.width, height: f.height), to: route.session)
-                if let c = Displays.primaryHeight.map({ SidebarGeometry.cocoa(fromAX: f, mainScreenHeight: $0) }) { headed(to: c) }
             }
             // Every call of a frame in one go, within one display refresh: a size and a position sent
             // together land as one frame. The width read back after a size places the far edge.
@@ -529,7 +526,6 @@ final class SidebarInstance: ObservableObject {
                 holdFlag()
                 tail("glide call \(c)")
                 AXWindow.send(c, to: window.handle)
-                headed(to: c)
                 var w: CGFloat?, unanswered = false
                 // Read back at once. A read that got no answer in time (the browser busy) is no width: the window
                 // server says what the size did.
@@ -570,7 +566,6 @@ final class SidebarInstance: ObservableObject {
             tail("steps call \(call)\(s.resends ? " (resend)" : "")")
             holdFlag()
             AXWindow.send(call, to: window.handle)
-            headed(to: call)
         }
         guard s.done else { steps = s; return }
         tail("steps done\(s.resends ? " (resend)" : ""), capped \(s.capped), stopped short \(s.stoppedShort)")
@@ -756,7 +751,7 @@ final class SidebarInstance: ObservableObject {
             run.worstFar = max(run.worstFar, abs(far - (run.side == .left ? run.hiddenWindow.maxX : run.hiddenWindow.minX)))
             seam = SidebarSlide.seam(windowEdge: edge, innerEdge: inner,
                                      hiddenEdge: run.side == .left ? run.hiddenWindow.minX : run.hiddenWindow.maxX, side: run.side,
-                                     leads: Self.showLeads && run.slide.phase == .showing, headedEdge: run.headedEdge)
+                                     leads: Self.showLeads && run.slide.phase == .showing)
             atWindow = abs(seam - edge) < 0.5
         }
         panel.reveal(to: seam, atWindow: atWindow)
@@ -769,17 +764,6 @@ final class SidebarInstance: ObservableObject {
         run.slide.settle(at: now)
         slideRun = nil
         finishSlide(run)
-    }
-
-    /// Notes where a call sent to the window puts its seam edge, for the slide in progress.
-    private func headed(to call: WindowSteps.Call) {
-        switch call { case .size(let f), .position(let f): headed(to: f) }
-    }
-
-    private func headed(to frame: CGRect) {
-        guard var run = slideRun else { return }
-        run.headedEdge = run.side == .left ? frame.minX : frame.maxX
-        slideRun = run
     }
 
     private func finishSlide(_ run: SlideRun) {
