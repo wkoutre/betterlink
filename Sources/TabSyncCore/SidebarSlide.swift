@@ -68,9 +68,10 @@ public struct SidebarSlide: Equatable, Sendable {
     /// Where the sidebar is revealed up to, given where the window's seam edge
     /// really is (`windowEdge`), where this moment of the slide puts the
     /// sidebar's inner edge, and the window's edge at its full width.
-    /// `leads`: a show, with the sidebar leading (`showLeads`).
+    /// `leads`: a show, with the sidebar leading (`showLeads`); `headedEdge`:
+    /// where the frames sent to the window so far put its edge.
     public static func seam(windowEdge: CGFloat, innerEdge: CGFloat, hiddenEdge: CGFloat, side: SidebarSide,
-                            leads: Bool = false) -> CGFloat {
+                            leads: Bool = false, headedEdge: CGFloat? = nil) -> CGFloat {
         // Showing, the sidebar may lead: it goes on with the slide over the
         // window's edge, and the window narrows under it. Following the edge
         // instead, it is revealed only after each step the window shows, a
@@ -80,10 +81,16 @@ public struct SidebarSlide: Equatable, Sendable {
         // steps of up to 170 pt, and the gap is that wide. A window ahead of
         // the slide is still followed: the sidebar never leaves a gap. (One
         // still at its full width hasn't moved: short of it, the sidebar
-        // goes on alone, as below.)
+        // goes on alone, as below.) A frame sent ahead of the slide is where
+        // the window is going, and it can show there in one step: followed,
+        // the sidebar would land a frame after it (Dia on MAC-MINI-24, 2 of
+        // 10 shows, 2026-11-29), so it is led to as well.
         if leads {
-            let ahead = side == .left ? windowEdge > innerEdge : windowEdge < innerEdge
-            return ahead && abs(windowEdge - hiddenEdge) > 1 ? windowEdge : innerEdge
+            func further(_ a: CGFloat, _ b: CGFloat) -> CGFloat { side == .left ? max(a, b) : min(a, b) }
+            var lead = innerEdge
+            if let headedEdge { lead = further(lead, headedEdge) }
+            let ahead = side == .left ? windowEdge > lead : windowEdge < lead
+            return ahead && abs(windowEdge - hiddenEdge) > 1 ? windowEdge : lead
         }
         // The window's real edge, however late the browser is: the sidebar
         // never runs ahead of it. Past the window's full width, where the

@@ -62,6 +62,17 @@ struct SidebarSlideTests {
         #expect(SidebarSlide.seam(windowEdge: 928, innerEdge: 990, hiddenEdge: 928, side: .right, leads: true) == 990)
     }
 
+    /// Leading, the sidebar goes to a frame sent ahead of the slide before
+    /// the window shows there, so a window that lands it in one step opens no gap.
+    @Test func aLeadingShowGoesToWhereTheWindowIsSent() {
+        #expect(SidebarSlide.seam(windowEdge: 40, innerEdge: 100, hiddenEdge: 0, side: .left, leads: true, headedEdge: 180) == 180)
+        #expect(SidebarSlide.seam(windowEdge: 40, innerEdge: 100, hiddenEdge: 0, side: .left, leads: true, headedEdge: 60) == 100)  // behind the slide
+        #expect(SidebarSlide.seam(windowEdge: 220, innerEdge: 100, hiddenEdge: 0, side: .left, leads: true, headedEdge: 180) == 220) // shown past it
+        #expect(SidebarSlide.seam(windowEdge: 1000, innerEdge: 950, hiddenEdge: 1028, side: .right, leads: true, headedEdge: 860) == 860)
+        // Not leading (a hide): what was sent changes nothing.
+        #expect(SidebarSlide.seam(windowEdge: 280, innerEdge: 100, hiddenEdge: 0, side: .left, headedEdge: 0) == 280)
+    }
+
     /// A window that lent less than the sidebar's width stops at its full
     /// width; past that edge the sidebar goes on alone.
     @Test func pastTheWindowsFullWidthTheSidebarGoesOnAlone() {
