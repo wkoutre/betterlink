@@ -982,7 +982,9 @@ final class SidebarRig {
         let b = fake.behaviour
         let calls = Double(fake.setCalls - callsBefore)
         var each = b.animation + b.animationDelay + b.animationHold + Double(b.sizeLag) / 30
-        if b.animation == 0, b.enhancedUI, b.enhancedStuck { each += FakeBrowser.enhancedAnimation }
+        // Its sets animated by the flag: one that can't be set off, or one left alone for an assistive app (VoiceOver
+        // on: no glide, `WindowSteps` as before). Before 0.132 s slides, the 0.22 s slide's share hid the latter.
+        if b.animation == 0, b.enhancedUI, b.enhancedStuck || EnhancedUI.shared.assistive() != nil { each += FakeBrowser.enhancedAnimation }
         if b.timing != .atOnce { each += b.lateBy }
         if b.stall > 0 { each += Double(b.stall) / 60 }
         var waits = 0.0
@@ -1558,10 +1560,10 @@ struct RuleCheck {
     /// or off), a show or hide with nothing else going on keeps the
     /// browser's far edge (away from the sidebar) where it was at every
     /// tick, within `farEdgeTolerance`; moves the browser in at least
-    /// `smoothFrames` frames, as the slide does; and shows the sidebar
+    /// `smoothFrames()` frames, as the slide does; and shows the sidebar
     /// exactly as far as the browser has made room, the pair always the
     /// frame it was. `pair`: the pair's frame (the browser's closed).
-    mutating func oneSmoothMotion(pair: CGRect, _ step: String) {
+    mutating func oneSmoothMotion(pair: CGRect, lateBy: Double = 0, _ step: String) {
         let s = rig.samples
         guard let first = s.first else { return }
         let left = rig.side == .left
@@ -1602,7 +1604,8 @@ struct RuleCheck {
             problems.append(String(format: "%@: the first set went out %.1f ms after the press", step, (rig.fake.sent[p.calls].t - p.t) * 1000))
         }
         let moving = Set(s.map { Int(($0.browser.width * 2).rounded()) }).count
-        if moving < Self.smoothFrames { problems.append("\(step): the browser moved in \(moving) frames, fewer than \(Self.smoothFrames)") }
+        let least = Self.smoothFrames(lateBy: lateBy)
+        if moving < least { problems.append("\(step): the browser moved in \(moving) frames, fewer than \(least)") }
         // The sidebar's seam at the browser's near edge (a glide's position first moves that edge before the size
         // lands, its far edge out meanwhile): no gap, and on a hide no overlap. A show leads a browser that is
         // following it (`SidebarSlide.leads`): over a late frame its edge is under the sidebar, never a gap, and
@@ -1629,14 +1632,19 @@ struct RuleCheck {
     /// frame (16 pt at most at 120 ticks a second; measured live).
     static let farEdgeTolerance: CGFloat = 2
     /// A far edge within this of its screens' edge is near it: more than a
-    /// glide frame's step (the 280 pt slide's eased step is 40 pt at most).
+    /// glide frame's step (the 280 pt slide's eased step is 53 pt at most over 0.132 s).
     static let nearEdge: CGFloat = 60
     /// A window's first glide (its sets not yet seen to land at once) sends
     /// its first frame's size alone: the far edge is `WindowGlide.probeStep`
     /// in for as long as that takes to show, at most this many ticks.
     static let probeTicks = 3.0
-    /// The slide is 0.22 s, ticked 120 times a second: at least this many frames.
-    static let smoothFrames = 12
+    /// The browser moves in at least this many frames: 45% of the ticks the
+    /// slide has at 120 a second (12 of the 0.22 s slide's 26, 7 of the
+    /// 0.132 s slide's 15), less the ticks a set `lateBy` seconds late holds
+    /// it up for (a 70 ms late set leaves 3).
+    static func smoothFrames(lateBy: Double = 0) -> Int {
+        max(3, Int(((SidebarSlide.duration - lateBy) * 120 * 0.45).rounded(.down)))
+    }
 
     /// A change of the person's to a closed window stands: the window is
     /// where they put it, the sidebar still closed, and no note more than
@@ -3107,7 +3115,7 @@ struct GuardCase: CustomStringConvertible {
                             rig.toggle()
                             // A probe shown late falls back for its motion; every other motion glides.
                             if k == motion, motion == 0 { continue }
-                            check.oneSmoothMotion(pair: full, "\(side) \(b), \(late) late set \(call) of motion \(motion + 1): motion \(k + 1)")
+                            check.oneSmoothMotion(pair: full, lateBy: k == motion ? 0.07 : 0, "\(side) \(b), \(late) late set \(call) of motion \(motion + 1): motion \(k + 1)")
                         }
                         #expect(check.problems.isEmpty, "\(check.problems.joined(separator: "\n"))")
                     }

@@ -11,7 +11,11 @@ import Testing
 
     /// A window that takes each call at once (down to `least` wide; while it
     /// is wholly on screen, never wider than reaches `right`, as Chromium),
-    /// ticked 120 times a second for the slide's eased 0.22 s.
+    /// ticked 120 times a second for the slide's eased 0.132 s.
+    /// A frame every tick but the first and last few: 20 of the 0.22 s
+    /// slide's 26 ticks, 12 of the 0.132 s slide's 15.
+    private let manyFrames = Int(SidebarSlide.duration * 120) - 3
+
     private struct Run {
         var frames: [CGRect] = []
         /// The window after every call: live, the window server can show any
@@ -69,7 +73,7 @@ import Testing
         #expect(r.states.allSatisfy { $0.maxX >= 2056 - 0.5 }, "\(r.states.map(\.maxX))")
         // A position and a size each tick, never more; and many frames, as the slide.
         #expect(r.callsPerTick.allSatisfy { $0 <= 2 })
-        #expect(Set(r.frames.map(\.width)).count >= 20)
+        #expect(Set(r.frames.map(\.width)).count >= manyFrames)
         guard case .position = r.calls[0], case .size = r.calls[1] else { Issue.record("\(r.calls.prefix(2))"); return }
     }
 
@@ -93,7 +97,7 @@ import Testing
         guard case .position(let p) = r.calls[0], p.minX == leftOpen.minX + 1, p.width == leftOpen.width, case .size = r.calls[1] else {
             Issue.record("\(r.calls.prefix(2))"); return
         }
-        #expect(Set(r.frames.map(\.width)).count >= 20)
+        #expect(Set(r.frames.map(\.width)).count >= manyFrames)
     }
 
     /// With room to grow in place, the size first, as narrowing: one frame live.
@@ -223,5 +227,58 @@ import Testing
                 #expect(win == start, "show \(show), order \(order): ended at \(win)")
             }
         }
+    }
+
+    /// A hide whose frame goes position first (growing in place would pass
+    /// the screen's right edge) and whose size the browser drops: the
+    /// position lands, the size never does, and the glide gives way. The
+    /// size is the glide's own, this press's: the steps that take over send
+    /// it again after `WindowSteps.timeout`, as they would their own, and
+    /// the hide ends at once. Waited for as the press before's, it held the
+    /// hide to the 3 s cap (guard seed 6221202 case 1230, with the 0.132 s
+    /// slide: a dropped size and a frame that moved the window too).
+    @Test func aDroppedSizeOfTheGlidesOwnFrameIsSentAgainByTheSteps() {
+        let shut = CGRect(x: 644, y: 0, width: 500, height: 690), opened = CGRect(x: 944, y: 0, width: 200, height: 690)
+        var g = WindowGlide(closed: shut, open: opened, side: .left, right: 1205, proven: true)
+        var win = opened, t = 0.0, dropped: WindowSteps.Call?
+        var slide = SidebarSlide(shown: true)
+        slide.hide(at: 0, reduceMotion: false)
+        while !g.done, t < 3 {
+            var c = g.step(seen: win, now: t, progress: slide.progress(at: t), end: slide.done(at: t), deadline: 3)
+            var lastWasPosition = false
+            while let call = c {
+                var w: CGFloat?
+                switch call {
+                case .position(let f): win.origin.x = f.minX; lastWasPosition = true
+                case .size(let f):
+                    // The browser drops the first size sent after a position (a frame's second call).
+                    // Read back, it says the width asked (as macOS 27 does at once) though it never shows.
+                    if dropped == nil, lastWasPosition { dropped = call; w = f.width } else { win.size.width = f.width; w = win.width }
+                }
+                if case .size = call { lastWasPosition = false }
+                c = g.next(width: w)
+            }
+            // A busy browser: betterlink sees the window a frame every 50 ms (the guard case's 46 ms).
+            t += 0.05
+        }
+        #expect(dropped != nil, "no frame moved the window and then sized it")
+        #expect(g.done && !g.interrupted, "\(g)")
+        let steps: WindowSteps
+        switch g.handover(seen: win) {
+        case .waits(let w): steps = WindowSteps(target: shut, keep: .left, deadline: t + WindowSteps.cap, after: w)
+        case .holds(let r): steps = WindowSteps(target: shut, keep: .left, deadline: t + WindowSteps.cap, resuming: r)
+        case .none: steps = WindowSteps(target: shut, keep: .left, deadline: t + WindowSteps.cap)
+        }
+        var s = steps
+        let began = t
+        while !s.done, t < began + WindowSteps.cap + 1 {
+            if let call = s.step(seen: win, now: t) {
+                switch call { case .position(let f): win.origin.x = f.minX; case .size(let f): win.size.width = f.width }
+            }
+            t += 1.0 / 120
+        }
+        #expect(win == shut, "ended at \(win)")
+        #expect(!s.capped, "waited for the dropped size to the cap")
+        #expect(t - began < 1.5, "ended \(t - began) s after the glide")
     }
 }
