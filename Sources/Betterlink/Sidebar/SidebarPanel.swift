@@ -68,6 +68,15 @@ final class SidebarPanel: NSPanel {
     private(set) var radius = SidebarSeam.fallbackRadius
     private(set) var scale: CGFloat = 2
 
+    /// Part of its browser window, not a window of its own: Mission Control
+    /// and App Exposé leave it out (`.managed` showed it there as a betterlink
+    /// window, Nick 2026-11-29). Of the behaviors, only `.transient` does
+    /// (measured on macOS 26.5: `.auxiliary` and `.managed` show a tile,
+    /// `.stationary` stays drawn over the grid). Like `.managed`, it stays on
+    /// the Space it was ordered in on, coming and going with it, and sits
+    /// among the normal windows beside its browser window (SidebarPresence).
+    static let collection: NSWindow.CollectionBehavior = [.transient, .fullScreenNone, .ignoresCycle]
+
     init(contentView content: NSView) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 280, height: 600),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -86,8 +95,7 @@ final class SidebarPanel: NSPanel {
         hasShadow = false
         // Our slide and fade are the only motion; no system fade on close.
         animationBehavior = .none
-        // On its browser window's Space, coming and going with it.
-        collectionBehavior = [.managed, .fullScreenNone, .ignoresCycle]
+        collectionBehavior = Self.collection
 
         effect.material = .sidebar
         effect.blendingMode = .behindWindow
