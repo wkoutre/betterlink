@@ -5,14 +5,14 @@ import TabSyncCore
 /// A borderless, non-activating panel: clicking it never takes the browser out
 /// of the front, but it can still take keyboard focus for its text field.
 ///
-/// Beside a browser window it lies directly above the window and reaches
-/// over the window's edge as far as the window's rounded corners go
-/// (SidebarSeam). There it is drawn only in the two notches the corners leave
-/// open, so the two read as one window; the rest of that strip is clear, and
-/// clicks there reach the browser. Its outer corners are the window's own
+/// Beside a browser window it lies directly under the window, so the
+/// window's edge, rounded corners and shadow are drawn over it
+/// (SidebarPresence.relation), and reaches under the window's edge as far as
+/// the window's rounded corners go (SidebarSeam). There it is drawn only in
+/// the two notches the corners leave open, so the two read as one window; the
+/// rest of that strip is clear. Its outer corners are the window's own
 /// corner: both come from the corner radius the window server reports for
-/// that window (WindowCorner). Covering the window's edge instead (the window
-/// would not make room), it is rounded all round.
+/// that window (WindowCorner).
 final class SidebarPanel: NSPanel {
     override func orderOut(_ sender: Any?) {
         fadeTimer?.invalidate(); fadeTimer = nil
