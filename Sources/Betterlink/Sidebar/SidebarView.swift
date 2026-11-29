@@ -262,6 +262,8 @@ struct SidebarView: View {
         .padding(.horizontal, DS.Space.space4)
         .padding(.top, Self.titleBarHeight)
         .padding(.bottom, DS.Space.space2)
+        // Like a window's title bar: dragging the header moves the browser window, and the sidebar with it.
+        .background(PairDragArea(sidebar: sidebar))
         .confirmationDialog("Delete the Sidebar Profile \"\(confirmProfileDelete?.name ?? "")\"?",
                             isPresented: Binding(get: { confirmProfileDelete != nil }, set: { if !$0 { confirmProfileDelete = nil } })) {
             Button("Delete Sidebar Profile", role: .destructive) {
@@ -2016,6 +2018,32 @@ private struct ResizeHandleView: NSViewRepresentable {
         override func mouseDown(with event: NSEvent) {
             // Where the press was: it can arrive late, the pointer already moving.
             sidebar.dragEdge(from: window?.convertPoint(toScreen: event.locationInWindow).x ?? NSEvent.mouseLocation.x)
+        }
+    }
+}
+
+/// The header's empty space, which moves the pair as a title bar moves its
+/// window (`SidebarInstance.dragPair`). AppKit, as the edge's handle is: the
+/// first press on a panel without the keyboard must already drag, and
+/// dragging must not take the keyboard.
+private struct PairDragArea: NSViewRepresentable {
+    let sidebar: SidebarInstance
+    func makeNSView(context: Context) -> Area { Area(sidebar) }
+    func updateNSView(_ view: Area, context: Context) {}
+
+    final class Area: NSView {
+        private let sidebar: SidebarInstance
+
+        init(_ sidebar: SidebarInstance) { self.sidebar = sidebar; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override var needsPanelToBecomeKey: Bool { false }
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        override func mouseDown(with event: NSEvent) {
+            // Where the press was: it can arrive late, the pointer already moving.
+            sidebar.dragPair(from: window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation)
         }
     }
 }

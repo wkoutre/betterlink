@@ -125,6 +125,8 @@ final class SidebarInstance: ObservableObject {
         outsideMove?.cancel()
         edgeTimer?.invalidate()
         edgeTimer = nil
+        pairTimer?.invalidate()
+        pairTimer = nil
         restoring = nil
         refitWait = nil
         systemSlack = 0
@@ -1092,6 +1094,42 @@ final class SidebarInstance: ObservableObject {
     }
 
     private var edgeTimer: Timer?
+    private var pairTimer: Timer?
+
+    /// The sidebar's header was pressed at `start` (screen point): the
+    /// browser window follows the pointer until the button is up, as it would
+    /// pressed in its own title bar, and the sidebar with it (`follow`, the
+    /// window tracker's live drag). A press that doesn't move is a click.
+    /// Not while the window is moved or resized by betterlink, or hidden.
+    func dragPair(from start: NSPoint) {
+        guard pairTimer == nil, edgeTimer == nil, !sliding, resizing == nil, !hidden, panel?.isVisible == true,
+              let from = AXWindow.frame(of: window.handle) else { return }
+        var moving = false
+        var last: CGPoint?
+        let step = { [weak self] in
+            guard let self else { return }
+            let p = NSEvent.mouseLocation
+            let d = CGPoint(x: (p.x - start.x).rounded(), y: (p.y - start.y).rounded())
+            if !moving, max(abs(d.x), abs(d.y)) >= Self.pairDragSlop, !self.sliding, self.resizing == nil {
+                moving = true
+                self.tracker.beginDrag(self.window)
+                DragTrace.log("pair drag: window \(self.window.number) from \(from)")
+            }
+            if moving, d != last, !self.sliding, self.resizing == nil {
+                last = d
+                AXWindow.send(.position(from.offsetBy(dx: d.x, dy: d.y)), to: self.window.handle)
+            }
+            guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
+            self.pairTimer?.invalidate()
+            self.pairTimer = nil
+        }
+        let t = Timer(timeInterval: 1.0 / 120, repeats: true) { _ in MainActor.assumeIsolated { step() } }
+        RunLoop.main.add(t, forMode: .common)
+        pairTimer = t
+    }
+
+    /// How far the pointer goes before a press in the header drags the pair.
+    static let pairDragSlop: CGFloat = 3
 
     /// The edge was pressed at `start` (screen x): follows the pointer until
     /// the button is up. Here and by the button's state, not by the view's
@@ -1367,6 +1405,8 @@ final class SidebarInstance: ObservableObject {
         // A press on the sidebar of a window behind brings that window, and
         // the sidebar with it, in front of the others.
         panel.onPress = { [weak self] in self?.bringWindowForward() }
+        // macOS brings a pressed window in front of the others: the panel goes under its window instead.
+        panel.beneath = { [weak self] in self.map { Int($0.window.number) } }
         self.panel = panel
         for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
             panelTokens.append(NotificationCenter.default.addObserver(forName: name, object: panel, queue: .main) { [weak self] _ in

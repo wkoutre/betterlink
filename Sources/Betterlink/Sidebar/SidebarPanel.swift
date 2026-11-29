@@ -42,9 +42,32 @@ final class SidebarPanel: NSPanel {
     }
 
     override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
-        guard Self.headless else { return super.order(place, relativeTo: otherWin) }
+        guard Self.headless else {
+            // A press brings the window pressed in front of every other
+            // (`orderFront`): the panel's place is under its browser window,
+            // so it goes there instead, and is never drawn over the window's
+            // edge for the moment until it is put back (Nick, 2026-11-29).
+            if let under = Self.pressOrdering(place, relativeTo: otherWin, pressing: pressing, beneath: beneath?()) {
+                DragTrace.log("press: ordered under window \(under), not in front")
+                return super.order(.below, relativeTo: under)
+            }
+            return super.order(place, relativeTo: otherWin)
+        }
         headlessVisible = place != .out
         Self.watch?(self)
+    }
+
+    /// The browser window the panel goes under (its number), for a press.
+    var beneath: (() -> Int?)?
+    /// A mouse press or release in the panel is being handled.
+    private var pressing = false
+
+    /// Where macOS's ordering of the panel goes: under `beneath` when the
+    /// order is the one a press makes (in front of everything), nil to
+    /// order it as asked.
+    static func pressOrdering(_ place: NSWindow.OrderingMode, relativeTo other: Int, pressing: Bool, beneath: Int?) -> Int? {
+        guard pressing, place == .above, other == 0, let beneath, beneath != 0 else { return nil }
+        return beneath
     }
 
     /// Off the screen at once.
@@ -248,7 +271,10 @@ final class SidebarPanel: NSPanel {
         // click: raising it later could take the keyboard from a text field
         // the click focuses here.
         if Self.raisesItsWindow(event.type, event.modifierFlags) { onPress?() }
+        let press = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp].contains(event.type)
+        if press { pressing = true }
         super.sendEvent(event)
+        if press { pressing = false }
         switch event.type {
         case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp:
             PerfTrace.mark("event handled")
