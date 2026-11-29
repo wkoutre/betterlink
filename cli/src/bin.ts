@@ -500,7 +500,7 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
   })
   .command('setup', {
     description:
-      "Set up a browser's tab helper: writes one file into the browser's NativeMessagingHosts folder so it can start betterlink's helper (the Sidebar page's Set Up)",
+      "Set up a browser's tab helper: writes one file into the browser's NativeMessagingHosts folder (for Brave and Dia, into Chrome's too, which they read) so it can start betterlink's helper (the Sidebar page's Set Up)",
     options: z.object({
       browser: z.string().describe('Browser name ("Google Chrome") or bundle id, from tabs helpers'),
       remove: onOff('remove the file instead (the Sidebar page\'s Uninstall)').optional(),
