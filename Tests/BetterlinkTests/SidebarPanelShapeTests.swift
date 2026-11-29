@@ -61,17 +61,28 @@ import TabSyncCore
     }
 }
 
-/// A press of any button keeps the panel from being raised over its browser
-/// window when the button comes up (`preventWindowOrdering`).
-@Suite struct SidebarPanelNoRaiseTests {
+/// macOS brings a clicked panel in front of every window as the button comes
+/// up; the panel goes back under its browser window on every release.
+@Suite struct SidebarPanelReleaseTests {
+    @Test func everyButtonsReleaseCounts() {
+        #expect(SidebarPanel.isRelease(.leftMouseUp))
+        #expect(SidebarPanel.isRelease(.rightMouseUp))
+        #expect(SidebarPanel.isRelease(.otherMouseUp))
+    }
+
+    @Test func pressesAndDragsDont() {
+        #expect(!SidebarPanel.isRelease(.leftMouseDown))
+        #expect(!SidebarPanel.isRelease(.rightMouseDown))
+        #expect(!SidebarPanel.isRelease(.leftMouseDragged))
+    }
+}
+
+/// A press arms the menu watch: a menu it opens takes the release.
+@Suite struct SidebarPanelMenuPressTests {
     @Test func everyButtonsPressCounts() {
         #expect(SidebarPanel.isPress(.leftMouseDown))
         #expect(SidebarPanel.isPress(.rightMouseDown))
         #expect(SidebarPanel.isPress(.otherMouseDown))
-    }
-
-    @Test func releasesAndDragsDont() {
-        #expect(!SidebarPanel.isPress(.leftMouseUp))
         #expect(!SidebarPanel.isPress(.rightMouseUp))
         #expect(!SidebarPanel.isPress(.leftMouseDragged))
     }

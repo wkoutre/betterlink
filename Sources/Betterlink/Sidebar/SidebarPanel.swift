@@ -99,6 +99,7 @@ final class SidebarPanel: NSPanel {
         // Our slide and fade are the only motion; no system fade on close.
         animationBehavior = .none
         collectionBehavior = Self.collection
+        watchMenus()
 
         effect.material = .sidebar
         effect.blendingMode = .behindWindow
@@ -253,15 +254,68 @@ final class SidebarPanel: NSPanel {
     /// (`raisesItsWindow`).
     var onPress: (() -> Void)?
 
-    /// Any button going down. A press on the panel of an app that isn't
-    /// active has macOS bring the panel in front of every window as the
-    /// button comes up (AppKit's delayed window ordering for a click that
-    /// reaches a window first: `acceptsFirstMouse`), unless the app says not
-    /// to during the press (`preventWindowOrdering`). That raise put the
-    /// sidebar over its browser window's edge after every click, and for as
-    /// long as a right-click's menu stayed open (Nick, 2026-11-29).
+    /// Called as a mouse button comes up in the panel, before the panel
+    /// handles it.
+    var onRelease: (() -> Void)?
+
+    static func isRelease(_ type: NSEvent.EventType) -> Bool {
+        type == .leftMouseUp || type == .rightMouseUp || type == .otherMouseUp
+    }
+
     static func isPress(_ type: NSEvent.EventType) -> Bool {
         type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown
+    }
+
+    /// A button went down in the panel and its release hasn't come here yet.
+    private var pressed = false
+    private var menuTokens: [NSObjectProtocol] = []
+    private var releaseWatch: CFRunLoopObserver?
+
+    /// A menu opened by a press in the panel (a right-click's, or the gear's)
+    /// takes the rest of the click: the release goes to the menu, never to
+    /// `sendEvent`, and macOS raises the panel all the same, so the sidebar
+    /// sat over its browser window's edge for as long as the menu was open
+    /// (Nick, 2026-11-29). While such a menu is open, the release is caught
+    /// where the menu's own loop wakes for it, and the panel goes back under
+    /// its window then, as it does for a plain click; again as the menu closes.
+    private func watchMenus() {
+        let center = NotificationCenter.default
+        menuTokens.append(center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.menuOpened() }
+        })
+        menuTokens.append(center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.menuClosed() }
+        })
+    }
+
+    deinit {
+        menuTokens.forEach(NotificationCenter.default.removeObserver)
+        if let watch = releaseWatch { CFRunLoopObserverInvalidate(watch) }
+    }
+
+    private func menuOpened() {
+        guard pressed, releaseWatch == nil else { return }
+        // After the run loop wakes, in every mode (the menu's tracking mode
+        // among them): each event the menu gets wakes it, its release too.
+        let watch = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, 0) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                guard let self, NSEvent.pressedMouseButtons == 0 else { return }
+                self.released()
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes)
+        releaseWatch = watch
+    }
+
+    private func menuClosed() {
+        guard pressed || releaseWatch != nil else { return }
+        released()
+    }
+
+    private func released() {
+        pressed = false
+        if let watch = releaseWatch { CFRunLoopObserverInvalidate(watch); releaseWatch = nil }
+        onRelease?()
     }
 
     /// Whether a press brings the panel's browser window to the front with it,
@@ -278,11 +332,14 @@ final class SidebarPanel: NSPanel {
         // click: raising it later could take the keyboard from a text field
         // the click focuses here.
         if Self.raisesItsWindow(event.type, event.modifierFlags) { onPress?() }
-        // The panel stays where it is among the windows, directly under its
-        // browser window, instead of macOS raising it on the release
-        // (`isPress`). Before the panel handles the press: a right-click's
-        // menu runs inside that, and the release comes while it is open.
-        if Self.isPress(event.type) { NSApp.preventWindowOrdering() }
+        // macOS itself brings the panel in front of every window as the button
+        // comes up, before the event reaches betterlink (seen live: 6 to 22 ms
+        // after the release, with no ordering call in the app). Back under its
+        // window first, before the click is handled: a tab row's click takes
+        // 30 to 45 ms, and the sidebar showed over the browser's edge for all
+        // of it (Nick, 2026-11-29).
+        if Self.isRelease(event.type) { pressed = false; onRelease?() }
+        if Self.isPress(event.type) { pressed = true }
         super.sendEvent(event)
         switch event.type {
         case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp:
