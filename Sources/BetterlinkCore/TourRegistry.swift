@@ -236,7 +236,7 @@ public enum TourRegistry {
                      body: "The sidebar takes its browser profile's color unless you choose another. Pick a color, lower the opacity to see the windows behind it, and blur them or not. Text stays readable whatever you pick, so opacity stops where it would not be.",
                      changed: nil, symbol: "paintpalette",
                      status: nil, control: .sidebarTheme, requires: .sidebarBrowser,
-                     cli: "betterlink sidebar profiles theme --profile Primary --color \"#3366CC\" --opacity 85", cliWhy: nil),
+                     cli: "betterlink sidebar profiles theme --opacity 85", cliWhy: nil),
         ]),
         TourTopic(id: "sync", title: "Sync between Macs",
                   summary: "Share rules and Sidebar Profiles through a folder your cloud drive syncs.",

@@ -96,12 +96,14 @@ struct SidebarThemeEditor: View {
 
     // MARK: - What it shows
 
-    /// The browser profile color this Sidebar Profile is shown with: the
-    /// first browser profile linked to it that has one.
+    /// The browser profile color this Sidebar Profile is shown with: that of
+    /// the first browser profile showing it (linked to it, or, for the
+    /// catch-all, linked to no other) that has one.
     private var browserColor: UInt32? {
         guard let profile else { return nil }
-        let linked = Set(profile.browserProfiles)
-        return tabs.profiles.values.filter { linked.contains($0.ref) }.compactMap(\.color).sorted().first
+        return tabs.profiles.values.filter { lib.library.profile(for: $0.ref)?.id == profile.id }
+            .sorted { ($0.ref.browser, $0.ref.directory) < ($1.ref.browser, $1.ref.directory) }
+            .compactMap(\.color).first
     }
 
     /// The style as saved, beside its browser profile.
