@@ -148,13 +148,22 @@ struct SidebarLibraryTests {
         // Dia 1.58.2 on MAC-MINI-24, Default ("Primary"): a red profile whose
         // Local State profile_highlight_color is opaque black for every profile.
         let primary = #"{"extensions":{"theme":{"id":"user_color_theme_id"}},"browser":{"theme":{"user_color2":-4106404}}}"#
-        #expect(ProfileCatalog.themeColor(preferencesJSON: Data(primary.utf8)) == 0xC1575C)
+        #expect(ProfileCatalog.themeColor(preferencesJSON: Data(primary.utf8), readsUserColor: true) == 0xC1575C)
         // Its "Simply Automated" profile (Profile 2): blue.
         let blue = #"{"extensions":{"theme":{"id":"user_color_theme_id"}},"browser":{"theme":{"user_color2":-12941116}}}"#
-        #expect(ProfileCatalog.themeColor(preferencesJSON: Data(blue.utf8)) == 0x3A88C4)
+        #expect(ProfileCatalog.themeColor(preferencesJSON: Data(blue.utf8), readsUserColor: true) == 0x3A88C4)
         // Another theme's id leaves the user color alone.
         let other = #"{"extensions":{"theme":{"id":"some_store_theme"}},"browser":{"theme":{"user_color2":-4106404}}}"#
-        #expect(ProfileCatalog.themeColor(preferencesJSON: Data(other.utf8)) == nil)
+        #expect(ProfileCatalog.themeColor(preferencesJSON: Data(other.utf8), readsUserColor: true) == nil)
+    }
+
+    @Test func chromesUserColorIsASeedSoItsFrameColorWins() {
+        // Chrome on MAC-MINI-24, "Claude" (Profile 1): a user color theme whose
+        // user_color2 is the seed #FF8000; the frame Chrome records is #2F1B0C.
+        let prefs = #"{"extensions":{"theme":{"id":"user_color_theme_id"}},"browser":{"theme":{"user_color2":-32768,"color_variant2":1}}}"#
+        #expect(ProfileCatalog.themeColor(preferencesJSON: Data(prefs.utf8)) == nil)
+        let state = #"{"profile":{"info_cache":{"Profile 1":{"name":"Claude","profile_highlight_color":-13690100}}}}"#
+        #expect(ProfileCatalog.frameColor(localStateJSON: Data(state.utf8), directory: "Profile 1") == 0x2F1B0C)
     }
 
     @Test func theStoreStartsWithPrimaryAndRoundTrips() throws {
