@@ -49,6 +49,42 @@ struct SidebarThemeTests {
         }
     }
 
+    /// Blurred, what is behind is the system's material, which never gets as
+    /// light or as dark as a bare window: the text must read over its whole
+    /// range, and the color can stay brighter than when nothing is blurred.
+    @Test func blurredTextReadsOverTheMaterialAndKeepsMoreColor() {
+        for c in colors {
+            for asked in stride(from: 0.0, through: 1.0, by: 0.05) {
+                let p = SidebarPalette(profileColor: c, opacity: asked, blurred: true)
+                let range = SidebarPalette.Backdrop.material(dark: p.wantsDarkScheme)
+                for t in stride(from: 0.0, through: 1.0, by: 0.1) {
+                    let behind = SidebarPalette.blend(range.lightest, t, over: range.darkest)
+                    let shown = SidebarPalette.blend(p.background, p.opacity, over: behind)
+                    for level in [1.0, SidebarPalette.secondaryOpacity, SidebarPalette.tertiaryOpacity] {
+                        let ratio = SidebarPalette.contrast(p.level(level), shown)
+                        #expect(ratio >= SidebarPalette.minimumContrast, "\(String(c, radix: 16)) at \(asked): \(ratio)")
+                    }
+                }
+            }
+            #expect(SidebarPalette.lowestOpacity(profileColor: c, blurred: true) <= SidebarPalette.lowestOpacity(profileColor: c))
+        }
+        // The blue Nick's test used: at 85% it stays blue, not navy, when blurred.
+        let blurred = SidebarPalette(profileColor: 0x3366CC, opacity: 0.85, blurred: true)
+        let clear = SidebarPalette(profileColor: 0x3366CC, opacity: 0.85)
+        #expect(SidebarPalette.luminance(blurred.background) > 2 * SidebarPalette.luminance(clear.background))
+        #expect(blurred.opacity == 0.85)
+    }
+
+    /// The material's range is widened toward black and white for other macOS versions.
+    @Test func theMaterialRangeHasAMargin() {
+        for dark in [true, false] {
+            let measured = dark ? SidebarPalette.Backdrop.darkMaterial : SidebarPalette.Backdrop.lightMaterial
+            let used = SidebarPalette.Backdrop.material(dark: dark)
+            #expect(SidebarPalette.luminance(used.lightest) > SidebarPalette.luminance(measured.lightest))
+            #expect(SidebarPalette.luminance(used.darkest) < SidebarPalette.luminance(measured.darkest))
+        }
+    }
+
     @Test func seeingThroughKeepsTheHueAndDarkensOnlyAsFarAsNeeded() {
         let solid = SidebarPalette(profileColor: 0x1565C0), clear = SidebarPalette(profileColor: 0x1565C0, opacity: 0.9)
         let (h0, _, l0) = SidebarPalette.hsl(solid.background), (h1, _, l1) = SidebarPalette.hsl(clear.background)
@@ -69,6 +105,9 @@ struct SidebarThemeTests {
         let custom = SidebarTheme(color: .custom(0x1565C0), opacity: 0.9, blur: false)
         let s = custom.style(browserColor: 0x2F1B0C)
         #expect(s.palette == SidebarPalette(profileColor: 0x1565C0, opacity: 0.9))
+        // Blurred, the palette counts the material in.
+        #expect(SidebarTheme(color: .custom(0x1565C0), opacity: 0.9, blur: true).style(browserColor: nil).palette
+            == SidebarPalette(profileColor: 0x1565C0, opacity: 0.9, blurred: true))
         #expect(!s.blur)
         // No color: nothing would be behind the text without the material.
         #expect(SidebarTheme(color: .none, opacity: 0.5, blur: false).style(browserColor: 0x2F1B0C) == .standard)
@@ -229,7 +268,8 @@ struct SidebarThemeTests {
         let data = try #require(r.data as? [String: Any])
         #expect((data["note"] as? String)?.contains("too low") == true)
         let saved = try SidebarStore(folder: f).load().profiles[0].look.opacity
-        #expect(abs(saved - SidebarPalette.lowestOpacity(profileColor: 0x1565C0)) < 0.0001)
+        // Blur is on by default, so the floor is the blurred one.
+        #expect(abs(saved - SidebarPalette.lowestOpacity(profileColor: 0x1565C0, blurred: true)) < 0.0001)
     }
 
     @Test func badInputIsRefused() throws {

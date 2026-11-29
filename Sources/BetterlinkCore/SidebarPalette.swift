@@ -33,12 +33,14 @@ public struct SidebarPalette: Equatable, Sendable {
     /// sidebar (1: solid). Never below what keeps the text readable.
     public var opacity: Double
 
-    /// `opacity` below 1 lets what is behind the sidebar show through, and
-    /// that can be anything from a white page to a black one: the text must
-    /// read over both, so the background is darkened (or lightened) further,
-    /// and when even black (or white) can't make it read, the opacity is
-    /// raised to the lowest that does.
-    public init(profileColor hex: UInt32, opacity: Double = 1) {
+    /// `opacity` below 1 lets what is behind the sidebar show through. Seen
+    /// as it is (`blurred` false) that can be anything from a white page to a
+    /// black one; blurred, it is the system's material over that, which never
+    /// gets as light or as dark (`Backdrop.material`). The text must read over
+    /// the lightest and the darkest, so the background is darkened (or
+    /// lightened) further, and when even black (or white) can't make it read,
+    /// the opacity is raised to the lowest that does.
+    public init(profileColor hex: UInt32, opacity: Double = 1, blurred: Bool = false) {
         let base = RGB(hex: hex)
         // White text on dark colors, near-black on pale ones: whichever reads better.
         let white = RGB(1, 1, 1), ink = RGB(0.07, 0.07, 0.08)
@@ -46,11 +48,12 @@ public struct SidebarPalette: Equatable, Sendable {
         let (h, s, l0) = Self.hsl(base)
         // Whole hundredths, so a stored opacity reads back as the same one.
         var a = (min(max(opacity.isFinite ? opacity : 1, 0), 1) * 100).rounded() / 100
+        let behind = blurred ? Backdrop.material(dark: fg == white) : .anything
         while true {
             // Step lightness away from the text until every level passes.
             var l = l0, bg = base, found: RGB?
             for _ in 0...100 {
-                if Self.reads(fg, on: bg, opacity: a) { found = bg; break }
+                if Self.reads(fg, on: bg, opacity: a, behind: behind) { found = bg; break }
                 let next = fg == white ? max(0, l - 0.01) : min(1, l + 0.01)
                 if next == l { break }
                 l = next
@@ -67,15 +70,40 @@ public struct SidebarPalette: Equatable, Sendable {
     }
 
     /// The lowest opacity a sidebar of `hex` can have and keep its text readable.
-    public static func lowestOpacity(profileColor hex: UInt32) -> Double {
-        SidebarPalette(profileColor: hex, opacity: 0).opacity
+    public static func lowestOpacity(profileColor hex: UInt32, blurred: Bool = false) -> Double {
+        SidebarPalette(profileColor: hex, opacity: 0, blurred: blurred).opacity
     }
 
-    /// Every text level reads on `bg` drawn at `opacity` over white and over
-    /// black, and so over anything between: the text is on the same side
-    /// (lighter or darker) of both, so no backdrop between them can match it.
-    static func reads(_ fg: RGB, on bg: RGB, opacity: Double) -> Bool {
-        let over = [RGB(1, 1, 1), RGB(0, 0, 0)].map { blend(bg, opacity, over: $0) }
+    /// What can be behind the sidebar's color: from its darkest to its lightest.
+    public struct Backdrop: Equatable, Sendable {
+        public var darkest: RGB, lightest: RGB
+
+        /// Anything at all: a black window to a white one.
+        public static let anything = Backdrop(darkest: RGB(0, 0, 0), lightest: RGB(1, 1, 1))
+
+        /// The system's .sidebar material (behind the window, active) in the
+        /// dark or the light appearance, over a black and over a white window:
+        /// the darkest and lightest it draws, whatever is behind it. Measured
+        /// on screen (sRGB) with scripts/measure-sidebar-material.swift, and widened by
+        /// `margin` toward black and white for other macOS versions.
+        public static func material(dark: Bool) -> Backdrop {
+            let m = dark ? darkMaterial : lightMaterial
+            func widen(_ c: RGB, to t: Double) -> RGB { SidebarPalette.blend(RGB(t, t, t), margin, over: c) }
+            return Backdrop(darkest: widen(m.darkest, to: 0), lightest: widen(m.lightest, to: 1))
+        }
+
+        // macOS 26.5.2, MAC-MINI-24, 2026-11-29: the same on three runs.
+        static let darkMaterial = Backdrop(darkest: RGB(hex: 0x323639), lightest: RGB(hex: 0x686A6C))
+        static let lightMaterial = Backdrop(darkest: RGB(hex: 0xD3D4D4), lightest: RGB(hex: 0xE7E9EA))
+        static let margin = 0.15
+    }
+
+    /// Every text level reads on `bg` drawn at `opacity` over the lightest
+    /// and the darkest backdrop, and so over anything between: the text is
+    /// on the same side (lighter or darker) of both, so no backdrop between
+    /// them can match it.
+    static func reads(_ fg: RGB, on bg: RGB, opacity: Double, behind: Backdrop = .anything) -> Bool {
+        let over = [behind.lightest, behind.darkest].map { blend(bg, opacity, over: $0) }
         for level in [1.0, secondaryOpacity, tertiaryOpacity] {
             let text = blend(fg, level, over: bg)
             let lt = luminance(text)

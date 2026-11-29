@@ -39,7 +39,7 @@ public struct SidebarTheme: Equatable, Sendable {
         // Without a color the system's material is the whole background:
         // it stays, blurred, or nothing would be behind the text.
         guard let hex else { return SidebarStyle(palette: nil, blur: true) }
-        return SidebarStyle(palette: SidebarPalette(profileColor: hex, opacity: opacity), blur: blur)
+        return SidebarStyle(palette: SidebarPalette(profileColor: hex, opacity: opacity, blurred: blur), blur: blur)
     }
 
     // MARK: - Words

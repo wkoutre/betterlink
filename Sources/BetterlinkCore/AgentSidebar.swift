@@ -87,7 +87,7 @@ extension Agent {
     /// With a color of its own, also the lowest opacity that keeps its text readable.
     static func describeTheme(_ t: SidebarTheme) -> [String: Any] {
         var out: [String: Any] = ["color": t.colorWord, "opacity": Int((t.opacity * 100).rounded()), "blur": t.blur]
-        if case .custom(let c) = t.color { out["lowestOpacity"] = Int((SidebarPalette.lowestOpacity(profileColor: c) * 100).rounded()) }
+        if case .custom(let c) = t.color { out["lowestOpacity"] = Int((SidebarPalette.lowestOpacity(profileColor: c, blurred: t.blur) * 100).rounded()) }
         return out
     }
 
@@ -259,7 +259,7 @@ extension Agent {
                 if let opacity {
                     t.opacity = (opacity * 100).rounded() / 100
                     if case .custom(let c) = t.color {
-                        let lowest = SidebarPalette.lowestOpacity(profileColor: c)
+                        let lowest = SidebarPalette.lowestOpacity(profileColor: c, blurred: t.blur)
                         if t.opacity < lowest { raised = (t.opacity, lowest); t.opacity = lowest }
                     }
                 }
@@ -267,7 +267,7 @@ extension Agent {
             }
         }
         guard let raised, var dict = response.data as? [String: Any] else { return response }
-        dict["note"] = "Opacity \(Int((raised.asked * 100).rounded())) is too low for this color's text to stay readable over a white or black window; it is \(Int((raised.got * 100).rounded()))."
+        dict["note"] = "Opacity \(Int((raised.asked * 100).rounded())) is too low for this color's text to stay readable over whatever is behind the sidebar; it is \(Int((raised.got * 100).rounded()))."
         return .success(dict)
     }
 

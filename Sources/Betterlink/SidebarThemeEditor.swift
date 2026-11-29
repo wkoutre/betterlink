@@ -83,7 +83,7 @@ struct SidebarThemeEditor: View {
             .disabled(shown.palette == nil || (dragging ?? shown.opacity) >= 1)
             HStack(spacing: DS.Space.space3) {
                 ThemeSwatch(style: preview)
-                Text("Text stays readable (WCAG AA) over a white or a black window behind the sidebar: opacity stops where it no longer would, and the color is darkened or lightened as far as that needs.")
+                Text("Text stays readable (WCAG AA) whatever is behind the sidebar: opacity stops where it no longer would, and the color is darkened or lightened as far as that needs. Blur lets colors stay brighter.")
                     .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -122,7 +122,7 @@ struct SidebarThemeEditor: View {
         case .custom(let c): hex = c
         case .none: hex = nil
         }
-        return hex.map(SidebarPalette.lowestOpacity) ?? 1
+        return hex.map { SidebarPalette.lowestOpacity(profileColor: $0, blurred: theme.blur) } ?? 1
     }
 
     private var blurNote: String {
