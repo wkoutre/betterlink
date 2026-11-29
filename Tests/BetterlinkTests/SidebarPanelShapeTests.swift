@@ -76,3 +76,14 @@ import TabSyncCore
         #expect(!SidebarPanel.isRelease(.leftMouseDragged))
     }
 }
+
+/// A press arms the menu watch: a menu it opens takes the release.
+@Suite struct SidebarPanelMenuPressTests {
+    @Test func everyButtonsPressCounts() {
+        #expect(SidebarPanel.isPress(.leftMouseDown))
+        #expect(SidebarPanel.isPress(.rightMouseDown))
+        #expect(SidebarPanel.isPress(.otherMouseDown))
+        #expect(!SidebarPanel.isPress(.rightMouseUp))
+        #expect(!SidebarPanel.isPress(.leftMouseDragged))
+    }
+}
