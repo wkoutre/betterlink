@@ -144,6 +144,19 @@ struct SidebarLibraryTests {
         #expect(ProfileCatalog.themeColor(preferencesJSON: Data(other.utf8)) == nil)
     }
 
+    @Test func diasProfileColorIsReadFromPreferences() {
+        // Dia 1.58.2 on MAC-MINI-24, Default ("Primary"): a red profile whose
+        // Local State profile_highlight_color is opaque black for every profile.
+        let primary = #"{"extensions":{"theme":{"id":"user_color_theme_id"}},"browser":{"theme":{"user_color2":-4106404}}}"#
+        #expect(ProfileCatalog.themeColor(preferencesJSON: Data(primary.utf8)) == 0xC1575C)
+        // Its "Simply Automated" profile (Profile 2): blue.
+        let blue = #"{"extensions":{"theme":{"id":"user_color_theme_id"}},"browser":{"theme":{"user_color2":-12941116}}}"#
+        #expect(ProfileCatalog.themeColor(preferencesJSON: Data(blue.utf8)) == 0x3A88C4)
+        // Another theme's id leaves the user color alone.
+        let other = #"{"extensions":{"theme":{"id":"some_store_theme"}},"browser":{"theme":{"user_color2":-4106404}}}"#
+        #expect(ProfileCatalog.themeColor(preferencesJSON: Data(other.utf8)) == nil)
+    }
+
     @Test func theStoreStartsWithPrimaryAndRoundTrips() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bl-sb-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
