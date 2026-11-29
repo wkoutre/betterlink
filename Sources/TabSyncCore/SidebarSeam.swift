@@ -4,10 +4,10 @@ import CoreGraphics
 #endif
 
 /// Where a sidebar panel meets its browser window. The panel lies directly
-/// above the window and reaches over the window's edge as far as the
-/// window's rounded corners go. There it is drawn only in the two notches
-/// the corners leave open; the rest of that strip is clear, so a click there
-/// is the window's. Its two outer corners are the window's own corner, so
+/// under the window (SidebarPresence.relation) and reaches under the
+/// window's edge as far as the window's rounded corners go. There it is
+/// drawn only in the two notches the corners leave open; the rest of that
+/// strip is clear. Its two outer corners are the window's own corner, so
 /// the pair's four corners match. Pure math over Cocoa frames and screen
 /// pixels, so it is unit tested.
 public enum SidebarSeam {

@@ -6,10 +6,15 @@ public enum SidebarPresence {
     public enum Relation: Equatable, Sendable { case above, below }
 
     /// Where the panel sits among the windows: next to its browser window, so
-    /// whatever covers that window covers it too. Above it: the window's
-    /// shadow would fall across a panel under it (measured: the sidebar 15 to
-    /// 32 percent darker along the seam), and the pair reads as one window.
-    public static let relation = Relation.above
+    /// whatever covers that window covers it too. Directly under it, as a
+    /// window behind it would be: the browser draws its own edge, its rounded
+    /// corners and its shadow over the sidebar (Nick, 2026-11-29: above it,
+    /// the panel was drawn over the window's left border and shadow, and
+    /// looked right only while he held the mouse down on the browser, which
+    /// had brought it above the panel). The panel's reach over the window's
+    /// corners (SidebarSeam) lies under the window and shows only in the
+    /// notches its corners leave open.
+    public static let relation = Relation.below
 
     public enum Decision: Equatable, Sendable {
         /// Out of sight.

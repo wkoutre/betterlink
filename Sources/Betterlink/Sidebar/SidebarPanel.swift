@@ -5,14 +5,14 @@ import TabSyncCore
 /// A borderless, non-activating panel: clicking it never takes the browser out
 /// of the front, but it can still take keyboard focus for its text field.
 ///
-/// Beside a browser window it lies directly above the window and reaches
-/// over the window's edge as far as the window's rounded corners go
-/// (SidebarSeam). There it is drawn only in the two notches the corners leave
-/// open, so the two read as one window; the rest of that strip is clear, and
-/// clicks there reach the browser. Its outer corners are the window's own
+/// Beside a browser window it lies directly under the window, so the
+/// window's edge, rounded corners and shadow are drawn over it
+/// (SidebarPresence.relation), and reaches under the window's edge as far as
+/// the window's rounded corners go (SidebarSeam). There it is drawn only in
+/// the two notches the corners leave open, so the two read as one window; the
+/// rest of that strip is clear. Its outer corners are the window's own
 /// corner: both come from the corner radius the window server reports for
-/// that window (WindowCorner). Covering the window's edge instead (the window
-/// would not make room), it is rounded all round.
+/// that window (WindowCorner).
 final class SidebarPanel: NSPanel {
     override func orderOut(_ sender: Any?) {
         fadeTimer?.invalidate(); fadeTimer = nil
@@ -71,6 +71,15 @@ final class SidebarPanel: NSPanel {
     private(set) var radius = SidebarSeam.fallbackRadius
     private(set) var scale: CGFloat = 2
 
+    /// Part of its browser window, not a window of its own: Mission Control
+    /// and App Exposé leave it out (`.managed` showed it there as a betterlink
+    /// window, Nick 2026-11-29). Of the behaviors, only `.transient` does
+    /// (measured on macOS 26.5: `.auxiliary` and `.managed` show a tile,
+    /// `.stationary` stays drawn over the grid). Like `.managed`, it stays on
+    /// the Space it was ordered in on, coming and going with it, and sits
+    /// among the normal windows beside its browser window (SidebarPresence).
+    static let collection: NSWindow.CollectionBehavior = [.transient, .fullScreenNone, .ignoresCycle]
+
     init(contentView content: NSView) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 280, height: 600),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -89,8 +98,7 @@ final class SidebarPanel: NSPanel {
         hasShadow = false
         // Our slide and fade are the only motion; no system fade on close.
         animationBehavior = .none
-        // On its browser window's Space, coming and going with it.
-        collectionBehavior = [.managed, .fullScreenNone, .ignoresCycle]
+        collectionBehavior = Self.collection
 
         effect.material = .sidebar
         effect.blendingMode = .behindWindow
