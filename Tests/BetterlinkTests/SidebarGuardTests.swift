@@ -982,7 +982,9 @@ final class SidebarRig {
         let b = fake.behaviour
         let calls = Double(fake.setCalls - callsBefore)
         var each = b.animation + b.animationDelay + b.animationHold + Double(b.sizeLag) / 30
-        if b.animation == 0, b.enhancedUI, b.enhancedStuck { each += FakeBrowser.enhancedAnimation }
+        // Its sets animated by the flag: one that can't be set off, or one left alone for an assistive app (VoiceOver
+        // on: no glide, `WindowSteps` as before). Before 0.132 s slides, the 0.22 s slide's share hid the latter.
+        if b.animation == 0, b.enhancedUI, b.enhancedStuck || EnhancedUI.shared.assistive() != nil { each += FakeBrowser.enhancedAnimation }
         if b.timing != .atOnce { each += b.lateBy }
         if b.stall > 0 { each += Double(b.stall) / 60 }
         var waits = 0.0
