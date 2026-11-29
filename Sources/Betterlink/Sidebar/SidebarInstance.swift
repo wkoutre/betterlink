@@ -1404,8 +1404,6 @@ final class SidebarInstance: ObservableObject {
         // A press on the sidebar of a window behind brings that window, and
         // the sidebar with it, in front of the others.
         panel.onPress = { [weak self] in self?.bringWindowForward() }
-        // macOS brings a clicked panel in front of every window as the button comes up: back under its window.
-        panel.onRelease = { [weak self] in self?.backUnderWindow() }
         self.panel = panel
         for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
             panelTokens.append(NotificationCenter.default.addObserver(forName: name, object: panel, queue: .main) { [weak self] _ in
@@ -1472,17 +1470,6 @@ final class SidebarInstance: ObservableObject {
 
     /// The sidebar was pressed: its browser window comes to the front, unless
     /// it is there already (the browser in front, this its focused window).
-    /// The panel back in its place directly under its window, without
-    /// reading the window list (it may not show macOS's raise yet), nor
-    /// asking the browser (an Accessibility round trip): the window tracker
-    /// knows which window is in front. Only while that window is in front:
-    /// one behind is still coming forward (`bringWindowForward`), and its
-    /// sidebar follows when it has.
-    func backUnderWindow() {
-        guard let panel, panel.isVisible, slideRun == nil, tracker.frontWindow === window else { return }
-        panel.order(at: place(panel))
-    }
-
     func bringWindowForward() {
         guard let watcher = window.watcher else { return }
         if tracker.frontPid == watcher.pid, watcher.isFocusedMain(window) { return }

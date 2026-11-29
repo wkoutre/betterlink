@@ -253,12 +253,15 @@ final class SidebarPanel: NSPanel {
     /// (`raisesItsWindow`).
     var onPress: (() -> Void)?
 
-    /// Called as a mouse button comes up in the panel, before the panel
-    /// handles it.
-    var onRelease: (() -> Void)?
-
-    static func isRelease(_ type: NSEvent.EventType) -> Bool {
-        type == .leftMouseUp || type == .rightMouseUp || type == .otherMouseUp
+    /// Any button going down. A press on the panel of an app that isn't
+    /// active has macOS bring the panel in front of every window as the
+    /// button comes up (AppKit's delayed window ordering for a click that
+    /// reaches a window first: `acceptsFirstMouse`), unless the app says not
+    /// to during the press (`preventWindowOrdering`). That raise put the
+    /// sidebar over its browser window's edge after every click, and for as
+    /// long as a right-click's menu stayed open (Nick, 2026-11-29).
+    static func isPress(_ type: NSEvent.EventType) -> Bool {
+        type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown
     }
 
     /// Whether a press brings the panel's browser window to the front with it,
@@ -275,13 +278,11 @@ final class SidebarPanel: NSPanel {
         // click: raising it later could take the keyboard from a text field
         // the click focuses here.
         if Self.raisesItsWindow(event.type, event.modifierFlags) { onPress?() }
-        // macOS itself brings the panel in front of every window as the button
-        // comes up, before the event reaches betterlink (seen live: 6 to 22 ms
-        // after the release, with no ordering call in the app). Back under its
-        // window first, before the click is handled: a tab row's click takes
-        // 30 to 45 ms, and the sidebar showed over the browser's edge for all
-        // of it (Nick, 2026-11-29).
-        if Self.isRelease(event.type) { onRelease?() }
+        // The panel stays where it is among the windows, directly under its
+        // browser window, instead of macOS raising it on the release
+        // (`isPress`). Before the panel handles the press: a right-click's
+        // menu runs inside that, and the release comes while it is open.
+        if Self.isPress(event.type) { NSApp.preventWindowOrdering() }
         super.sendEvent(event)
         switch event.type {
         case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp:
