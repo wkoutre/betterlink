@@ -31,6 +31,9 @@ public struct SidebarSlide: Equatable, Sendable {
 
     public func done(at t: Double) -> Bool { length <= 0 || t - start >= length - 1e-9 }
 
+    /// When the slide is over (now, for one that isn't moving).
+    public var ends: Double { start + length }
+
     /// Starts showing at `t` from wherever the slide is (a show during a hide
     /// turns back from there). Reduce Motion: shown at once.
     public mutating func show(at t: Double, reduceMotion: Bool) {
@@ -67,10 +70,26 @@ public struct SidebarSlide: Equatable, Sendable {
         return side == .left ? outerEdge + width * q : outerEdge - width * q
     }
 
+    /// How long after the window was last seen to move a show still leads it.
+    /// Dia on macOS 27 redraws every 33 to 67 ms while it is resized.
+    public static let leadHold = 0.1
+
+    /// Whether a show leads the window at `now` (`seam`): only while the
+    /// window is seen to follow the slide, having moved within `leadHold`,
+    /// and no longer than `leadHold` past the slide's end. A browser that is
+    /// late, busy or hung hasn't moved, so the sidebar covers none of it; one
+    /// that stops is followed again, and one slower than the slide is
+    /// followed once the slide is over. So the sidebar is never over the
+    /// browser's content for longer than the slide and `leadHold`.
+    public static func leads(showing: Bool, now: Double, windowMoved: Double?, slideEnds: Double) -> Bool {
+        guard showing, let moved = windowMoved else { return false }
+        return now - moved <= leadHold && now <= slideEnds + leadHold
+    }
+
     /// Where the sidebar is revealed up to, given where the window's seam edge
     /// really is (`windowEdge`), where this moment of the slide puts the
     /// sidebar's inner edge, and the window's edge at its full width.
-    /// `leads`: a show, where the sidebar leads the window.
+    /// `leads`: a show whose window is following it (`leads(showing:...)`).
     public static func seam(windowEdge: CGFloat, innerEdge: CGFloat, hiddenEdge: CGFloat, side: SidebarSide,
                             leads: Bool = false) -> CGFloat {
         // Showing, the sidebar may lead: it goes on with the slide over the
@@ -82,7 +101,7 @@ public struct SidebarSlide: Equatable, Sendable {
         // steps of up to 170 pt, and the gap is that wide. A window ahead of
         // the slide is still followed: the sidebar never leaves a gap. (One
         // still at its full width hasn't moved: short of it, the sidebar
-        // goes on alone, as below.)
+        // goes on alone, as below.) Only while the window follows: see `leads`.
         if leads {
             let ahead = side == .left ? windowEdge > innerEdge : windowEdge < innerEdge
             return ahead && abs(windowEdge - hiddenEdge) > 1 ? windowEdge : innerEdge

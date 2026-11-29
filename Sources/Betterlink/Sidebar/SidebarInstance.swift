@@ -195,6 +195,8 @@ final class SidebarInstance: ObservableObject {
         var hiddenWindow: CGRect
         var shownWindow: CGRect
         var frames = 0, started = CACurrentMediaTime(), worstGap: CGFloat = 0
+        /// The window's seam edge as last seen, and when it was last seen to move.
+        var lastEdge: CGFloat?, movedAt: Double?
     }
     private var slideRun: SlideRun?
 
@@ -690,10 +692,13 @@ final class SidebarInstance: ObservableObject {
         var seam = inner, atWindow = false
         if run.hiddenWindow != run.shownWindow, let real = AXWindow.shownFrame(of: window.handle) {
             let edge = run.side == .left ? real.minX : real.maxX
+            let hidden = run.side == .left ? run.hiddenWindow.minX : run.hiddenWindow.maxX
             run.worstGap = max(run.worstGap, abs(edge - inner))
-            seam = SidebarSlide.seam(windowEdge: edge, innerEdge: inner,
-                                     hiddenEdge: run.side == .left ? run.hiddenWindow.minX : run.hiddenWindow.maxX, side: run.side,
-                                     leads: run.slide.phase == .showing)
+            if abs(edge - (run.lastEdge ?? hidden)) > 0.5 { run.movedAt = now }
+            run.lastEdge = edge
+            let leads = SidebarSlide.leads(showing: run.slide.phase == .showing, now: now,
+                                           windowMoved: run.movedAt, slideEnds: run.slide.ends)
+            seam = SidebarSlide.seam(windowEdge: edge, innerEdge: inner, hiddenEdge: hidden, side: run.side, leads: leads)
             atWindow = abs(seam - edge) < 0.5
         }
         panel.reveal(to: seam, atWindow: atWindow)

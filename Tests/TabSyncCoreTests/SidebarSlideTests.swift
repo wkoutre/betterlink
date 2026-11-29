@@ -62,6 +62,22 @@ struct SidebarSlideTests {
         #expect(SidebarSlide.seam(windowEdge: 928, innerEdge: 990, hiddenEdge: 928, side: .right, leads: true) == 990)
     }
 
+    /// A show leads only a window seen to follow it: a browser late, busy or
+    /// hung (CI guard, PR #125: the panel over a late browser's content for
+    /// 2 s) is never covered, one that stops is followed again within
+    /// `leadHold`, and none is led past the slide's end and `leadHold`.
+    @Test func aShowLeadsOnlyAWindowThatFollows() {
+        let h = SidebarSlide.leadHold
+        #expect(!SidebarSlide.leads(showing: true, now: 0.1, windowMoved: nil, slideEnds: 0.22))        // not moved yet
+        #expect(SidebarSlide.leads(showing: true, now: 0.1, windowMoved: 0.05, slideEnds: 0.22))
+        #expect(!SidebarSlide.leads(showing: true, now: 0.1 + h + 0.01, windowMoved: 0.1, slideEnds: 0.22)) // stopped
+        #expect(!SidebarSlide.leads(showing: true, now: 0.22 + h + 0.01, windowMoved: 0.3, slideEnds: 0.22)) // past the slide
+        #expect(!SidebarSlide.leads(showing: false, now: 0.1, windowMoved: 0.05, slideEnds: 0.22))      // a hide
+        var s = SidebarSlide(shown: false)
+        s.show(at: 1, reduceMotion: false)
+        #expect(abs(s.ends - (1 + SidebarSlide.duration)) < 1e-9)
+    }
+
     /// A window that lent less than the sidebar's width stops at its full
     /// width; past that edge the sidebar goes on alone.
     @Test func pastTheWindowsFullWidthTheSidebarGoesOnAlone() {
