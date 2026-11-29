@@ -11,7 +11,7 @@ import Testing
 
     /// A window that takes each call at once (down to `least` wide; while it
     /// is wholly on screen, never wider than reaches `right`, as Chromium),
-    /// ticked 120 times a second for the slide's eased 0.22 s.
+    /// ticked 120 times a second for the slide's eased 0.132 s.
     private struct Run {
         var frames: [CGRect] = []
         /// The window after every call: live, the window server can show any

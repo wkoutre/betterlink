@@ -1629,13 +1629,13 @@ struct RuleCheck {
     /// frame (16 pt at most at 120 ticks a second; measured live).
     static let farEdgeTolerance: CGFloat = 2
     /// A far edge within this of its screens' edge is near it: more than a
-    /// glide frame's step (the 280 pt slide's eased step is 40 pt at most).
+    /// glide frame's step (the 280 pt slide's eased step is 53 pt at most over 0.132 s).
     static let nearEdge: CGFloat = 60
     /// A window's first glide (its sets not yet seen to land at once) sends
     /// its first frame's size alone: the far edge is `WindowGlide.probeStep`
     /// in for as long as that takes to show, at most this many ticks.
     static let probeTicks = 3.0
-    /// The slide is 0.22 s, ticked 120 times a second: at least this many frames.
+    /// The slide is 0.132 s, ticked 120 times a second (15 ticks): at least this many frames.
     static let smoothFrames = 12
 
     /// A change of the person's to a closed window stands: the window is

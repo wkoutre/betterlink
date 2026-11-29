@@ -11,7 +11,8 @@ import CoreGraphics
 public struct SidebarSlide: Equatable, Sendable {
     public enum Phase: Equatable, Sendable { case shown, hidden, showing, hiding }
 
-    public static let duration = 0.22
+    /// 40% shorter than the first 0.22 s (Nick, 2026-11-29).
+    public static let duration = 0.132
 
     public private(set) var phase: Phase
     private var from: Double, to: Double, start: Double, length: Double

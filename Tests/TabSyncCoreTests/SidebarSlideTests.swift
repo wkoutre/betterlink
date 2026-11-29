@@ -68,11 +68,11 @@ struct SidebarSlideTests {
     /// `leadHold`, and none is led past the slide's end and `leadHold`.
     @Test func aShowLeadsOnlyAWindowThatFollows() {
         let h = SidebarSlide.leadHold
-        #expect(!SidebarSlide.leads(showing: true, now: 0.1, windowMoved: nil, slideEnds: 0.22))        // not moved yet
-        #expect(SidebarSlide.leads(showing: true, now: 0.1, windowMoved: 0.05, slideEnds: 0.22))
-        #expect(!SidebarSlide.leads(showing: true, now: 0.1 + h + 0.01, windowMoved: 0.1, slideEnds: 0.22)) // stopped
-        #expect(!SidebarSlide.leads(showing: true, now: 0.22 + h + 0.01, windowMoved: 0.3, slideEnds: 0.22)) // past the slide
-        #expect(!SidebarSlide.leads(showing: false, now: 0.1, windowMoved: 0.05, slideEnds: 0.22))      // a hide
+        #expect(!SidebarSlide.leads(showing: true, now: 0.1, windowMoved: nil, slideEnds: 0.132))       // not moved yet
+        #expect(SidebarSlide.leads(showing: true, now: 0.1, windowMoved: 0.05, slideEnds: 0.132))
+        #expect(!SidebarSlide.leads(showing: true, now: 0.1 + h + 0.01, windowMoved: 0.1, slideEnds: 0.132)) // stopped
+        #expect(!SidebarSlide.leads(showing: true, now: 0.132 + h + 0.01, windowMoved: 0.3, slideEnds: 0.132)) // past the slide
+        #expect(!SidebarSlide.leads(showing: false, now: 0.1, windowMoved: 0.05, slideEnds: 0.132))      // a hide
         var s = SidebarSlide(shown: false)
         s.show(at: 1, reduceMotion: false)
         #expect(abs(s.ends - (1 + SidebarSlide.duration)) < 1e-9)
