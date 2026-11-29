@@ -146,11 +146,20 @@ final class SidebarPanel: NSPanel {
     /// During a slide, the part of the panel shown: from `reveal` (the
     /// window's seam, in screen x) to the outer edge. Nil: the whole panel.
     var reveal: CGFloat? { didSet { reshape() } }
+    /// The window's edge is at `reveal`: the notches its corners leave open are drawn there too.
+    private(set) var revealAtWindow = false
+
+    /// Shown from `x` to the outer edge; `atWindow`: the window's edge is at `x`.
+    func reveal(to x: CGFloat, atWindow: Bool) {
+        revealAtWindow = atWindow
+        reveal = x
+    }
 
     private func reshape() {
         let b = effect.bounds
         guard b.width > 0, b.height > 0 else { return }
-        let path = Self.outline(in: b, scale: scale, side: side, reach: reach, radius: radius, reveal: reveal.map { $0 - frame.minX })
+        let path = Self.outline(in: b, scale: scale, side: side, reach: reach, radius: radius, reveal: reveal.map { $0 - frame.minX },
+                                windowAtLine: revealAtWindow)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shape.contentsScale = scale
@@ -166,13 +175,15 @@ final class SidebarPanel: NSPanel {
     /// The panel's outline in its own bounds, pixel by pixel on a screen with
     /// `scale` pixels per point (`SidebarSeam.mask` says what is in it).
     /// `reveal`: x in the bounds; the content stays anchored and isn't reflowed.
-    static func outline(in b: CGRect, scale: CGFloat, side: SidebarSide, reach: CGFloat, radius: CGFloat, reveal: CGFloat?) -> CGPath {
+    static func outline(in b: CGRect, scale: CGFloat, side: SidebarSide, reach: CGFloat, radius: CGFloat, reveal: CGFloat?,
+                        windowAtLine: Bool = false) -> CGPath {
         let key = "\(radius) \(scale)"
         let corner = corners[key] ?? WindowCorner.pixels(radius: radius, scale: scale)
         corners[key] = corner
         let height = (b.height * scale).rounded()
         let rects = SidebarSeam.mask(width: Int((b.width * scale).rounded()), height: Int(height), side: side,
-                                     reach: Int((reach * scale).rounded()), corner: corner, reveal: reveal.map { $0 * scale })
+                                     reach: Int((reach * scale).rounded()), corner: corner, reveal: reveal.map { $0 * scale },
+                                     windowAtLine: windowAtLine)
         let path = CGMutablePath()
         // Pixels, y down from the top, to points, y up from the bottom.
         path.addRects(rects.map { CGRect(x: $0.minX / scale, y: (height - $0.maxY) / scale, width: $0.width / scale, height: $0.height / scale) })

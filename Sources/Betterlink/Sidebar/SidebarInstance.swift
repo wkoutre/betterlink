@@ -195,6 +195,8 @@ final class SidebarInstance: ObservableObject {
         var hiddenWindow: CGRect
         var shownWindow: CGRect
         var frames = 0, started = CACurrentMediaTime(), worstGap: CGFloat = 0
+        /// The window's seam edge as last seen, and when it was last seen to move.
+        var lastEdge: CGFloat?, movedAt: Double?
     }
     private var slideRun: SlideRun?
 
@@ -458,7 +460,7 @@ final class SidebarInstance: ObservableObject {
         let edge = left ? real.minX : real.maxX
         let inner = left ? panel.frame.maxX - panel.reach : panel.frame.minX + panel.reach
         let short = left ? edge < inner - 0.5 : edge > inner + 0.5
-        if short { panel.reveal = edge } else if panel.reveal != nil { panel.reveal = nil }
+        if short { panel.reveal(to: edge, atWindow: true) } else if panel.reveal != nil { panel.reveal = nil }
     }
 
     private func stepWindow() {
@@ -662,12 +664,12 @@ final class SidebarInstance: ObservableObject {
         // before it is put beside the frame asked, so it never shows over the browser for a moment.
         if let shown = self.panel, shown.isVisible {
             let real = onScreenFrame
-            shown.reveal = side == .left ? real.minX : real.maxX
+            shown.reveal(to: side == .left ? real.minX : real.maxX, atWindow: true)
         }
         let panel = placePanel(placement(beside: browser))
         if slide {
             let outer = side == .left ? panel.frame.minX : panel.frame.maxX
-            panel.reveal = outer
+            panel.reveal(to: outer, atWindow: false)
             panel.showNow(at: place(panel))
             isShown = true
             var run = SlideRun(slide: SidebarSlide(shown: false), side: side, outer: outer, hiddenWindow: frame, shownWindow: browser)
@@ -687,14 +689,19 @@ final class SidebarInstance: ObservableObject {
         guard var run = slideRun, let panel else { return }
         let now = clock()
         let inner = SidebarSlide.innerEdge(outerEdge: run.outer, width: CGFloat(width), side: run.side, progress: run.slide.progress(at: now))
-        var seam = inner
+        var seam = inner, atWindow = false
         if run.hiddenWindow != run.shownWindow, let real = AXWindow.shownFrame(of: window.handle) {
             let edge = run.side == .left ? real.minX : real.maxX
+            let hidden = run.side == .left ? run.hiddenWindow.minX : run.hiddenWindow.maxX
             run.worstGap = max(run.worstGap, abs(edge - inner))
-            seam = SidebarSlide.seam(windowEdge: edge, innerEdge: inner,
-                                     hiddenEdge: run.side == .left ? run.hiddenWindow.minX : run.hiddenWindow.maxX, side: run.side)
+            if abs(edge - (run.lastEdge ?? hidden)) > 0.5 { run.movedAt = now }
+            run.lastEdge = edge
+            let leads = SidebarSlide.leads(showing: run.slide.phase == .showing, now: now,
+                                           windowMoved: run.movedAt, slideEnds: run.slide.ends)
+            seam = SidebarSlide.seam(windowEdge: edge, innerEdge: inner, hiddenEdge: hidden, side: run.side, leads: leads)
+            atWindow = abs(seam - edge) < 0.5
         }
-        panel.reveal = seam
+        panel.reveal(to: seam, atWindow: atWindow)
         run.frames += 1
         guard run.slide.done(at: now), steps == nil, glide == nil else { slideRun = run; return runTicker() }
         run.slide.settle(at: now)

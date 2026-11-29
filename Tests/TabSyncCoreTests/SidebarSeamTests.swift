@@ -211,6 +211,31 @@ struct SidebarSeamTests {
         #expect(SidebarSeam.mask(width: w, height: h, side: .left, reach: reach, corner: corner, reveal: 0).isEmpty)
     }
 
+    /// With the window's edge at the line, the notches its corners leave
+    /// open are drawn beside the line, as at rest, so they don't appear all
+    /// at once when the slide ends.
+    @Test func aSlideWithTheWindowAtItsLineDrawsTheNotchesThere() {
+        let n = corner.side
+        let line = 250
+        let left = drawn(SidebarSeam.mask(width: w, height: h, side: .left, reach: reach, corner: corner, reveal: CGFloat(line), windowAtLine: true), w, h)
+        let right = drawn(SidebarSeam.mask(width: w, height: h, side: .right, reach: reach, corner: corner, reveal: CGFloat(line), windowAtLine: true), w, h)
+        for j in 0..<n {
+            for i in 0..<n {
+                for row in [j, h - 1 - j] {
+                    expectSame(left[row][line + i], corner.notch[j][i], "left notch \(i), \(j)")
+                    expectSame(right[row][line - 1 - i], corner.notch[j][i], "right notch \(i), \(j)")
+                }
+            }
+        }
+        // Between the corners the window's side of the line stays clear.
+        expectSame(left[h / 2][line + 1], 0, "left past the line")
+        expectSame(right[h / 2][line - 2], 0, "right past the line")
+        // Rects never leave the panel, even with the line near its edge.
+        for r in SidebarSeam.mask(width: w, height: h, side: .left, reach: reach, corner: corner, reveal: CGFloat(w - 3), windowAtLine: true) {
+            #expect(r.minX >= 0 && r.maxX <= CGFloat(w), "\(r)")
+        }
+    }
+
     /// A panel too small for its corners is still filled, square.
     @Test func aPanelSmallerThanItsCornersIsAPlainRect() {
         let g = drawn(SidebarSeam.mask(width: 30, height: 60, side: .right, reach: 0, corner: corner, reveal: nil), 30, 60)

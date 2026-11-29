@@ -4,8 +4,10 @@ import CoreGraphics
 #endif
 
 /// Showing and hiding the sidebar as a slide (Nick, 2026-11-24). The
-/// sidebar's outer edge stays put and its inner edge moves, never past where
-/// the browser window really is, so the seam never opens or overlaps.
+/// sidebar's outer edge stays put and its inner edge moves. Hiding, it never
+/// goes past where the browser window really is; showing, it leads the window
+/// and covers its edge while the window catches up (`seam`), so the seam never
+/// opens.
 public struct SidebarSlide: Equatable, Sendable {
     public enum Phase: Equatable, Sendable { case shown, hidden, showing, hiding }
 
@@ -28,6 +30,9 @@ public struct SidebarSlide: Equatable, Sendable {
     }
 
     public func done(at t: Double) -> Bool { length <= 0 || t - start >= length - 1e-9 }
+
+    /// When the slide is over (now, for one that isn't moving).
+    public var ends: Double { start + length }
 
     /// Starts showing at `t` from wherever the slide is (a show during a hide
     /// turns back from there). Reduce Motion: shown at once.
@@ -65,10 +70,42 @@ public struct SidebarSlide: Equatable, Sendable {
         return side == .left ? outerEdge + width * q : outerEdge - width * q
     }
 
+    /// How long after the window was last seen to move a show still leads it.
+    /// Dia on macOS 27 redraws every 33 to 67 ms while it is resized.
+    public static let leadHold = 0.1
+
+    /// Whether a show leads the window at `now` (`seam`): only while the
+    /// window is seen to follow the slide, having moved within `leadHold`,
+    /// and no longer than `leadHold` past the slide's end. A browser that is
+    /// late, busy or hung hasn't moved, so the sidebar covers none of it; one
+    /// that stops is followed again, and one slower than the slide is
+    /// followed once the slide is over. So the sidebar is never over the
+    /// browser's content for longer than the slide and `leadHold`.
+    public static func leads(showing: Bool, now: Double, windowMoved: Double?, slideEnds: Double) -> Bool {
+        guard showing, let moved = windowMoved else { return false }
+        return now - moved <= leadHold && now <= slideEnds + leadHold
+    }
+
     /// Where the sidebar is revealed up to, given where the window's seam edge
     /// really is (`windowEdge`), where this moment of the slide puts the
     /// sidebar's inner edge, and the window's edge at its full width.
-    public static func seam(windowEdge: CGFloat, innerEdge: CGFloat, hiddenEdge: CGFloat, side: SidebarSide) -> CGFloat {
+    /// `leads`: a show whose window is following it (`leads(showing:...)`).
+    public static func seam(windowEdge: CGFloat, innerEdge: CGFloat, hiddenEdge: CGFloat, side: SidebarSide,
+                            leads: Bool = false) -> CGFloat {
+        // Showing, the sidebar may lead: it goes on with the slide over the
+        // window's edge, and the window narrows under it. Following the edge
+        // instead, it is revealed only after each step the window shows, a
+        // display frame late, and the windows behind show through the gap
+        // that step opened: a browser slow to redraw while it is resized (Dia
+        // on macOS 27, 33-67 ms a step, Nick's recording 2026-11-28) moves in
+        // steps of up to 170 pt, and the gap is that wide. A window ahead of
+        // the slide is still followed: the sidebar never leaves a gap. (One
+        // still at its full width hasn't moved: short of it, the sidebar
+        // goes on alone, as below.) Only while the window follows: see `leads`.
+        if leads {
+            let ahead = side == .left ? windowEdge > innerEdge : windowEdge < innerEdge
+            return ahead && abs(windowEdge - hiddenEdge) > 1 ? windowEdge : innerEdge
+        }
         // The window's real edge, however late the browser is: the sidebar
         // never runs ahead of it. Past the window's full width, where the
         // window never goes, the sidebar goes on alone once the window is there.
