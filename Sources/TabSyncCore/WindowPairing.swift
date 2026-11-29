@@ -173,7 +173,7 @@ public struct WindowPairing: Sendable {
         for (pid, group) in groups {
             let mine = Self.candidates(pid: pid, app: group[0].app, in: sessions)
             let entries = mine.flatMap { s in
-                s.store.orderedWindows.map { Entry(hit: Hit(session: s.id, windowId: $0.id), window: $0.window, title: $0.tabs.first(where: \.active)?.title ?? "") }
+                s.store.orderedWindows.map { Entry(hit: Hit(session: s.id, windowId: $0.id), window: $0.window, title: $0.tabs.first(where: \.active).map(Self.shownTitle) ?? "") }
             }
             let waiting = pair(group, others: others[pid] ?? [], with: entries, pid: pid, now: now)
             for w in group {
@@ -217,6 +217,21 @@ public struct WindowPairing: Sendable {
         guard shown.hasSuffix("…") else { return false }
         let stem = shown.dropLast()
         return !stem.isEmpty && tab.hasPrefix(stem)
+    }
+
+    /// The title a window showing `tab` can be told by, or "" when there is
+    /// none to go by. A page the browser draws itself (chrome://, dia://, …)
+    /// is named however the browser likes in its window's title, not
+    /// necessarily as its extension hears it: Dia's New Tab page is
+    /// "Placeholder WebUI" to the extension (chrome://start-page/<id>) and
+    /// "New Tab" in the window's title, so its window, a title saying no,
+    /// was never paired, and its sidebar said it couldn't see the window's
+    /// tabs for as long as the page stayed open (Dia 1.58, read on a Mac mini).
+    /// Web pages, files and extensions' pages show their own titles.
+    static func shownTitle(_ tab: Tab) -> String {
+        guard let colon = tab.url.firstIndex(of: ":") else { return tab.title }
+        let scheme = tab.url[..<colon].lowercased()
+        return ["http", "https", "file", "chrome-extension"].contains(scheme) ? tab.title : ""
     }
 
     /// One process's windows. True while a word on the focus is waited on.
