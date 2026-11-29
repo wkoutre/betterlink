@@ -61,22 +61,18 @@ import TabSyncCore
     }
 }
 
-/// macOS brings a pressed window in front of every other; the panel goes
-/// under its browser window instead, so it is never drawn over the window's
-/// edge after a click (Nick, 2026-11-29). Only that order, only during a press.
-@Suite struct SidebarPanelPressOrderTests {
-    @Test func aPressesOrderFrontGoesUnderTheWindow() {
-        #expect(SidebarPanel.pressOrdering(.above, relativeTo: 0, pressing: true, beneath: 42) == 42)
+/// macOS brings a clicked panel in front of every window as the button comes
+/// up; the panel goes back under its browser window on every release.
+@Suite struct SidebarPanelReleaseTests {
+    @Test func everyButtonsReleaseCounts() {
+        #expect(SidebarPanel.isRelease(.leftMouseUp))
+        #expect(SidebarPanel.isRelease(.rightMouseUp))
+        #expect(SidebarPanel.isRelease(.otherMouseUp))
     }
 
-    @Test func everyOtherOrderIsAsAsked() {
-        // Not pressing: betterlink's own orders, and anyone else's.
-        #expect(SidebarPanel.pressOrdering(.above, relativeTo: 0, pressing: false, beneath: 42) == nil)
-        // Pressing, but placed next to a window, or ordered out.
-        #expect(SidebarPanel.pressOrdering(.below, relativeTo: 42, pressing: true, beneath: 42) == nil)
-        #expect(SidebarPanel.pressOrdering(.above, relativeTo: 7, pressing: true, beneath: 42) == nil)
-        #expect(SidebarPanel.pressOrdering(.out, relativeTo: 0, pressing: true, beneath: 42) == nil)
-        // No window to go under.
-        #expect(SidebarPanel.pressOrdering(.above, relativeTo: 0, pressing: true, beneath: nil) == nil)
+    @Test func pressesAndDragsDont() {
+        #expect(!SidebarPanel.isRelease(.leftMouseDown))
+        #expect(!SidebarPanel.isRelease(.rightMouseDown))
+        #expect(!SidebarPanel.isRelease(.leftMouseDragged))
     }
 }
