@@ -22,10 +22,13 @@ public enum HostRegistration {
     /// The folder whose NativeMessagingHosts a browser really reads. Brave on
     /// macOS reads Google Chrome's, never its own: verified live on Brave
     /// 1.100 (158) with its default and a custom data folder (its log names
-    /// the file it found). So Brave and Chrome share one file.
+    /// the file it found). Dia does too: on Dia 1.58.2 the extension
+    /// connected only once Chrome's file allowed it, with Dia's own file in
+    /// place all along (2026-11-29). So these browsers and Chrome share one file.
     public static func readFolder(dataFolder: String) -> String {
-        dataFolder.hasPrefix("BraveSoftware/") ? chromeFolder : dataFolder
+        dataFolder.hasPrefix("BraveSoftware/") || dataFolder == diaFolder ? chromeFolder : dataFolder
     }
+    static let diaFolder = "Dia/User Data"
     static let chromeFolder = "Google/Chrome"
 
     /// The file the browser reads, which `state` checks.

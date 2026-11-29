@@ -136,7 +136,8 @@ struct TabStoreTests {
         let brave = "BraveSoftware/Brave-Browser", chrome = "Google/Chrome"
         try FileManager.default.createDirectory(at: support.appendingPathComponent(brave), withIntermediateDirectories: true)
         #expect(HostRegistration.readFolder(dataFolder: brave) == chrome)
-        #expect(HostRegistration.readFolder(dataFolder: "Dia/User Data") == "Dia/User Data")
+        #expect(HostRegistration.readFolder(dataFolder: "Google/Chrome") == chrome)
+        #expect(HostRegistration.readFolder(dataFolder: "Arc/User Data") == "Arc/User Data")
 
         // Chrome never ran: its folder is made for Brave's sake.
         try HostRegistration.install(dataFolder: brave, hostPath: "/x/host", home: home)
@@ -170,6 +171,38 @@ struct TabStoreTests {
         #expect(HostRegistration.state(dataFolder: chrome, hostPath: "/x/host", home: home) == .installed)
         // Then Chrome's Uninstall removes it.
         #expect(try HostRegistration.uninstall(dataFolder: chrome, sharers: sharers, home: home) == .removed)
+        #expect(!FileManager.default.fileExists(atPath: read.path))
+    }
+
+    @Test func diaReadsChromesFolderSoSetUpWritesBoth() throws {
+        // Dia 1.58.2 connects only through Chrome's file (2026-11-29, MAC-MINI-24):
+        // with only its own file it never started the helper.
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("bl-tabs-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let support = home.appendingPathComponent("Library/Application Support")
+        let dia = "Dia/User Data", chrome = "Google/Chrome", brave = "BraveSoftware/Brave-Browser"
+        try FileManager.default.createDirectory(at: support.appendingPathComponent(dia), withIntermediateDirectories: true)
+        #expect(HostRegistration.readFolder(dataFolder: dia) == chrome)
+
+        try HostRegistration.install(dataFolder: dia, hostPath: "/x/host", home: home)
+        let own = HostRegistration.manifestURL(dataFolder: dia, home: home), read = HostRegistration.manifestURL(dataFolder: chrome, home: home)
+        #expect(FileManager.default.fileExists(atPath: own.path) && FileManager.default.fileExists(atPath: read.path))
+        #expect(HostRegistration.state(dataFolder: dia, hostPath: "/x/host", home: home) == .installed)
+
+        // A Dia set up by an older betterlink (its own file only) gets Chrome's at launch.
+        try FileManager.default.removeItem(at: read)
+        #expect(HostRegistration.state(dataFolder: dia, hostPath: "/x/host", home: home) == .notInstalled)
+        #expect(HostRegistration.repair(dataFolder: dia, hostPath: "/x/host", home: home))
+        #expect(HostRegistration.state(dataFolder: dia, hostPath: "/x/host", home: home) == .installed)
+
+        // Brave set up too: Uninstall in Dia leaves the shared file for Brave.
+        try FileManager.default.createDirectory(at: support.appendingPathComponent(brave), withIntermediateDirectories: true)
+        try HostRegistration.install(dataFolder: brave, hostPath: "/x/host", home: home)
+        let sharers = [dia, brave, chrome]
+        #expect(try HostRegistration.uninstall(dataFolder: dia, sharers: sharers, home: home) == .keptFor([brave]))
+        #expect(!FileManager.default.fileExists(atPath: own.path) && FileManager.default.fileExists(atPath: read.path))
+        #expect(HostRegistration.state(dataFolder: dia, hostPath: "/x/host", home: home) == .notInstalled)
+        #expect(try HostRegistration.uninstall(dataFolder: brave, sharers: sharers, home: home) == .removed)
         #expect(!FileManager.default.fileExists(atPath: read.path))
     }
 

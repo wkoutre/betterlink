@@ -41,7 +41,7 @@ final class TabsModel: ObservableObject {
     func start() {
         guard hub == nil else { return }
         refreshExtension()
-        // Brave set up before betterlink knew Brave reads Chrome's folder.
+        // Brave or Dia set up before betterlink knew it reads Chrome's folder.
         for b in Browser.known where b.hostsSidebar {
             if let f = b.dataFolder, HostRegistration.repair(dataFolder: f, hostPath: Self.hostPath) { registrationVersion += 1 }
         }
