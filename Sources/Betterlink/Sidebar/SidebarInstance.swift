@@ -1462,12 +1462,13 @@ final class SidebarInstance: ObservableObject {
     /// The sidebar was pressed: its browser window comes to the front, unless
     /// it is there already (the browser in front, this its focused window).
     /// The panel back in its place directly under its window, without
-    /// reading the window list (it may not show macOS's raise yet). Only
-    /// while that window is in front: one behind is still coming forward
-    /// (`bringWindowForward`), and its sidebar follows when it has.
+    /// reading the window list (it may not show macOS's raise yet), nor
+    /// asking the browser (an Accessibility round trip): the window tracker
+    /// knows which window is in front. Only while that window is in front:
+    /// one behind is still coming forward (`bringWindowForward`), and its
+    /// sidebar follows when it has.
     func backUnderWindow() {
-        guard let panel, panel.isVisible, slideRun == nil, let watcher = window.watcher,
-              tracker.frontPid == watcher.pid, watcher.isFocusedMain(window) else { return }
+        guard let panel, panel.isVisible, slideRun == nil, tracker.frontWindow === window else { return }
         panel.order(at: place(panel))
     }
 
