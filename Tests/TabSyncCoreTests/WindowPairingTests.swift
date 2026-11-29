@@ -60,6 +60,28 @@ struct WindowPairingTests {
         #expect(look(&q, 0, [ours(100, "Primary: Docs"), ours(101, "Primary: Inbox")], [theirs(1, "Inbox"), theirs(2, "Docs")]) == [100: hit("/a", 2), 101: hit("/a", 1)])
     }
 
+    /// Dia's New Tab page is "Placeholder WebUI" to the extension and "New Tab"
+    /// in the window's title (Dia 1.58, read on a Mac mini): the title said no,
+    /// so the window was never paired. A page the browser draws itself is no
+    /// evidence either way; the focus pairs it.
+    @Test func browsersOwnPageIsPairedByTheFocus() {
+        var p = WindowPairing()
+        let tab = Tab(id: 10, windowId: 1, title: "Placeholder WebUI", url: "chrome://start-page/5F1C", active: true)
+        let theirs = SnapshotWindow(id: 1, focused: true, tabs: [tab], left: 0, top: 31, width: 748, height: 1259)
+        let windows = [ours(100, "Primary: New Tab", focused: true)]
+        _ = look(&p, 0, windows, [theirs])
+        #expect(look(&p, 0.5, windows, [theirs]) == [100: hit("/a", 1)])
+    }
+
+    @Test func onlyPagesTheBrowserDrawsItselfLoseTheirTitle() {
+        #expect(WindowPairing.shownTitle(Tab(id: 1, windowId: 1, title: "Placeholder WebUI", url: "chrome://start-page/5F1C")) == "")
+        #expect(WindowPairing.shownTitle(Tab(id: 1, windowId: 1, title: "Settings", url: "dia://settings")) == "")
+        #expect(WindowPairing.shownTitle(Tab(id: 1, windowId: 1, title: "Inbox", url: "https://mail.google.com/")) == "Inbox")
+        #expect(WindowPairing.shownTitle(Tab(id: 1, windowId: 1, title: "notes.txt", url: "file:///tmp/notes.txt")) == "notes.txt")
+        #expect(WindowPairing.shownTitle(Tab(id: 1, windowId: 1, title: "Options", url: "chrome-extension://abc/options.html")) == "Options")
+        #expect(WindowPairing.shownTitle(Tab(id: 1, windowId: 1, title: "Loading", url: "")) == "Loading")
+    }
+
     @Test func titledAcceptsTheTabTitleFirstOrAfterTheFirstColon() {
         #expect(WindowPairing.titled("Inbox - Google Chrome - Work", by: "Inbox"))
         #expect(WindowPairing.titled("Primary: Inbox", by: "Inbox"))
