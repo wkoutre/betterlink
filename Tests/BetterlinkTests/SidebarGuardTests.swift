@@ -1604,10 +1604,17 @@ struct RuleCheck {
         let moving = Set(s.map { Int(($0.browser.width * 2).rounded()) }).count
         if moving < Self.smoothFrames { problems.append("\(step): the browser moved in \(moving) frames, fewer than \(Self.smoothFrames)") }
         // The sidebar's seam at the browser's near edge (a glide's position first moves that edge before the size
-        // lands, its far edge out meanwhile): no gap, no overlap.
+        // lands, its far edge out meanwhile): no gap, and on a hide no overlap. A show leads a browser that is
+        // following it (`SidebarSlide.leads`): over a late frame its edge is under the sidebar, never a gap, and
+        // for no longer than `panelNeverOver` allows (Nick, 2026-11-28, "lead on show").
         let seam = { (x: SidebarRig.Sample) in left ? pair.minX + x.shown : pair.maxX - x.shown }
         let near = { (r: CGRect) in left ? r.minX : r.maxX }
-        if let x = s.first(where: { !$0.hidden && $0.shown > 0.5 && abs(seam($0) - near($0.browser)) > 2 }) {
+        let showing = rig.askedOpen
+        let off = { (x: SidebarRig.Sample) -> Bool in
+            let d = left ? seam(x) - near(x.browser) : near(x.browser) - seam(x) // > 0: over the browser
+            return showing ? d < -2 : abs(d) > 2
+        }
+        if let x = s.first(where: { !$0.hidden && $0.shown > 0.5 && off($0) }) {
             problems.append(String(format: "%@: the sidebar %.0f shown beside the browser %.0f wide (near edge %.0f), the pair %.0f, %.0f ms in", step,
                                    Double(x.shown), Double(x.browser.width), Double(near(x.browser)), Double(pair.width), (x.t - first.t) * 1000))
         }
