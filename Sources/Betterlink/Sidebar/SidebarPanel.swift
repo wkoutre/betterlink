@@ -234,6 +234,14 @@ final class SidebarPanel: NSPanel {
     /// (`raisesItsWindow`).
     var onPress: (() -> Void)?
 
+    /// Called as a mouse button comes up in the panel, before the panel
+    /// handles it.
+    var onRelease: (() -> Void)?
+
+    static func isRelease(_ type: NSEvent.EventType) -> Bool {
+        type == .leftMouseUp || type == .rightMouseUp || type == .otherMouseUp
+    }
+
     /// Whether a press brings the panel's browser window to the front with it,
     /// as a press on any window behind brings that window forward. Not a
     /// right-click (or ⌃-click) or a ⌘-click, which leave a window behind where
@@ -248,6 +256,13 @@ final class SidebarPanel: NSPanel {
         // click: raising it later could take the keyboard from a text field
         // the click focuses here.
         if Self.raisesItsWindow(event.type, event.modifierFlags) { onPress?() }
+        // macOS itself brings the panel in front of every window as the button
+        // comes up, before the event reaches betterlink (seen live: 6 to 22 ms
+        // after the release, with no ordering call in the app). Back under its
+        // window first, before the click is handled: a tab row's click takes
+        // 30 to 45 ms, and the sidebar showed over the browser's edge for all
+        // of it (Nick, 2026-11-29).
+        if Self.isRelease(event.type) { onRelease?() }
         super.sendEvent(event)
         switch event.type {
         case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp:

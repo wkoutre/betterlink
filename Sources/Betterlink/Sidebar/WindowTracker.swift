@@ -300,6 +300,15 @@ final class WindowTracker: NSObject {
         return true
     }
 
+    /// betterlink moves `w` itself, following the pointer (a drag of its
+    /// sidebar's header): its sidebar follows it frame by frame, as in a drag
+    /// of the window, until the button is up (`dragTick`).
+    func beginDrag(_ w: TrackedWindow) {
+        guard drag == nil else { return }
+        startDrag(w)
+        if let panel = onDragStart?(w.id) { DragTrace.begin(browser: w.number, panel: panel) }
+    }
+
     private func startDrag(_ w: TrackedWindow) {
         guard let screen = NSScreen.main else { return }
         let link = screen.displayLink(target: self, selector: #selector(dragTick))
