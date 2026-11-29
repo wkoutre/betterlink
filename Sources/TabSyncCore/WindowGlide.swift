@@ -536,7 +536,12 @@ public struct WindowGlide: Sendable {
         // stop short).
         if stoppedAtSize { return .holds(resume) }
         guard let c = inFlight(seen: seen) else { return .none }
-        return .waits(WindowSteps.inFlight(c.call, at: c.at, from: c.from, seen: seen, changed: changedAt, moved: c.moved ?? (changedAt > c.at), then: c.then))
+        // This press's own call, unless a press took over or it was asked before the glide turned back: the steps
+        // take it as theirs, sent again if it hasn't started within `WindowSteps.timeout` (a call can be dropped).
+        // Waited for as the press before's, a dropped one held the steps to their deadline (guard seed 6221202
+        // case 1230: a left hide's frame, its position landed and its size dropped, held to the 3 s cap).
+        return .waits(WindowSteps.inFlight(c.call, at: c.at, from: c.from, seen: seen, changed: changedAt, moved: c.moved ?? (changedAt > c.at),
+                                           own: !takenOver && !foreign, then: c.then))
     }
 
     /// The calls of the frame in flight the steps that take over wait for:
