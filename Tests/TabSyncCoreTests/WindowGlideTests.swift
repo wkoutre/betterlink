@@ -12,6 +12,10 @@ import Testing
     /// A window that takes each call at once (down to `least` wide; while it
     /// is wholly on screen, never wider than reaches `right`, as Chromium),
     /// ticked 120 times a second for the slide's eased 0.132 s.
+    /// A frame every tick but the first and last few: 20 of the 0.22 s
+    /// slide's 26 ticks, 12 of the 0.132 s slide's 15.
+    private let manyFrames = Int(SidebarSlide.duration * 120) - 3
+
     private struct Run {
         var frames: [CGRect] = []
         /// The window after every call: live, the window server can show any
@@ -69,7 +73,7 @@ import Testing
         #expect(r.states.allSatisfy { $0.maxX >= 2056 - 0.5 }, "\(r.states.map(\.maxX))")
         // A position and a size each tick, never more; and many frames, as the slide.
         #expect(r.callsPerTick.allSatisfy { $0 <= 2 })
-        #expect(Set(r.frames.map(\.width)).count >= 20)
+        #expect(Set(r.frames.map(\.width)).count >= manyFrames)
         guard case .position = r.calls[0], case .size = r.calls[1] else { Issue.record("\(r.calls.prefix(2))"); return }
     }
 
@@ -93,7 +97,7 @@ import Testing
         guard case .position(let p) = r.calls[0], p.minX == leftOpen.minX + 1, p.width == leftOpen.width, case .size = r.calls[1] else {
             Issue.record("\(r.calls.prefix(2))"); return
         }
-        #expect(Set(r.frames.map(\.width)).count >= 20)
+        #expect(Set(r.frames.map(\.width)).count >= manyFrames)
     }
 
     /// With room to grow in place, the size first, as narrowing: one frame live.
