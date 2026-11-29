@@ -137,7 +137,8 @@ struct TabStoreTests {
         try FileManager.default.createDirectory(at: support.appendingPathComponent(brave), withIntermediateDirectories: true)
         #expect(HostRegistration.readFolder(dataFolder: brave) == chrome)
         #expect(HostRegistration.readFolder(dataFolder: "Google/Chrome") == chrome)
-        #expect(HostRegistration.readFolder(dataFolder: "Arc/User Data") == "Arc/User Data")
+        #expect(HostRegistration.readFolder(dataFolder: "Microsoft Edge") == "Microsoft Edge")
+        #expect(HostRegistration.readFolder(dataFolder: "Vivaldi") == "Vivaldi")
 
         // Chrome never ran: its folder is made for Brave's sake.
         try HostRegistration.install(dataFolder: brave, hostPath: "/x/host", home: home)
