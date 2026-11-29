@@ -350,6 +350,26 @@ const sidebarProfiles = Cli.create('profiles', {
     options: z.object({ profile: z.string().describe('Sidebar Profile name or id'), ...browserProfileOptions }),
     run: (c) => core('sidebar.profiles.assign', c.options),
   })
+  .command('theme', {
+    description: "How a Sidebar Profile's sidebar is drawn: its color, opacity and blur. By default it takes the browser profile's own color, solid; give only what to change",
+    options: z.object({
+      ...sidebarProfileOption,
+      color: z.string().optional().describe('"browser" (the browser profile\'s color), "none" (the standard look) or a color such as #3366CC'),
+      opacity: z.number().min(0).max(100).optional().describe('Percent, 0 to 100. Below 100 what is behind the sidebar shows through; raised to what keeps the text readable'),
+      blur: onOff('blur what shows through, or show it as it is').optional(),
+      reset: z.boolean().optional().describe('Back to the standard theme'),
+    }),
+    run: (c) => {
+      const o = c.options
+      return core('sidebar.profiles.theme', {
+        profile: o.profile,
+        color: o.color,
+        opacity: o.opacity,
+        blur: o.blur && isOn(o.blur),
+        reset: o.reset,
+      })
+    },
+  })
   .command('unassign', {
     description: 'Let a browser profile show the default Sidebar Profile again',
     options: z.object(browserProfileOptions),
@@ -586,7 +606,7 @@ const sync = Cli.create('sync', {
       off: onOff('turn Sync off on this Mac (its file stays in the folder)').optional(),
       global: onOff('sync Link Rules, modifier keys, the fallback, Show log and config.ts').optional(),
       profile: z.string().optional().describe('A Sidebar Profile, by name or id (sidebar list); give parts with it'),
-      parts: z.string().optional().describe('What of that Sidebar Profile syncs, comma separated: favorites, folders, name. "none" keeps it on this Mac'),
+      parts: z.string().optional().describe('What of that Sidebar Profile syncs, comma separated: favorites, folders, name (its name and theme). "none" keeps it on this Mac'),
     }),
     run: (c) => {
       const o = c.options

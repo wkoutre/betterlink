@@ -41,6 +41,8 @@ public enum SyncModel {
     static func nodeID(_ id: UUID) -> String { "node:\(id.uuidString)" }
     static let globalID = "global"
     static let configID = "config"
+    /// A Sidebar Profile's theme (`SidebarTheme.syncString`), once one was set on any Mac.
+    static let themeField = "theme"
 
     static func uuid(_ entity: String) -> UUID? {
         entity.split(separator: ":", maxSplits: 1).last.flatMap { UUID(uuidString: String($0)) }
@@ -100,8 +102,15 @@ public enum SyncModel {
         }
         for p in library.profiles {
             guard let parts = selection.profiles[p.id] else { continue }
-            if parts.appearance { out[profileID(p.id)] = ["name": .string(p.name)] }
-            else { out[profileID(p.id)] = [:] }
+            if parts.appearance {
+                let sid = profileID(p.id)
+                out[sid] = ["name": .string(p.name)]
+                // Only a theme set on some Mac goes out (a reset is set too,
+                // to the standard one). A profile with none sends no field: a
+                // Mac just updated from a betterlink without themes has none on
+                // every profile, and must not stamp one over another Mac's.
+                if let t = p.theme { out[sid]![themeField] = .string(t.syncString) }
+            } else { out[profileID(p.id)] = [:] }
             if parts.favorites {
                 let ids = p.favorites.map { nodeID($0.id) }
                 let pos = FractionalIndex.positions(for: ids, existing: existing(ids))
@@ -315,6 +324,9 @@ public enum SyncModel {
             if !state.isLive(sid) { lib.profiles.removeAll { $0.id == pid }; continue }
             var p = lib.profiles.first { $0.id == pid } ?? SidebarProfile(id: pid, name: "Profile")
             if parts.appearance, let n = state.value(sid, "name")?.string { p.name = n }
+            // No theme field at all (written before themes, or by a Mac
+            // without them): this Mac's stays, and goes out with the next push.
+            if parts.appearance, let t = state.value(sid, themeField)?.string { p.theme = SidebarTheme(syncString: t) }
             // Its own nodes, and those of any profile merged into it whose
             // move hasn't reached this Mac yet.
             let nodes = state.entities.filter { k, f in

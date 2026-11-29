@@ -54,9 +54,12 @@ final class SidebarPanel: NSPanel {
         Self.watch?(self)
     }
 
+    /// Holds the rest, cut to the panel's outline by `shape`.
+    private let root = NSView()
+    /// The system's sidebar material: what is behind the panel, blurred.
     private let effect = NSVisualEffectView()
     private let shape = CAShapeLayer()
-    /// The profile color, under the content and inside the same mask.
+    /// The profile color, over the material and under the content.
     private let tint = NSView()
     private var leading: NSLayoutConstraint?
     private var trailing: NSLayoutConstraint?
@@ -100,31 +103,47 @@ final class SidebarPanel: NSPanel {
         effect.material = .sidebar
         effect.blendingMode = .behindWindow
         effect.state = .active
-        effect.wantsLayer = true
-        effect.layer?.mask = shape
+        effect.autoresizingMask = [.width, .height]
+        root.wantsLayer = true
+        // The mask on the holder cuts everything in it, the material's
+        // backdrop too, as it did when it was on the material itself.
+        root.layer?.mask = shape
+        root.addSubview(effect)
         tint.wantsLayer = true
         tint.isHidden = true
         tint.autoresizingMask = [.width, .height]
-        effect.addSubview(tint)
+        root.addSubview(tint)
         content.translatesAutoresizingMaskIntoConstraints = false
-        effect.addSubview(content)
-        leading = content.leadingAnchor.constraint(equalTo: effect.leadingAnchor)
-        trailing = content.trailingAnchor.constraint(equalTo: effect.trailingAnchor)
+        root.addSubview(content)
+        leading = content.leadingAnchor.constraint(equalTo: root.leadingAnchor)
+        trailing = content.trailingAnchor.constraint(equalTo: root.trailingAnchor)
         NSLayoutConstraint.activate([
             leading!, trailing!,
-            content.topAnchor.constraint(equalTo: effect.topAnchor),
-            content.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
+            content.topAnchor.constraint(equalTo: root.topAnchor),
+            content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
         ])
-        contentView = effect
+        contentView = root
     }
 
-    func setTint(_ rgb: UInt32?) {
-        tint.frame = effect.bounds
-        tint.isHidden = rgb == nil
-        if let rgb {
-            tint.layer?.backgroundColor = CGColor(srgbRed: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,
-                                                  blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
+    /// Paints the panel: `palette`'s background at its opacity over the
+    /// material (nil: the material alone), the material shown only when
+    /// `blur` (else what is behind shows as it is). The material takes the
+    /// scheme the text wants, so what shows through it leans the same way.
+    func setStyle(_ style: SidebarStyle) {
+        tint.frame = root.bounds
+        effect.frame = root.bounds
+        guard let p = style.palette else {
+            tint.isHidden = true
+            effect.isHidden = false
+            effect.appearance = nil
+            return
         }
+        let bg = p.background
+        tint.isHidden = false
+        tint.layer?.backgroundColor = CGColor(srgbRed: bg.r, green: bg.g, blue: bg.b, alpha: p.opacity)
+        // Solid, nothing shows through: the material would only cost drawing.
+        effect.isHidden = p.opacity >= 1 || !style.blur
+        effect.appearance = NSAppearance(named: p.wantsDarkScheme ? .darkAqua : .aqua)
     }
 
     /// Which side of the browser window the panel is on, reaching `reach`
@@ -164,7 +183,7 @@ final class SidebarPanel: NSPanel {
     }
 
     private func reshape() {
-        let b = effect.bounds
+        let b = root.bounds
         guard b.width > 0, b.height > 0 else { return }
         let path = Self.outline(in: b, scale: scale, side: side, reach: reach, radius: radius, reveal: reveal.map { $0 - frame.minX },
                                 windowAtLine: revealAtWindow)

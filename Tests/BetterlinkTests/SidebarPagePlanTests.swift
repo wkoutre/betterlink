@@ -13,7 +13,7 @@ import Testing
             #expect(plan.sections.first == .sidebar)
             #expect(plan.rows.first == .show)
         }
-        #expect(SidebarPagePlan(enabled: true).sections == [.sidebar, .browsers, .options, .imports])
+        #expect(SidebarPagePlan(enabled: true).sections == [.sidebar, .browsers, .options, .theme, .imports])
     }
 
     /// Off, the switch is all there is, whatever else is true of this Mac.

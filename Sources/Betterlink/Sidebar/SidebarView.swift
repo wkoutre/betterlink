@@ -383,6 +383,10 @@ struct SidebarView: View {
         if let p = profile {
             Divider()
             Button("Rename…") { renaming = nil; iconEditing = nil; profileDraft = p.name; renamingProfile = p.id }
+            Button("Theme…") {
+                SidebarThemeFocus.shared.profile = p.id
+                BetterlinkWindow.open(.sidebar)
+            }
             Button("Delete…", role: .destructive) { confirmProfileDelete = p }
                 .disabled(lib.library.profiles.count <= 1)
         }
