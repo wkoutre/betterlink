@@ -71,9 +71,18 @@ public struct Shortcut: Codable, Equatable, Sendable {
     /// "control+shift+1", or the menu glyphs "⌃⌥F". Nil for anything else or
     /// a shortcut that isn't `isValid`. Letters, digits and Space only.
     public static func parse(_ text: String) -> Shortcut? {
-        let glyphs: [Character: UInt32] = ["⌃": control, "⌥": option, "⇧": shift, "⌘": command]
-        let names: [String: UInt32] = ["ctrl": control, "control": control, "opt": option, "option": option, "alt": option,
-                                       "shift": shift, "cmd": command, "command": command]
+        parseAny(text).flatMap { $0.isValid ? $0 : nil }
+    }
+
+    /// The modifier names and glyphs `parse` reads.
+    static let modifierGlyphs: [Character: UInt32] = ["⌃": control, "⌥": option, "⇧": shift, "⌘": command]
+    static let modifierNames: [String: UInt32] = ["ctrl": control, "control": control, "opt": option, "option": option,
+                                                  "alt": option, "shift": shift, "cmd": command, "command": command]
+
+    /// As `parse`, without asking `isValid`: for shortcuts with rules of
+    /// their own (`canVisitFavorite`).
+    public static func parseAny(_ text: String) -> Shortcut? {
+        let glyphs = modifierGlyphs, names = modifierNames
         var mods: UInt32 = 0
         var key: String
         let t = text.trimmingCharacters(in: .whitespaces)
@@ -97,8 +106,7 @@ public struct Shortcut: Codable, Equatable, Sendable {
             "n": 45, "m": 46, "space": 49,
         ]
         guard let code = codes[key] else { return nil }
-        let s = Shortcut(keyCode: code, modifiers: mods, key: key == "space" ? "Space" : key.uppercased())
-        return s.isValid ? s : nil
+        return Shortcut(keyCode: code, modifiers: mods, key: key == "space" ? "Space" : key.uppercased())
     }
 
     public static func load(_ defaults: UserDefaults, key k: String) -> Shortcut? {

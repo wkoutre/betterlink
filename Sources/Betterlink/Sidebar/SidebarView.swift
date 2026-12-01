@@ -457,7 +457,7 @@ struct SidebarView: View {
                 let tab = m.tab(for: link)
                 let isOpen = tab != nil
                 let picked = selection.contains(.favorite(link.id))
-                Button { click(.favorite(link.id)) { openOrSwitch(link, m) } } label: {
+                Button { click(.favorite(link.id)) { sidebar.openOrSwitch(link, m) } } label: {
                     SavedIcon(icons: [link.icon, tab?.favIconUrl], title: link.title)
                         .frame(maxWidth: .infinity, minHeight: DS.scaled(40))
                         .background(RoundedRectangle(cornerRadius: DS.Radius.radiusMd, style: .continuous)
@@ -602,7 +602,7 @@ struct SidebarView: View {
             click(.link(l.id)) {
                 // The window's tabs as they are now: another tab at its address
                 // may have opened since the row was drawn.
-                if let n = now(), let link = n.profile.savedLink(l.id) { openOrSwitch(link, n.match) } else { openOrSwitch(l, m) }
+                if let n = now(), let link = n.profile.savedLink(l.id) { sidebar.openOrSwitch(link, n.match) } else { sidebar.openOrSwitch(l, m) }
             }
         } content: {
             SavedIcon(icons: [tab?.favIconUrl, l.icon], title: l.title)
@@ -927,7 +927,7 @@ struct SidebarView: View {
             if let f = p.folder(id) { setOpen(.folder(profile: p.id, id: id, open: !f.expanded)) }
         case .favorite(let id)?, .link(let id)?:
             listFocused = false
-            if let l = p.savedLink(id) { openOrSwitch(l, m) }
+            if let l = p.savedLink(id) { sidebar.openOrSwitch(l, m) }
         case .tab(let id)?:
             listFocused = false
             if let t = m.byId[id] { tabs.activate(t, in: m.session); sidebar.returnFocusToBrowser() }
@@ -1571,30 +1571,6 @@ struct SidebarView: View {
     private func holdIfSaved(_ tab: BrowserTab, _ link: SavedLink) {
         guard lib.library.allLinkIDs.contains(link.id), let s = sidebar.look.match?.session else { return }
         holds.hold(tab, for: link.id, in: s)
-    }
-
-    /// Switches to the saved link's tab when it has one in this window (or in
-    /// another window of the same profile), else opens it here. Either way
-    /// that tab is the link's from now on, wherever it navigates.
-    private func openOrSwitch(_ link: SavedLink, _ m: Match) {
-        if let t = m.tab(for: link) {
-            holds.hold(t, for: link.id, in: m.session)
-            tabs.activate(t, in: m.session)
-        } else if let t = elsewhere(link, m) {
-            tabs.activate(t, in: m.session)
-        } else {
-            tabs.open(link, in: m.session, windowId: m.window?.id)
-        }
-        sidebar.returnFocusToBrowser()
-    }
-
-    /// The link's tab in another window of this browser profile: one it holds
-    /// there, else one at its address.
-    private func elsewhere(_ link: SavedLink, _ m: Match) -> BrowserTab? {
-        // As the profile's windows are now: `m` is as of this window's last change.
-        let all = (tabs.sessions.first { $0.id == m.session.id } ?? m.session).store.orderedWindows.flatMap(\.tabs)
-        let held = Set(holds.holds(in: m.session).tabs(heldBy: link.id))
-        return all.first { held.contains($0.id) } ?? all.first { SavedLink.same($0.url, link.url) }
     }
 
     // MARK: - Helpers

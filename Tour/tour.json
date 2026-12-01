@@ -359,6 +359,16 @@
           }
         },
         {
+          "id": "sidebar-favorite-keys",
+          "revision": 1,
+          "title": "Go to a Favorite from the keyboard",
+          "body": "While a browser window with a sidebar is in front, ⌘1 opens its first Favorite or switches to its tab, ⌘2 the second, and so on to ⌘9. These take the keys from the browser only for Favorites that exist, so ⌘5 with three Favorites still picks the fifth tab. Pick other keys, or turn them off, on the Sidebar page.",
+          "cli": "betterlink sidebar settings set --favoriteShortcuts ctrl+opt",
+          "covers": {
+            "settings": ["SidebarPage.sidebar.favoriteShortcuts.presetTag"]
+          }
+        },
+        {
           "id": "sidebar-send",
           "revision": 1,
           "title": "Send a tab to another profile",

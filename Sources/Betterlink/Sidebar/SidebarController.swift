@@ -36,6 +36,10 @@ final class SidebarController: ObservableObject {
     /// Opens the Find Tab panel (every open tab, in every attached browser
     /// and profile), while an attached browser is in front.
     @Published var findShortcut: Shortcut { didSet { save(); findHotKey.shortcut = findShortcut; updateHotKey() } }
+    /// Visit the Favorites of the window in front: ⌘1 opens its first
+    /// Favorite or switches to its tab, and so on to the ninth. Registered
+    /// only for Favorites that exist, while an attached browser is in front.
+    @Published var favoriteShortcuts: FavoriteShortcuts { didSet { save(); updateHotKey() } }
 
     @Published private(set) var trusted = WindowTracker.isTrusted
     /// False when this macOS no longer says which window is which
@@ -49,6 +53,8 @@ final class SidebarController: ObservableObject {
     @Published private(set) var hotKeyProblem: String?
     /// Why the Find Tab shortcut couldn't be registered.
     @Published private(set) var findHotKeyProblem: String?
+    /// Why a Favorite's shortcut couldn't be registered, or clashes with the others.
+    @Published private(set) var favoriteHotKeyProblem: String?
 
     /// What a window gets when nothing was chosen for it: hidden or shown
     /// (`betterlink sidebar settings set --shown`, or the menu item with no
@@ -70,6 +76,8 @@ final class SidebarController: ObservableObject {
     private var tokens: [NSObjectProtocol] = []
     private let hotKey = SidebarHotKey()
     private let findHotKey = SidebarHotKey(number: 2, shortcut: .findTabDefault)
+    /// One for each of the first nine Favorites, numbered 3 to 11.
+    private let favoriteHotKeys = (0..<FavoriteShortcuts.count).map { SidebarHotKey(number: UInt32(3 + $0)) }
     /// A separate domain while `BETTERLINK_HOME` is set, like the menu bar icon.
     private let defaults = MenuBarIcon.defaults()
 
@@ -80,6 +88,7 @@ final class SidebarController: ObservableObject {
         collapsed = defaults.bool(forKey: "sidebar.collapsed")
         shortcut = Shortcut.load(defaults, key: "sidebar.shortcut") ?? .sidebarDefault
         findShortcut = Shortcut.load(defaults, key: "sidebar.findShortcut") ?? .findTabDefault
+        favoriteShortcuts = FavoriteShortcuts.load(defaults)
         takeOverTabs = defaults.object(forKey: "sidebar.takeOverTabs") as? Bool ?? true
         enabled = defaults.bool(forKey: "sidebar.enabled")
         side = SidebarSide(rawValue: defaults.string(forKey: "sidebar.side") ?? "") ?? .right
@@ -102,6 +111,7 @@ final class SidebarController: ObservableObject {
         hotKey.shortcut = shortcut
         findHotKey.onPress = { FindTabPanel.shared.toggle() }
         findHotKey.shortcut = findShortcut
+        for (n, hk) in favoriteHotKeys.enumerated() { hk.onPress = { [weak self] in self?.visitFavorite(n) } }
         tokens.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                              object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.screensChangedAt = Date() }
@@ -145,6 +155,8 @@ final class SidebarController: ObservableObject {
         if toggle != shortcut { shortcut = toggle }
         let find = Shortcut.load(defaults, key: "sidebar.findShortcut") ?? .findTabDefault
         if find != findShortcut { findShortcut = find }
+        let favs = FavoriteShortcuts.load(defaults)
+        if favs != favoriteShortcuts { favoriteShortcuts = favs }
         let on = defaults.bool(forKey: "sidebar.enabled")
         if on != enabled { enabled = on }
         applyForAll()
@@ -217,6 +229,41 @@ final class SidebarController: ObservableObject {
         if hotKeyProblem != hotKey.problem { hotKeyProblem = hotKey.problem }
         findHotKey.setRegistered(enabled && front != nil)
         if findHotKeyProblem != findHotKey.problem { findHotKeyProblem = findHotKey.problem }
+        updateFavoriteKeys()
+    }
+
+    /// Each Favorite's shortcut is registered while its Favorite exists in the
+    /// window in front: one with no Favorite stays the browser's (⌘5 with
+    /// three Favorites still goes to the fifth tab). Called when the window
+    /// in front, what it shows, or the library changes. `library`: the one
+    /// about to be published, when it is.
+    private func updateFavoriteKeys(library: SidebarLibrary? = nil) {
+        let set = favoriteShortcuts
+        let count: Int? = enabled ? front.flatMap { favorites(of: $0, library: library)?.profile.favorites.count } : nil
+        // The show/hide and Find a Tab shortcuts keep their keys if a Favorite has the same.
+        let on = Set(set.registered(favorites: count).filter { set[$0] != shortcut && set[$0] != findShortcut })
+        var problem = set.problem(toggle: shortcut, find: findShortcut)
+        for (n, hk) in favoriteHotKeys.enumerated() {
+            if let s = set[n] { hk.shortcut = s }
+            hk.setRegistered(on.contains(n))
+            if problem == nil, let p = hk.problem, set[n] != nil { problem = p }
+        }
+        if favoriteHotKeyProblem != problem { favoriteHotKeyProblem = problem }
+    }
+
+    /// A window's Sidebar Profile and its tabs as they are now, also when its
+    /// sidebar is hidden (a hidden sidebar's own look isn't kept up to date).
+    private func favorites(of i: SidebarInstance, library: SidebarLibrary? = nil) -> (profile: SidebarProfile, match: SidebarLook.Match)? {
+        guard let m = look(for: i).match,
+              let p = (library ?? SidebarLibraryModel.shared.library).profile(for: m.profile?.ref) else { return nil }
+        return (p, m.resolving(p))
+    }
+
+    /// A Favorite's shortcut: its Favorite in the window in front, opened or
+    /// switched to as a click on it does.
+    private func visitFavorite(_ index: Int) {
+        guard enabled, let i = front, let f = favorites(of: i), f.profile.favorites.indices.contains(index) else { return }
+        i.openOrSwitch(f.profile.favorites[index], f.match)
     }
 
     // MARK: - Lifecycle
@@ -265,6 +312,7 @@ final class SidebarController: ObservableObject {
                 SidebarLibraryModel.shared.$library.sink { [weak self] lib in
                     guard let self else { return }
                     for i in self.instances.values { i.restyle(library: lib) }
+                    self.updateFavoriteKeys(library: lib)
                 },
             ]
         }
@@ -338,6 +386,7 @@ final class SidebarController: ObservableObject {
         defaults.set(side.rawValue, forKey: "sidebar.side")
         shortcut.save(defaults, key: "sidebar.shortcut")
         findShortcut.save(defaults, key: "sidebar.findShortcut")
+        favoriteShortcuts.save(defaults)
         defaults.set(takeOverTabs, forKey: "sidebar.takeOverTabs")
     }
 
@@ -641,10 +690,15 @@ final class SidebarController: ObservableObject {
     /// Only the sidebars on screen, and each only when what it shows differs:
     /// a tab changing in one window redraws no other window's sidebar.
     private func refreshLooks() {
-        for i in instances.values where i.isShown {
-            let t = i.window.target
-            i.show(.make(found[t.id] ?? .unseen, pid: Int(t.pid), app: t.appName, sessions: sessions, profiles: profiles, ledger: ledger))
-        }
+        for i in instances.values where i.isShown { i.show(look(for: i)) }
+        // The window in front may show another Sidebar Profile, or its first.
+        updateFavoriteKeys()
+    }
+
+    /// What a window's sidebar shows, from the tab sync as it is now.
+    private func look(for i: SidebarInstance) -> SidebarLook {
+        let t = i.window.target
+        return .make(found[t.id] ?? .unseen, pid: Int(t.pid), app: t.appName, sessions: sessions, profiles: profiles, ledger: ledger)
     }
 
     // MARK: - On screen

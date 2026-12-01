@@ -482,6 +482,8 @@ extension AgentCommand {
             "takeOverTabs": d.object(forKey: "sidebar.takeOverTabs") as? Bool ?? true,
             "shortcut": (Shortcut.load(d, key: "sidebar.shortcut") ?? .sidebarDefault).display,
             "findShortcut": (Shortcut.load(d, key: "sidebar.findShortcut") ?? .findTabDefault).display,
+            // The first to the ninth Favorite's, "none" for one without.
+            "favoriteShortcuts": FavoriteShortcuts.load(d).displays,
             // False: this macOS no longer says which browser window is which, and no window gets a sidebar.
             "canTellWindowsApart": AXWindow.numbersWindows,
             // False: betterlink can't read a window's corner radius on this Mac (its macOS wasn't checked,
@@ -547,11 +549,23 @@ extension AgentCommand {
         if (toggle != nil || find != nil), finalToggle == finalFind {
             return AgentResponseJSON.failure("shortcut and findShortcut can't be the same keys (\(finalToggle.display)).")
         }
-        if enabled == nil, shown == nil, take == nil, side == nil, width == nil, browsers == nil, toggle == nil, find == nil {
-            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, browsers, shortcut, findShortcut.")
+        var favorites: FavoriteShortcuts?
+        if let v = input["favoriteShortcuts"] {
+            guard let text = v as? String, let f = FavoriteShortcuts.parse(text) else {
+                return AgentResponseJSON.failure("favoriteShortcuts must be off, the keys to hold with the digits 1 to 9 (\"cmd\", \"ctrl+opt\"), or up to nine comma-separated shortcuts with Command or Control, each once (\"cmd+1,none,ctrl+opt+k\"). Quit, close, copy, paste and undo can't be used.")
+            }
+            favorites = f
+        }
+        if toggle != nil || find != nil || favorites != nil,
+           let problem = (favorites ?? FavoriteShortcuts.load(d)).problem(toggle: finalToggle, find: finalFind) {
+            return AgentResponseJSON.failure(problem)
+        }
+        if enabled == nil, shown == nil, take == nil, side == nil, width == nil, browsers == nil, toggle == nil, find == nil, favorites == nil {
+            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, browsers, shortcut, findShortcut, favoriteShortcuts.")
         }
         toggle?.save(d, key: "sidebar.shortcut")
         find?.save(d, key: "sidebar.findShortcut")
+        favorites?.save(d)
         if let enabled { d.set(enabled, forKey: "sidebar.enabled") }
         // For every window, also one hidden or shown on its own: the running
         // app (or the next launch) takes the marks as "apply to all".
