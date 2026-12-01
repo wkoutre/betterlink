@@ -186,6 +186,12 @@ struct SidebarView: View {
                     .onChange(of: listFocused) { _, on in
                         cursor = on ? cursor ?? rows.first : nil
                     }
+                    // The keyboard went elsewhere (a click in the browser, another
+                    // app): the list lets go of it as Escape does, so no cursor
+                    // ring stays on a row the keys no longer reach.
+                    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
+                        if listFocused, let panel = sidebar.panel, (note.object as? NSWindow) === panel { listFocused = false }
+                    }
                     .onChange(of: rows) { old, new in
                         cursor = SidebarRows.keep(cursor, from: old, to: new)
                         // A picked row that is gone (its tab closed, its folder closed over it) is no longer picked.

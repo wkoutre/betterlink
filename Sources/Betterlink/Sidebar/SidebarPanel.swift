@@ -42,9 +42,41 @@ final class SidebarPanel: NSPanel {
     }
 
     override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+        placing = true
+        defer { placing = false }
         guard Self.headless else { return super.order(place, relativeTo: otherWin) }
         headlessVisible = place != .out
         Self.watch?(self)
+        ordering?(self)
+    }
+
+    /// Tests: called inside a headless order, where AppKit would set up the
+    /// first responder on a real one (`makeFirstResponder` below).
+    var ordering: ((SidebarPanel) -> Void)?
+
+    /// In `order(_:relativeTo:)`, ours: the panel is being ordered in or moved
+    /// among the windows, which is no reason for any view in it to take the keyboard.
+    private var placing = false
+
+    /// Ordered in with no view holding the keyboard (the panel its own first
+    /// responder, as after New Tab's Return or a hide), AppKit gives the
+    /// panel's first key view the focus, key window or not: that is the
+    /// list's keyboard stop (`SidebarView`), and the white cursor ring showed
+    /// on the first Favorite while the person typed in the browser
+    /// (Nick, 2026-12-01; traced live: `_selectFirstKeyView` under
+    /// `_doOrderWindow`, the panel not key). A view takes the keyboard when
+    /// the person clicks it or tabs to it, never because we placed the panel.
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        if Self.refusesFocus(placing: placing, key: isKeyWindow, to: responder, window: self) { return false }
+        return super.makeFirstResponder(responder)
+    }
+
+    /// Whether a view asked to take the keyboard is refused: while the panel
+    /// is placed and isn't the key window. Giving it up (nil, or the panel
+    /// itself) is always allowed.
+    static func refusesFocus(placing: Bool, key: Bool, to responder: NSResponder?, window: NSWindow) -> Bool {
+        guard placing, !key, let responder else { return false }
+        return responder !== window
     }
 
     /// Off the screen at once.
