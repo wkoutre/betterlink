@@ -1497,6 +1497,33 @@ final class SidebarInstance: ObservableObject {
         // nothing from this non-activating panel: let the keyboard go by hand.
         if let panel, panel.isKeyWindow { panel.reenter(at: place(panel)) }
     }
+
+    /// Switches to the saved link's tab when it has one in this window (or in
+    /// another window of the same profile), else opens it here. Either way
+    /// that tab is the link's from now on, wherever it navigates. A click on
+    /// a Favorite or saved link, and a Favorite's shortcut, come here.
+    /// `m`: this window's match, resolved against its Sidebar Profile.
+    func openOrSwitch(_ link: SavedLink, _ m: SidebarLook.Match) {
+        let tabs = TabsModel.shared, holds = SidebarHoldsModel.shared
+        if let t = m.tab(for: link) {
+            holds.hold(t, for: link.id, in: m.session)
+            tabs.activate(t, in: m.session)
+        } else if let t = Self.elsewhere(link, m) {
+            tabs.activate(t, in: m.session)
+        } else {
+            tabs.open(link, in: m.session, windowId: m.window?.id)
+        }
+        returnFocusToBrowser()
+    }
+
+    /// The link's tab in another window of this browser profile: one it holds
+    /// there, else one at its address.
+    private static func elsewhere(_ link: SavedLink, _ m: SidebarLook.Match) -> BrowserTab? {
+        // As the profile's windows are now: `m` is as of this window's last change.
+        let all = (TabsModel.shared.sessions.first { $0.id == m.session.id } ?? m.session).store.orderedWindows.flatMap(\.tabs)
+        let held = Set(SidebarHoldsModel.shared.holds(in: m.session).tabs(heldBy: link.id))
+        return all.first { held.contains($0.id) } ?? all.first { SavedLink.same($0.url, link.url) }
+    }
 }
 
 /// One tab's title as its row shows it (`SidebarInstance.title(of:)`).

@@ -389,6 +389,12 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
       browsers: z.string().optional().describe('Browsers it attaches to, comma separated names or bundle ids'),
       shortcut: z.string().optional().describe('The show/hide shortcut, Control with a key: "ctrl+opt+s" or "⌃⌥S"'),
       findShortcut: z.string().optional().describe('The Find a Tab shortcut, Control with a key: "ctrl+opt+f" or "⌃⌥F"'),
+      favoriteShortcuts: z
+        .string()
+        .optional()
+        .describe(
+          'Shortcuts that visit the first nine Favorites while a browser window with a sidebar is in front: "cmd" (⌘1 to ⌘9, the default), other keys to hold with the digits ("ctrl+opt"), "off", or up to nine comma-separated shortcuts ("cmd+1,none,ctrl+opt+k")',
+        ),
     }),
     run: (c) => {
       const o = c.options
@@ -401,6 +407,7 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         browsers: o.browsers?.split(',').map((b) => b.trim()).filter(Boolean),
         shortcut: o.shortcut,
         findShortcut: o.findShortcut,
+        favoriteShortcuts: o.favoriteShortcuts,
       })
     },
   })

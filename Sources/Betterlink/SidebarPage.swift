@@ -9,7 +9,7 @@ import TabSyncCore
 struct SidebarPagePlan: Equatable {
     enum Section: Hashable { case sidebar, browsers, options, theme, imports }
     /// A row of the Sidebar section.
-    enum Row: Hashable { case show, windowsWarning, cornersNote, accessibility, side, shortcut, findShortcut }
+    enum Row: Hashable { case show, windowsWarning, cornersNote, accessibility, side, shortcut, findShortcut, favoriteShortcuts }
 
     let sections: [Section]
     let rows: [Row]
@@ -25,7 +25,7 @@ struct SidebarPagePlan: Equatable {
         if !canTellWindowsApart { rows.append(.windowsWarning) }
         if !readsWindowCorners { rows.append(.cornersNote) }
         if !trusted { rows.append(.accessibility) }
-        self.rows = rows + [.side, .shortcut, .findShortcut]
+        self.rows = rows + [.side, .shortcut, .findShortcut, .favoriteShortcuts]
     }
 }
 
@@ -154,6 +154,8 @@ struct SidebarPage: View {
                             Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
                         }
                     }
+                case .favoriteShortcuts:
+                    FavoriteShortcutsRow(sidebar: sidebar)
                 }
             }
         } header: {
@@ -257,19 +259,130 @@ private struct SidebarBrowserRow: View {
     }
 }
 
+/// The shortcuts that visit the first nine Favorites: ⌘1 to ⌘9, the digits
+/// with other keys, off, or one picked for each Favorite.
+private struct FavoriteShortcutsRow: View {
+    @ObservedObject var sidebar: SidebarController
+    @State private var each = false
+    /// The picker's tag for "one picked for each Favorite".
+    private static let custom = UInt32.max
+
+    var body: some View {
+        LabeledContent("Visit Favorites") {
+            VStack(alignment: .trailing, spacing: DS.Space.space1) {
+                Picker("Visit Favorites", selection: Binding(get: { sidebar.favoriteShortcuts.presetTag },
+                                                              set: { if $0 != Self.custom { sidebar.favoriteShortcuts = FavoriteShortcuts(modifiers: $0) } })) {
+                    ForEach(FavoriteShortcuts.presets, id: \.self) { m in
+                        Text(Self.range(m)).tag(m)
+                    }
+                    if sidebar.favoriteShortcuts.presetTag == Self.custom { Text("Your own").tag(Self.custom) }
+                    Text("Off").tag(UInt32(0))
+                }
+                .labelsHidden()
+                .fixedSize()
+                DisclosureGroup("Each Favorite", isExpanded: $each) {
+                    ForEach(0..<FavoriteShortcuts.count, id: \.self) { n in
+                        slot(n)
+                    }
+                }
+                .font(DS.TextStyle.caption)
+                Text("While a browser window with a sidebar is in front, these open its first nine Favorites or switch to their tabs. They take the keys from the browser only for Favorites that exist.")
+                    .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let problem = sidebar.favoriteHotKeyProblem {
+                    Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
+                }
+            }
+        }
+    }
+
+    /// "⌘1 to ⌘9".
+    private static func range(_ m: UInt32) -> String {
+        let s = FavoriteShortcuts(modifiers: m)
+        return "\(s.displays[0]) to \(s.displays[FavoriteShortcuts.count - 1])"
+    }
+
+    private func slot(_ n: Int) -> some View {
+        let current = sidebar.favoriteShortcuts[n]
+        return HStack {
+            Text(Self.ordinal(n)).font(DS.TextStyle.caption)
+            Spacer()
+            KeyRecorder(current: current, prompt: "Use Command or Control with a key. Esc cancels.", check: { check($0, slot: n) }) {
+                var s = sidebar.favoriteShortcuts
+                s.set(n, $0)
+                sidebar.favoriteShortcuts = s
+            }
+            if current != nil {
+                Button("Clear") {
+                    var s = sidebar.favoriteShortcuts
+                    s.set(n, nil)
+                    sidebar.favoriteShortcuts = s
+                }
+                .accessibilityLabel("Clear the \(Self.ordinal(n)) Favorite's shortcut")
+            }
+        }
+    }
+
+    private static func ordinal(_ n: Int) -> String {
+        ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth"][n] + " Favorite"
+    }
+
+    /// Why `s` can't be the shortcut of Favorite `slot`, or nil.
+    private func check(_ s: Shortcut, slot: Int) -> String? {
+        if !s.canVisitFavorite {
+            return s.modifiers & (Shortcut.command | Shortcut.control) == 0
+                ? "Add Command or Control: without one, the shortcut would type a character."
+                : "Every app needs that one. Pick another."
+        }
+        if s == sidebar.shortcut || s == sidebar.findShortcut { return "Another sidebar shortcut has that one." }
+        if let other = (0..<FavoriteShortcuts.count).first(where: { $0 != slot && sidebar.favoriteShortcuts[$0] == s }) {
+            return "The \(Self.ordinal(other).lowercased()) has that one."
+        }
+        return nil
+    }
+}
+
+extension FavoriteShortcuts {
+    /// The Sidebar page's picker: the keys held with the digits, 0 for off,
+    /// or `UInt32.max` for one picked for each Favorite.
+    var presetTag: UInt32 {
+        if isOff { return 0 }
+        if let m = digitModifiers, Self.presets.contains(m) { return m }
+        return .max
+    }
+}
+
 /// Click, then press the new shortcut. Escape cancels. It needs Control and
 /// must not be one of the browser's own (Shortcut.isValid).
 private struct ShortcutRecorder: View {
     @Binding var shortcut: Shortcut
+
+    var body: some View {
+        KeyRecorder(current: shortcut, prompt: "Use Control with a key (and Option or Shift if you like). Esc cancels.", check: { s in
+            if s.isValid { return nil }
+            return s.isBrowserShortcut ? "That one is the browser's own. Pick another."
+                : "Add Control: without it, the shortcut would take one of the browser's or type a character."
+        }) { shortcut = $0 }
+    }
+}
+
+/// Click, then press the new shortcut. Escape cancels. `check` says why a
+/// shortcut pressed can't be used, or nil to take it (`record`).
+private struct KeyRecorder: View {
+    var current: Shortcut?
+    var prompt: String
+    var check: (Shortcut) -> String?
+    var record: (Shortcut) -> Void
     @State private var recording = false
     @State private var monitor: Any?
     @State private var hint: String?
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Button(recording ? "Press a shortcut…" : shortcut.display) { recording ? stop() : start() }
+            Button(recording ? "Press a shortcut…" : current?.display ?? "None") { recording ? stop() : start() }
                 .monospaced()
-                .accessibilityLabel(recording ? "Recording a shortcut" : "Shortcut \(shortcut.display). Click to change.")
+                .accessibilityLabel(recording ? "Recording a shortcut" : "Shortcut \(current?.display ?? "none"). Click to change.")
             if let hint { Text(hint).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary) }
         }
         .onDisappear(perform: stop)
@@ -277,7 +390,7 @@ private struct ShortcutRecorder: View {
 
     private func start() {
         recording = true
-        hint = "Use Control with a key (and Option or Shift if you like). Esc cancels."
+        hint = prompt
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
             if e.keyCode == 53 { stop(); return nil } // Escape
             var m: UInt32 = 0
@@ -288,12 +401,11 @@ private struct ShortcutRecorder: View {
             if f.contains(.control) { m |= Shortcut.control }
             let s = Shortcut(keyCode: UInt32(e.keyCode), modifiers: m,
                              key: Shortcut.label(keyCode: UInt32(e.keyCode), typed: e.charactersIgnoringModifiers ?? ""))
-            guard s.isValid else {
-                hint = s.isBrowserShortcut ? "That one is the browser's own. Pick another."
-                    : "Add Control: without it, the shortcut would take one of the browser's or type a character."
+            if let refused = check(s) {
+                hint = refused
                 return nil
             }
-            shortcut = s
+            record(s)
             stop()
             return nil
         }
