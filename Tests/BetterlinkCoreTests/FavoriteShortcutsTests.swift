@@ -41,12 +41,16 @@ struct FavoriteShortcutsTests {
 
     @Test func setRefusesADuplicateOrAKeyNoFavoriteCanUse() {
         var s = FavoriteShortcuts.standard
-        #expect(!s.set(0, FavoriteShortcuts.standard[1]))
-        #expect(!s.set(0, Shortcut(keyCode: 12, modifiers: Shortcut.command, key: "Q")))
-        #expect(!s.set(9, nil))
+        let set1 = s.set(0, FavoriteShortcuts.standard[1])
+        #expect(!set1)
+        let set2 = s.set(0, Shortcut(keyCode: 12, modifiers: Shortcut.command, key: "Q"))
+        #expect(!set2)
+        let set3 = s.set(9, nil)
+        #expect(!set3)
         #expect(s == .standard)
         let k = Shortcut(keyCode: 40, modifiers: Shortcut.control | Shortcut.option, key: "K")
-        #expect(s.set(2, k))
+        let set4 = s.set(2, k)
+        #expect(set4)
         #expect(s[2] == k)
         #expect(s.digitModifiers == nil)
     }
