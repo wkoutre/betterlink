@@ -2,7 +2,7 @@
 // native messaging (link.js says how). bridge.js and reconnect.js are the
 // Chromium extension's own files, copied in when the app is built.
 import { createBridge } from "./bridge.js";
-import { createLink, makeHello } from "./safari/link.js";
+import { createLink, makeHello, safariApi } from "./safari/link.js";
 
 const APP = "com.wkoutre.betterlink"; // Safari sends to the app this extension rides in, whatever this says
 
@@ -30,7 +30,7 @@ const link = createLink({
 });
 
 // No icons: Safari has no favicon store an extension can read.
-const bridge = createBridge(browser, link.send, () => Date.now(), async () => "");
+const bridge = createBridge(safariApi(browser, browser.runtime.getURL("safari/placeholder.html")), link.send, () => Date.now(), async () => "");
 link.attach(bridge);
 bridge.attach();
 

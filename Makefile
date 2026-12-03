@@ -155,7 +155,7 @@ build: fetch icon cli
 	  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $$V" -c "Set :CFBundleVersion $$V" $(APPEX)/Contents/Info.plist
 	cp browser-extension/safari/manifest.json browser-extension/safari/background.html browser-extension/safari/safari-background.js \
 	  browser-extension/bridge.js browser-extension/reconnect.js $(APPEX)/Contents/Resources/
-	cp browser-extension/safari/link.js $(APPEX)/Contents/Resources/safari/
+	cp browser-extension/safari/link.js browser-extension/safari/placeholder.html $(APPEX)/Contents/Resources/safari/
 	cp browser-extension/icons/*.png $(APPEX)/Contents/Resources/icons/
 	# Sign the nested parts first, then the app around them.
 	codesign --force --sign - $(CONTENTS)/Helpers/betterlink

@@ -15,7 +15,7 @@ final class SafariBridge: ObservableObject {
 
     /// The Safari extension's bundle id (browser-extension/safari/Info.plist).
     nonisolated static let extensionId = "com.wkoutre.betterlink.safari"
-    private static let log = Logger(subsystem: "com.wkoutre.betterlink", category: "safari")
+    private nonisolated static let log = Logger(subsystem: "com.wkoutre.betterlink", category: "safari")
 
     enum State: Equatable {
         /// Not looked at yet.
@@ -88,6 +88,12 @@ final class SafariBridge: ObservableObject {
         // An extension already running waits out its backoff otherwise. Only
         // while Safari is open: a message to its extension would open Safari.
         if problem == nil, Self.safariRunning { send(name: "host", userInfo: [:]) }
+    }
+
+    /// Closes the relay and its sockets (the app is quitting).
+    func stop() {
+        relay?.stop()
+        relay = nil
     }
 
     /// Asks Safari whether the extension is on.

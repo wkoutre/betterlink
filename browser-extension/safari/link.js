@@ -21,10 +21,48 @@
 import { OPS, PROTOCOL } from "../bridge.js";
 import { createReconnector } from "../reconnect.js";
 
-// What Safari runs of the bridge's commands. Not reloadSelf: Safari updates
-// the extension with the app. Not move: browser.tabs.move doesn't move a tab
-// in Safari (checked on Safari 27, docs/tabs.md).
-export const SAFARI_OPS = OPS.filter((op) => op !== "reloadSelf" && op !== "move");
+// What Safari runs of the bridge's commands: all but reloadSelf, since Safari
+// updates the extension with the app. Each was run live on Safari 27
+// (docs/tabs.md); move works within a window and into another.
+export const SAFARI_OPS = OPS.filter((op) => op !== "reloadSelf");
+
+// The browser API as the bridge sees it in Safari: Safari's own, except that
+// a window made for a tab (windows.create with tabId, the newWindow command)
+// is made empty and the tab moved into it. Safari 27 aborts in
+// -[BrowserWindowController replaceEmptyTabInNewWindowWithTabs:] when
+// windows.create is given the id of a tab that isn't its window's active one
+// (2026-12-03, NSRangeException), and tabs.move between windows works. The
+// new window first holds `placeholderUrl`, a page of the extension's own, not
+// a blank tab, so Safari has no empty tab to replace; it is closed once the
+// tab is in. The tab keeps its page, history and id.
+export function safariApi(api, placeholderUrl) {
+  const w = api.windows;
+  async function windowForTab(tabId, focused) {
+    const win = await w.create({ url: placeholderUrl, focused: focused !== false });
+    let placeholders = (win && win.tabs) || [];
+    if (!placeholders.length) placeholders = await api.tabs.query({ windowId: win.id });
+    const ids = placeholders.map((t) => t.id).filter(Number.isInteger);
+    await api.tabs.move(tabId, { windowId: win.id, index: ids.length });
+    if (ids.length) await api.tabs.remove(ids);
+    await api.tabs.update(tabId, { active: true });
+    return { ...win, tabs: [await api.tabs.get(tabId)] };
+  }
+  return {
+    tabs: api.tabs,
+    runtime: api.runtime,
+    windows: {
+      getAll: (...a) => w.getAll(...a),
+      get: (...a) => w.get(...a),
+      getLastFocused: (...a) => w.getLastFocused(...a),
+      update: (...a) => w.update(...a),
+      create: (opts) => (opts && Number.isInteger(opts.tabId) ? windowForTab(opts.tabId, opts.focused) : w.create(opts)),
+      onCreated: w.onCreated,
+      onRemoved: w.onRemoved,
+      onFocusChanged: w.onFocusChanged,
+      onBoundsChanged: w.onBoundsChanged,
+    },
+  };
+}
 
 // `sendNative(body)` resolves to the app's answer ({ok: true}) or rejects;
 // `instance` resolves to this copy's id; `hello()` is the hello to send.

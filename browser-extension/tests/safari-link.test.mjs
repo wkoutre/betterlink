@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createLink, makeHello, SAFARI_OPS } from "../safari/link.js";
+import { createLink, makeHello, SAFARI_OPS, safariApi } from "../safari/link.js";
 import { OPS } from "../bridge.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -148,7 +148,9 @@ test("a command while down connects first, so its ack has somewhere to go", asyn
 
 test("Safari's hello lists only what Safari runs", () => {
   assert.ok(!SAFARI_OPS.includes("reloadSelf"));
-  assert.ok(!SAFARI_OPS.includes("move"));
+  // Run live on Safari 27: within a window and into another.
+  assert.ok(SAFARI_OPS.includes("move"));
+  assert.ok(SAFARI_OPS.includes("newWindow"));
   for (const op of SAFARI_OPS) assert.ok(OPS.includes(op));
   const h = makeHello({ version: "1.2.3", userAgent: "UA", instance: "i" });
   assert.equal(h.type, "hello");
@@ -165,4 +167,61 @@ test("Safari's manifest keeps the Chromium extension's version and icons", () =>
   assert.equal(safari.manifest_version, 2);
   assert.equal(safari.background.persistent, true);
   for (const p of ["tabs", "nativeMessaging", "storage"]) assert.ok(safari.permissions.includes(p), p);
+});
+
+// A fake of the browser API that records what is called, in order.
+function fakeApi() {
+  const calls = [];
+  let next = 100;
+  const ev = () => ({ addListener() {}, removeListener() {} });
+  const api = {
+    tabs: {
+      query: async (q) => { calls.push(["tabs.query", q]); return [{ id: 901 }]; },
+      move: async (id, to) => { calls.push(["tabs.move", id, to]); return { id }; },
+      remove: async (ids) => { calls.push(["tabs.remove", ids]); },
+      update: async (id, p) => { calls.push(["tabs.update", id, p]); return { id, windowId: 50 }; },
+      get: async (id) => ({ id, windowId: 50, active: true }),
+    },
+    runtime: { getManifest: () => ({ version: "1" }) },
+    windows: {
+      create: async (opts) => { calls.push(["windows.create", opts]); const id = next++; return { id, tabs: [{ id: 900 }] }; },
+      getAll: async (o) => { calls.push(["windows.getAll", o]); return []; },
+      get: async () => ({}), getLastFocused: async () => ({}), update: async () => ({}),
+      onCreated: ev(), onRemoved: ev(), onFocusChanged: ev(), onBoundsChanged: ev(),
+    },
+  };
+  return { api, calls };
+}
+
+test("a tab goes to a new window by moving it into one made empty, never by windows.create with its id", async () => {
+  const { api, calls } = fakeApi();
+  const safari = safariApi(api, "safari-web-extension://x/safari/placeholder.html");
+  const w = await safari.windows.create({ tabId: 7, focused: true });
+  assert.deepEqual(calls, [
+    ["windows.create", { url: "safari-web-extension://x/safari/placeholder.html", focused: true }],
+    ["tabs.move", 7, { windowId: 100, index: 1 }],
+    ["tabs.remove", [900]],
+    ["tabs.update", 7, { active: true }],
+  ]);
+  assert.ok(!calls.some(([name, opts]) => name === "windows.create" && opts && "tabId" in opts), "Safari 27 aborts on that");
+  assert.equal(w.id, 100);
+  assert.deepEqual(w.tabs.map((t) => t.id), [7]);
+});
+
+test("a window made with no tabs listed is asked for its placeholder", async () => {
+  const { api, calls } = fakeApi();
+  api.windows.create = async (opts) => { calls.push(["windows.create", opts]); return { id: 200 }; };
+  await safariApi(api, "p").windows.create({ tabId: 7 });
+  assert.deepEqual(calls.slice(1, 4), [["tabs.query", { windowId: 200 }], ["tabs.move", 7, { windowId: 200, index: 1 }], ["tabs.remove", [901]]]);
+});
+
+test("everything else reaches Safari's own API unchanged, and there are no tab groups", async () => {
+  const { api, calls } = fakeApi();
+  const safari = safariApi(api, "p");
+  await safari.windows.create({ url: "https://example.com", focused: true });
+  await safari.windows.getAll({ populate: true });
+  assert.deepEqual(calls, [["windows.create", { url: "https://example.com", focused: true }], ["windows.getAll", { populate: true }]]);
+  assert.equal(safari.tabs, api.tabs);
+  assert.equal(safari.windows.onCreated, api.windows.onCreated);
+  assert.equal(safari.tabGroups, undefined);
 });
