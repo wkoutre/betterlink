@@ -135,6 +135,9 @@ public enum SyncModel {
                             // must not stamp "no icon" over one another Mac set (review F1).
                             if let icon = f.icon { out[id]!["icon"] = .string(icon.raw) }
                             else if f.iconRemoved == true, let had = state.value(id, "icon"), had != .null { out[id]!["icon"] = .null }
+                            // Its color, by the same rule.
+                            if let color = f.color { out[id]![colorField] = .string(color) }
+                            else if f.colorRemoved == true, let had = state.value(id, colorField), had != .null { out[id]![colorField] = .null }
                             walk(f.items, parent: f.id)
                         }
                     }
@@ -205,6 +208,9 @@ public enum SyncModel {
         else if l.markRemoved == true, let had = state.value(nodeID(l.id), markField), had != .null { out[markField] = .null }
         return out
     }
+
+    /// A folder's color (`SidebarFolder.color`), as its icon syncs.
+    static let colorField = "color"
 
     /// A saved link's icon of your choosing (`SavedLink.mark`), as a folder's icon syncs.
     static let markField = "mark"
@@ -355,8 +361,9 @@ public enum SyncModel {
                 let local = SidebarProfile.allFolders(in: p.items)
                 let expanded = Dictionary(local.map { ($0.id, $0.expanded) }, uniquingKeysWith: { a, _ in a })
                 let icons = Dictionary(local.compactMap { f in f.icon.map { (f.id, $0) } }, uniquingKeysWith: { a, _ in a })
-                p.items = tree(nodes.filter { $0.value["container"]?.value.string == "items" }, expanded: expanded, icons: icons, marks: marks,
-                               notes: &notes)
+                let colors = Dictionary(local.compactMap { f in f.color.map { (f.id, $0) } }, uniquingKeysWith: { a, _ in a })
+                p.items = tree(nodes.filter { $0.value["container"]?.value.string == "items" }, expanded: expanded, icons: icons, colors: colors,
+                               marks: marks, notes: &notes)
             }
             if let i = lib.profiles.firstIndex(where: { $0.id == pid }) { lib.profiles[i] = p } else { lib.profiles.append(p) }
         }
@@ -379,7 +386,7 @@ public enum SyncModel {
     /// removal this Mac made was pushed before this runs, so its mark
     /// (`iconRemoved`) is not carried over.
     static func tree(_ nodes: [String: [String: Stamped]], expanded: [UUID: Bool], icons: [UUID: FolderIcon] = [:],
-                     marks: [UUID: FolderIcon] = [:], notes: inout Notes) -> [SidebarItem] {
+                     colors: [UUID: String] = [:], marks: [UUID: FolderIcon] = [:], notes: inout Notes) -> [SidebarItem] {
         var parent: [UUID: UUID?] = [:]
         var fields: [UUID: [String: Stamped]] = [:]
         for (k, f) in nodes { if let u = uuid(k) { fields[u] = f } }
@@ -407,8 +414,10 @@ public enum SyncModel {
                 .compactMap { u, f -> SidebarItem? in
                     if f["kind"]?.value.string == "folder" {
                         let icon: FolderIcon? = f["icon"].map { $0.value.string.map(FolderIcon.init(raw:)) } ?? icons[u]
+                        // No color field at all (a Mac from before folder colors): this Mac's stays.
+                        let color: String? = f[colorField].map { $0.value.string } ?? colors[u]
                         return .folder(SidebarFolder(id: u, name: f["title"]?.value.string ?? "Folder", expanded: expanded[u] ?? true,
-                                                     items: children(of: u), icon: icon))
+                                                     items: children(of: u), icon: icon, color: color))
                     }
                     return link(nodeID(u), f, marks: marks).map { .link($0) }
                 }

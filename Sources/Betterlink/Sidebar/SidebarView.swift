@@ -369,7 +369,7 @@ struct SidebarView: View {
         return compactTile(selected: false, open: holdsActive, help: f.name) {
             FolderMenu.popUp(f, open: { sidebar.openOrSwitch($0, m) })
         } label: {
-            FolderGlyph(icon: f.icon, expanded: false)
+            FolderGlyph(icon: f.icon, color: f.color, expanded: false)
         }
     }
 
@@ -852,7 +852,7 @@ struct SidebarView: View {
         switch item {
         case .folder(let f):
             return AnyView(VStack(alignment: .leading, spacing: 1) {
-                SkipUnchanged(key: savedKey(.folder(id: f.id, name: f.name, icon: f.icon, expanded: f.expanded),
+                SkipUnchanged(key: savedKey(.folder(id: f.id, name: f.name, icon: f.icon, color: f.color, expanded: f.expanded),
                                             depth: depth, tab: nil, away: false, p, m, several)) {
                     folderRow(f, depth: depth, p, m, open, several)
                 }
@@ -906,9 +906,9 @@ struct SidebarView: View {
             click(.folder(f.id)) { toggleFolder(f, all: NSEvent.modifierFlags.contains(.option), p) }
         } content: {
             if let editing = iconEditing, editing.id == f.id {
-                iconField(f.id, f.name, editing.kind, p) { icon in FolderGlyph(icon: icon, expanded: f.expanded) }
+                iconField(f.id, f.name, editing.kind, p) { icon in FolderGlyph(icon: icon, color: f.color, expanded: f.expanded) }
             } else {
-                FolderGlyph(icon: f.icon, expanded: f.expanded)
+                FolderGlyph(icon: f.icon, color: f.color, expanded: f.expanded)
                 nameOrField(f.id, f.name, p)
             }
         }
@@ -921,6 +921,7 @@ struct SidebarView: View {
                 Button("New Folder Inside") { newFolder(in: f.id, p) }
                 Button("Rename") { startRename(f.id, f.name) }
                 iconMenu(f.id, f.icon, p)
+                colorMenu(f, p)
                 moveMenu(f.id, isFolder: true, inFavorites: false, p)
                 Divider()
                 // What is in it, as it is when chosen (the row isn't drawn
@@ -1085,6 +1086,22 @@ struct SidebarView: View {
             if icon != nil {
                 Divider()
                 Button("Remove Icon") { edit(p.id) { $0.setIcon(id, to: nil) } }
+            }
+        }
+    }
+
+    /// Color in a folder's menu: Chrome's tab group colors, on its glyph.
+    private func colorMenu(_ f: SidebarFolder, _ p: SidebarProfile) -> some View {
+        Menu("Color") {
+            ForEach(FolderColor.names, id: \.self) { c in
+                // A menu draws a symbol in one color: the swatch is a picture.
+                Button { edit(p.id) { $0.setColor(f.id, to: c) } } label: {
+                    Label { Text(c == f.color ? "\(c.capitalized) ✓" : c.capitalized) } icon: { Image(nsImage: dotImage(Color(hex: TabGroup.rgb(c)))) }
+                }
+            }
+            if f.color != nil {
+                Divider()
+                Button("No Color") { edit(p.id) { $0.setColor(f.id, to: nil) } }
             }
         }
     }
@@ -2280,11 +2297,11 @@ private struct RowKey: Equatable {
 /// rows has a key of its own, and where things sit is in `shape`.
 private struct SavedRowKey: Equatable {
     enum Item: Equatable {
-        case folder(id: UUID, name: String, icon: FolderIcon?, expanded: Bool)
+        case folder(id: UUID, name: String, icon: FolderIcon?, color: String?, expanded: Bool)
         case link(SavedLink)
         var id: UUID {
             switch self {
-            case .folder(let id, _, _, _): return id
+            case .folder(let id, _, _, _, _): return id
             case .link(let l): return l.id
             }
         }
@@ -2365,8 +2382,17 @@ private struct TabGroupGlyph: View {
 
 private struct FolderGlyph: View {
     let icon: FolderIcon?
+    /// Its color (`FolderColor`), on the symbol or the folder glyph; an emoji keeps its own.
+    var color: String?
     let expanded: Bool
     @Environment(\.sidebarColors) private var pal
+    @Environment(\.colorScheme) private var scheme
+
+    /// The folder's color as dark or light as reads on this sidebar, else the usual.
+    private var tint: Color {
+        guard let c = FolderColor.shown(color, palette: pal.palette, dark: scheme == .dark) else { return pal.textSecondary }
+        return Color(.sRGB, red: c.r, green: c.g, blue: c.b)
+    }
 
     var body: some View {
         Group {
@@ -2374,9 +2400,9 @@ private struct FolderGlyph: View {
             case .emoji(let e)?:
                 Text(e).font(DS.TextStyle.body).lineLimit(1).minimumScaleFactor(0.5)
             case .symbol(let name)? where SymbolCheck.exists(name):
-                Image(systemName: name).foregroundStyle(pal.textSecondary)
+                Image(systemName: name).foregroundStyle(tint)
             default:
-                Image(systemName: expanded ? "folder.fill" : "folder").foregroundStyle(pal.textSecondary)
+                Image(systemName: expanded ? "folder.fill" : "folder").foregroundStyle(tint)
             }
         }
         .frame(width: DS.scaled(16))
@@ -2583,8 +2609,11 @@ struct SidebarColors {
     /// On a profile color, the scheme whose system colors read on it: dark for
     /// light text, light for dark text. Nil keeps the app's own appearance.
     var scheme: ColorScheme?
+    /// The profile color's palette, for what is checked against its background (`FolderColor`).
+    var palette: SidebarPalette?
 
     init(_ p: SidebarPalette?) {
+        palette = p
         guard let p else {
             scheme = nil
             text = DS.Palette.text; textSecondary = DS.Palette.textSecondary; textTertiary = DS.Palette.textTertiary

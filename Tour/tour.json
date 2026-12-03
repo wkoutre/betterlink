@@ -507,10 +507,11 @@
         },
         {
           "id": "sidebar-own-icons",
-          "revision": 1,
-          "title": "Icons of your own",
-          "body": "Right-click a folder or a saved link and choose Icon to give it an emoji or a built-in symbol, in place of the folder glyph or the site's icon. That helps when several sites share the same plain icon. Remove Icon in the same menu brings the usual one back.",
-          "cli": "betterlink sidebar icon set <id> --emoji 🧾"
+          "revision": 2,
+          "title": "Icons and colors of your own",
+          "body": "Right-click a folder or a saved link and choose Icon to give it an emoji or a built-in symbol, in place of the folder glyph or the site's icon. A folder's Color menu tints its glyph in one of Chrome's tab group colors, kept readable on any sidebar. Remove Icon and No Color bring the usual look back.",
+          "changed": "Folders can now have a color too, from the Color menu.",
+          "cli": "betterlink sidebar color set <id> --color green"
         }
       ]
     },
