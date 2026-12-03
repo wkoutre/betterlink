@@ -20,6 +20,8 @@ struct SidebarView: View {
     private let holds = SidebarHoldsModel.shared
     @State private var newURL = ""
     @State private var renaming: UUID?
+    /// The open name field edits a saved link's address instead (Edit Address, #42).
+    @State private var editingAddress = false
     /// The folder whose icon is being typed, and which kind.
     @State private var iconEditing: (id: UUID, kind: IconKind)?
     @State private var iconDraft = ""
@@ -658,6 +660,7 @@ struct SidebarView: View {
                 bulkMenu(several)
             } else {
                 Button("Rename") { startRename(l.id, l.title) }
+                Button("Edit Address…") { startRename(l.id, l.url); editingAddress = true }
                 Button("New Folder") { newFolder(in: p.parent(of: l.id), p) }
                 heldMenu(l, tab, p, m)
                 moveMenu(l.id, isFolder: false, inFavorites: false, p)
@@ -689,13 +692,23 @@ struct SidebarView: View {
     @ViewBuilder
     private func nameOrField(_ id: UUID, _ name: String, _ p: SidebarProfile) -> some View {
         if renaming == id {
-            TextField("Name", text: $draftName)
+            TextField(editingAddress ? "Address" : "Name", text: $draftName)
                 .textFieldStyle(.plain)
                 .foregroundStyle(pal.text)
                 .font(DS.TextStyle.body)
                 .focused($nameFocused)
                 .onAppear { focusNameField() }
-                .onSubmit { edit(p.id) { $0.rename(id, to: draftName) }; renaming = nil }
+                .onSubmit {
+                    if editingAddress {
+                        // Not an address: the field stays open to fix it.
+                        guard let url = SavedLink.address(typed: draftName) else { return NSSound.beep() }
+                        // A new address gets the new page's icon when it is next open, not the old site's.
+                        edit(p.id) { $0.repoint(id, to: url, icon: nil) }
+                    } else {
+                        edit(p.id) { $0.rename(id, to: draftName) }
+                    }
+                    renaming = nil
+                }
                 .onExitCommand { renaming = nil }
         } else {
             Text(name).font(DS.TextStyle.body).lineLimit(1) // color: the caller's, else the sidebar's default
@@ -705,6 +718,7 @@ struct SidebarView: View {
     private func startRename(_ id: UUID, _ name: String) {
         renamingProfile = nil
         iconEditing = nil
+        editingAddress = false
         draftName = name
         // Unset first: SwiftUI moves the keyboard only when the focus changes.
         nameFocused = false

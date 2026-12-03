@@ -74,6 +74,11 @@ struct AgentSidebarTests {
         let fid = try #require((call("sidebar.folders.add", ["name": "Docs"], in: f).data as? [String: Any])?["id"] as? String)
         let lid = try #require((call("sidebar.links.add", ["url": "https://old.example"], in: f).data as? [String: Any])?["id"] as? String)
         #expect(call("sidebar.items.update", ["id": lid, "url": "https://new.example", "title": "New"], in: f).ok)
+        // The addresses the link menu's Edit Address takes: a bare one is https.
+        #expect(call("sidebar.items.update", ["id": lid, "url": "example.org/page"], in: f).ok)
+        #expect(try lib(f).profiles[0].savedLink(UUID(uuidString: lid)!)?.url == "https://example.org/page")
+        #expect(!call("sidebar.items.update", ["id": lid, "url": "not a url"], in: f).ok)
+        #expect(call("sidebar.items.update", ["id": lid, "url": "https://new.example"], in: f).ok)
         #expect(call("sidebar.items.update", ["id": fid, "name": "Papers"], in: f).ok)
         #expect(!call("sidebar.items.update", ["id": fid, "url": "https://x.example"], in: f).ok)
         // Into the folder, then into Favorites, then back to the top.
