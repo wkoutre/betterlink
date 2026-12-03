@@ -27,6 +27,8 @@ struct SidebarView: View {
     @State private var iconDraft = ""
     @FocusState private var iconFocused: Bool
     @State private var renamingProfile: UUID?
+    /// The browser tab group whose name is being typed (its header's field).
+    @State private var renamingGroup: Int?
     /// The header's own field: a folder or link rename may be open too (review F2).
     @State private var profileDraft = ""
     /// Naming a new Sidebar Profile in the header, for this browser profile.
@@ -119,7 +121,9 @@ struct SidebarView: View {
             } else if let m = match, let profile {
                 let loose = windowTabs.filter { !m.links.claimed.contains($0.id) }
                 let order = windowTabs.map { RowKey.Place(id: $0.id, pinned: $0.pinned) }
-                let rows = SidebarRows.visible(profile, active: m.activeLinks, tabs: loose.map(\.id))
+                // The loose tabs with Chrome's tab groups: a group's tabs under its header.
+                let runs = TabGroupRuns.rows(loose, groups: m.window?.groups ?? [:])
+                let rows = SidebarRows.visible(profile, active: m.activeLinks, tabRows: Self.tabRows(runs))
                 // What several picked rows are, worked out once for this redraw: each of their menus shows it.
                 let several = selection.count > 1 ? pickedThings(Now(profile: profile, match: m, rows: rows, current: nil)) : nil
                 ScrollViewReader { scroller in
@@ -146,34 +150,29 @@ struct SidebarView: View {
                             // Not lazy either, for the same reason: closing a folder brings tab rows up from below.
                             VStack(alignment: .leading, spacing: 1) {
                                 // Tabs that are open saved links show in their folder instead.
-                                ForEach(loose) { tab in
-                                    SkipUnchanged(key: rowKey(tab, profile, m, order, several)) {
-                                        SidebarTabRow(tab: tab, title: sidebar.title(of: tab), canMute: m.session.can(.mute),
-                                                      focused: isCursor(.tab(tab.id)), picked: selection.contains(.tab(tab.id))) {
-                                            click(.tab(tab.id)) {
-                                                tabs.activate(tab, in: m.session)
-                                                sidebar.returnFocusToBrowser()
+                                ForEach(runs) { run in
+                                    switch run {
+                                    case .tab(let tab):
+                                        looseTabRow(tab, indented: false, profile, m, windowTabs, order, several)
+                                    case .group(let g, let inside):
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            groupRow(g, inside, profile, m)
+                                                .id(SidebarRowID.group(g.id))
+                                            if !g.collapsed {
+                                                ForEach(inside) { tab in
+                                                    looseTabRow(tab, indented: true, profile, m, windowTabs, order, several)
+                                                }
                                             }
-                                        } close: {
-                                            tabs.close(tab, in: m.session)
-                                        } mute: {
-                                            tabs.setMuted(!tab.muted, tab, in: m.session)
                                         }
-                                        .onDrag { drag(dragKey(.tab(tab.id))) }
-                                        // Drop a tab before or after another to reorder the window's tabs.
-                                        .modifier(tabDropRow(tab, m, windowTabs))
-                                        .contextMenu {
-                                            if let several, selection.contains(.tab(tab.id)) { bulkMenu(several) } else { tabMenu(tab, profile, m, windowTabs) }
-                                        }
+                                        .clipped()
+                                        .transition(Motion.reveal(reduceMotion))
                                     }
-                                    .equatable()
-                                    .onHover { hovered.set(.tab(tab.id), $0) }
-                                    .id(SidebarRowID.tab(tab.id))
-                                    .transition(Motion.reveal(reduceMotion))
                                 }
                             }
-                            // Tabs opening, closing, moving and switching animate in place.
-                            .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0] })
+                            // Tabs opening, closing, moving and switching animate in place,
+                            // and so does a group opening or closing.
+                            .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0, $0.groupId] })
+                            .animation(Motion.quick(reduceMotion), value: Self.runKeys(runs))
                         }
                         .padding(.horizontal, DS.Space.space2)
                         // Room for the bar that says what is picked, so it never covers the last rows.
@@ -656,6 +655,145 @@ struct SidebarView: View {
         .onDrop(of: [SidebarDrag.type], isTargeted: nil) { drop($0, at: .favorites(p.favorites.count), p, open) }
     }
 
+    // MARK: - Tab groups
+
+    /// The keyboard's rows for the window's own tabs: each group's header,
+    /// then its tabs unless it is collapsed.
+    static func tabRows(_ runs: [TabGroupRuns.Row]) -> [SidebarRowID] {
+        runs.flatMap { run -> [SidebarRowID] in
+            switch run {
+            case .tab(let t): return [.tab(t.id)]
+            case .group(let g, let tabs): return [.group(g.id)] + (g.collapsed ? [] : tabs.map { .tab($0.id) })
+            }
+        }
+    }
+
+    /// What animates when it changes: the runs and whether each group is open.
+    static func runKeys(_ runs: [TabGroupRuns.Row]) -> [String] {
+        runs.map { run in
+            if case .group(let g, _) = run { return run.id + (g.collapsed ? "-c" : "") }
+            return run.id
+        }
+    }
+
+    /// One of the window's own tabs, drawn again only when its `RowKey` changes.
+    /// `indented`: it is in a tab group, under the group's header.
+    private func looseTabRow(_ tab: BrowserTab, indented: Bool, _ profile: SidebarProfile, _ m: Match, _ windowTabs: [BrowserTab],
+                             _ order: [RowKey.Place], _ several: Picked?) -> some View {
+        SkipUnchanged(key: rowKey(tab, profile, m, order, several, indented: indented)) {
+            SidebarTabRow(tab: tab, title: sidebar.title(of: tab), canMute: m.session.can(.mute),
+                          indent: indented ? Self.indent : 0,
+                          focused: isCursor(.tab(tab.id)), picked: selection.contains(.tab(tab.id))) {
+                click(.tab(tab.id)) {
+                    tabs.activate(tab, in: m.session)
+                    sidebar.returnFocusToBrowser()
+                }
+            } close: {
+                tabs.close(tab, in: m.session)
+            } mute: {
+                tabs.setMuted(!tab.muted, tab, in: m.session)
+            }
+            .onDrag { drag(dragKey(.tab(tab.id))) }
+            // Drop a tab before or after another to reorder the window's tabs.
+            .modifier(tabDropRow(tab, m, windowTabs))
+            .contextMenu {
+                if let several, selection.contains(.tab(tab.id)) { bulkMenu(several) } else { tabMenu(tab, profile, m, windowTabs) }
+            }
+        }
+        .equatable()
+        .onHover { hovered.set(.tab(tab.id), $0) }
+        .id(SidebarRowID.tab(tab.id))
+        .transition(Motion.reveal(reduceMotion))
+    }
+
+    /// A tab group's header, in the group's color: a click collapses or
+    /// expands it, in the browser too, as Chrome's own strip does.
+    private func groupRow(_ g: TabGroup, _ inside: [BrowserTab], _ p: SidebarProfile, _ m: Match) -> some View {
+        let label = TabGroupRuns.label(g, count: inside.count)
+        return SidebarRow(focused: isCursor(.group(g.id)), editing: renamingGroup == g.id,
+                          label: "Tab group \(label), \(g.collapsed ? "collapsed" : "expanded"), \(inside.count) \(inside.count == 1 ? "tab" : "tabs")") {
+            tabs.setCollapsed(!g.collapsed, g, in: m.session)
+        } content: {
+            TabGroupGlyph(color: g.color, collapsed: g.collapsed)
+            if renamingGroup == g.id {
+                TextField("Name", text: $draftName)
+                    .textFieldStyle(.plain)
+                    .foregroundStyle(pal.text)
+                    .font(DS.TextStyle.body)
+                    .focused($nameFocused)
+                    .onAppear { focusNameField() }
+                    .onSubmit { tabs.rename(g, to: draftName, in: m.session); renamingGroup = nil }
+                    .onExitCommand { renamingGroup = nil }
+            } else {
+                Text(label).font(DS.TextStyle.body).lineLimit(1).foregroundStyle(pal.text)
+                if g.collapsed, !g.title.isEmpty {
+                    Text("\(inside.count)").font(DS.TextStyle.body).foregroundStyle(pal.textSecondary)
+                }
+            }
+        }
+        .contextMenu { groupMenu(g, inside, p, m) }
+    }
+
+    @ViewBuilder
+    private func groupMenu(_ g: TabGroup, _ inside: [BrowserTab], _ p: SidebarProfile, _ m: Match) -> some View {
+        if m.session.can(.updateGroup) {
+            Button(g.collapsed ? "Expand Group" : "Collapse Group") { tabs.setCollapsed(!g.collapsed, g, in: m.session) }
+            Button("Rename Group") { startGroupRename(g) }
+            Menu("Color") {
+                ForEach(TabGroup.colors, id: \.self) { c in
+                    // A menu draws a symbol in one color: the swatch is a picture.
+                    Button { tabs.recolor(g, to: c, in: m.session) } label: {
+                        Label { Text(c == g.color ? "\(c.capitalized) ✓" : c.capitalized) } icon: { Image(nsImage: dotImage(Color(hex: TabGroup.rgb(c)))) }
+                    }
+                }
+            }
+        }
+        // The group's pages, saved as links: the tabs become the links' tabs
+        // and show in the new folder from then on.
+        Button("Save Group as Folder") { saveGroupAsFolder(g, inside, p) }
+        Button("Copy Links") { TabsModel.copy(inside.map(\.url).joined(separator: "\n")) }
+        Divider()
+        if m.session.can(.ungroup) { Button("Ungroup") { tabs.ungroup(inside, in: m.session) } }
+        Button("Close Group") { tabs.close(inside, in: m.session) }
+    }
+
+    private func startGroupRename(_ g: TabGroup) {
+        renaming = nil
+        renamingProfile = nil
+        iconEditing = nil
+        draftName = g.title
+        nameFocused = false
+        renamingGroup = g.id
+    }
+
+    /// A folder named after the group, holding a link for each of its tabs.
+    private func saveGroupAsFolder(_ g: TabGroup, _ inside: [BrowserTab], _ p: SidebarProfile) {
+        let links = inside.map { Self.saved(sidebar.current($0)) }
+        guard !links.isEmpty else { return }
+        edit(p.id) { _ = $0.addFolder(TabGroupRuns.label(g, count: inside.count), holding: [], and: links) }
+        for (t, l) in zip(inside, links) { holdIfSaved(t, l) }
+    }
+
+    /// The tab menu's Add to Group and Remove from Group.
+    @ViewBuilder
+    private func groupItems(_ tab: BrowserTab, _ m: Match) -> some View {
+        if m.session.can(.group) {
+            let others = (m.window?.groups.values.sorted { $0.id < $1.id } ?? []).filter { $0.id != tab.groupId }
+            Menu("Add to Group") {
+                Button("New Group") { tabs.group([tab], into: nil, in: m.session) }
+                if !others.isEmpty { Divider() }
+                ForEach(others) { g in
+                    Button(TabGroupRuns.label(g, count: m.window?.tabs.filter { $0.groupId == g.id }.count ?? 0)) {
+                        tabs.group([tab], into: g, in: m.session)
+                    }
+                }
+            }
+        }
+        if tab.groupId != TabGroup.none, m.session.can(.ungroup) {
+            Button("Remove from Group") { tabs.ungroup([tab], in: m.session) }
+        }
+    }
+
     // MARK: - Folders
 
     /// One saved item and, for an open folder, what is in it. Each row is
@@ -855,7 +993,7 @@ struct SidebarView: View {
     /// making the panel key when it isn't. The browser stays the active app.
     private func focusNameField() {
         func attempt(last: Bool) {
-            guard renaming != nil else { return }
+            guard renaming != nil || renamingGroup != nil else { return }
             if let panel = sidebar.shownPanel, !panel.isKeyWindow { panel.makeKey() }
             if !nameFocused {
                 nameFocused = true
@@ -1008,9 +1146,10 @@ struct SidebarView: View {
 
     // MARK: - Unchanged rows
 
-    private func rowKey(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ order: [RowKey.Place], _ several: Picked?) -> RowKey {
+    private func rowKey(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ order: [RowKey.Place], _ several: Picked?,
+                        indented: Bool) -> RowKey {
         let id = Self.rowID(tab)
-        return RowKey(tab: tab, order: order, claimed: m.links.claimed, session: m.session.socketPath, ops: m.session.ops,
+        return RowKey(tab: tab, indented: indented, groups: m.window?.groups ?? [:], order: order, claimed: m.links.claimed, session: m.session.socketPath, ops: m.session.ops,
                       window: m.window?.id, profile: p.id, shape: sidebar.shelf.shape, focused: isCursor(.tab(tab.id)),
                       picked: selection.contains(.tab(tab.id)) ? selection : nil,
                       pickedShown: selection.contains(.tab(tab.id)) ? several?.shown : nil,
@@ -1053,6 +1192,8 @@ struct SidebarView: View {
                     setOpen(.folder(profile: p.id, id: id, open: opening))
                 }
             case .favorite?: cursor = SidebarRows.move(cursor, by: opening ? 1 : -1, in: rows)
+            case .group(let id)?:
+                if let g = m.window?.groups[id], g.collapsed == opening { tabs.setCollapsed(!opening, g, in: m.session) }
             default: return .ignored
             }
         case .escape:
@@ -1090,6 +1231,8 @@ struct SidebarView: View {
         case .tab(let id)?:
             listFocused = false
             if let t = m.byId[id] { tabs.activate(t, in: m.session); sidebar.returnFocusToBrowser() }
+        case .group(let id)?:
+            if let g = m.window?.groups[id] { tabs.setCollapsed(!g.collapsed, g, in: m.session) }
         case nil: break
         }
     }
@@ -1102,6 +1245,8 @@ struct SidebarView: View {
             guard let l = p.savedLink(id) else { return }
             if let t = m.tab(for: l) { tabs.close(t, in: m.session) } else { deleteWithUndo(id, l.title, p) }
         case .tab(let id)?: if let t = m.byId[id] { tabs.close(t, in: m.session) }
+        // A group's header: the browser's Close Group.
+        case .group(let id)?: tabs.close(m.window?.tabs.filter { $0.groupId == id } ?? [], in: m.session)
         case nil: break
         }
     }
@@ -1128,7 +1273,7 @@ struct SidebarView: View {
             if let t = n.match.byId[id] { tabs.close(t, in: n.match.session) }
         case .link(let id), .favorite(let id):
             if let l = n.profile.savedLink(id) { sidebar.openBehind(l, n.match) }
-        case .folder:
+        case .folder, .group:
             break
         }
     }
@@ -1143,8 +1288,8 @@ struct SidebarView: View {
     private func now() -> Now? {
         guard let profile = sidebar.shelf.profile, let m = sidebar.resolved() else { return nil }
         let open = m.window?.tabs ?? []
-        let rows = SidebarRows.visible(profile, active: m.activeLinks,
-                                       tabs: open.filter { !m.links.claimed.contains($0.id) }.map(\.id))
+        let runs = TabGroupRuns.rows(open.filter { !m.links.claimed.contains($0.id) }, groups: m.window?.groups ?? [:])
+        let rows = SidebarRows.visible(profile, active: m.activeLinks, tabRows: Self.tabRows(runs))
         let current = SidebarRows.current(in: rows, activeTab: open.first(where: \.active)?.id, activeLinks: m.activeLinks)
         return Now(profile: profile, match: m, rows: rows, current: current)
     }
@@ -1437,6 +1582,8 @@ struct SidebarView: View {
         switch row {
         case .favorite(let id), .folder(let id), .link(let id): return Self.savedKey(id)
         case .tab(let id): return tabKeyPrefix + String(id)
+        // A group's header is never dragged; it has a key all the same.
+        case .group(let id): return "betterlink-group:\(sidebar.window.id):\(id)"
         }
     }
 
@@ -1727,6 +1874,7 @@ struct SidebarView: View {
         if m.session.can(.newWindow), open.count > 1 {
             Button("Move to New Window") { tabs.moveToNewWindow(tab, in: m.session) }
         }
+        groupItems(tab, m)
         // Another browser profile or browser: the page opens there and the
         // tab closes here once it has. Never out of a private window.
         if TabTransfer.canSend(tab.url), !m.incognito {
@@ -1888,6 +2036,8 @@ private struct SidebarTabRow: View {
     @ObservedObject var title: TabTitle
     /// Whether the installed extension can mute: the speaker is a button then.
     let canMute: Bool
+    /// In a tab group: under its header.
+    var indent: CGFloat = 0
     let focused: Bool
     /// Picked with other rows for one action on all of them.
     let picked: Bool
@@ -1902,7 +2052,7 @@ private struct SidebarTabRow: View {
     var body: some View {
         let name = title.text
         let shown = name.isEmpty ? tab.url : name
-        SidebarRow(selected: tab.active, focused: focused, picked: picked, label: shown, action: activate) {
+        SidebarRow(indent: indent, selected: tab.active, focused: focused, picked: picked, label: shown, action: activate) {
             SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? shown, loading: tab.isLoading)
                 .overlay(alignment: .topLeading) { UnreadDot(title: title, active: tab.active) }
             Text(shown)
@@ -1974,6 +2124,10 @@ private struct TabSpeaker: View {
 private struct RowKey: Equatable {
     struct Place: Equatable { var id: Int; var pinned: Bool }
     var tab: BrowserTab
+    /// Under a tab group's header.
+    var indented: Bool
+    /// The window's tab groups, which its menu's Add to Group lists.
+    var groups: [Int: TabGroup]
     var order: [Place]
     var claimed: Set<Int>
     var session: String
@@ -2062,6 +2216,28 @@ private struct RowIcon: View {
 /// place of the folder glyph, else the glyph (filled while open). A symbol
 /// this Mac doesn't draw (synced from a newer macOS) and a kind this
 /// betterlink doesn't know show the glyph.
+/// A tab group's mark: a rounded square in the group's Chrome color, ringed
+/// in the text color so a grey or yellow group still reads on any tint.
+/// Filled when expanded, hollow when collapsed.
+private struct TabGroupGlyph: View {
+    let color: String
+    let collapsed: Bool
+    @Environment(\.sidebarColors) private var pal
+
+    var body: some View {
+        let c = Color(hex: TabGroup.rgb(color))
+        RoundedRectangle(cornerRadius: DS.scaled(3), style: .continuous)
+            .fill(collapsed ? c.opacity(0.35) : c)
+            .overlay {
+                RoundedRectangle(cornerRadius: DS.scaled(3), style: .continuous)
+                    .strokeBorder(collapsed ? c : pal.text.opacity(0.25), lineWidth: 1)
+            }
+            .frame(width: DS.scaled(12), height: DS.scaled(12))
+            .frame(width: DS.scaled(16))
+            .accessibilityHidden(true)
+    }
+}
+
 private struct FolderGlyph: View {
     let icon: FolderIcon?
     let expanded: Bool

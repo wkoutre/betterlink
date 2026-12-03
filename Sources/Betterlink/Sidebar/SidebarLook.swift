@@ -67,7 +67,7 @@ enum SidebarLook: Equatable {
         static func == (a: Match, b: Match) -> Bool {
             a.session.id == b.session.id && a.session.ops == b.session.ops && a.session.browser == b.session.browser
                 && a.session.instance == b.session.instance && a.window?.id == b.window?.id
-                && a.window?.window.incognito == b.window?.window.incognito && a.window?.tabs == b.window?.tabs
+                && a.window?.window.incognito == b.window?.window.incognito && a.window?.tabs == b.window?.tabs && a.window?.groups == b.window?.groups
                 && a.profile == b.profile && a.holds == b.holds
         }
     }

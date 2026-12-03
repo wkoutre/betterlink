@@ -24,6 +24,8 @@ public struct TabStore: Equatable, Sendable {
     public private(set) var windows: [Int: BrowserWindow] = [:]
     public private(set) var windowOrder: [Int] = []
     public private(set) var tabs: [Int: Tab] = [:]
+    /// Every window's tab groups, by id (extension 0.4 and later).
+    public private(set) var groups: [Int: TabGroup] = [:]
     public private(set) var lastSeq: Int = 0
     public private(set) var hasSnapshot = false
     /// Whether the browser has said where a window moved to (a `windowBounds`
@@ -47,6 +49,7 @@ public struct TabStore: Equatable, Sendable {
         switch m.type {
         case "snapshot":
             loadSnapshot(m.windows ?? [])
+            groups = Dictionary((m.groups ?? []).map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             lastSeq = m.seq ?? 0
             hasSnapshot = true
             return .applied
@@ -78,6 +81,8 @@ public struct TabStore: Equatable, Sendable {
     public struct WindowEntry: Identifiable, Sendable {
         public var window: BrowserWindow
         public var tabs: [Tab]
+        /// The window's tab groups, by id: the ones its tabs are in.
+        public var groups: [Int: TabGroup] = [:]
         public var id: Int { window.id }
     }
 
@@ -87,11 +92,14 @@ public struct TabStore: Equatable, Sendable {
     /// One window with its tabs in tab-strip order.
     public func entry(_ windowId: Int) -> WindowEntry? {
         guard let w = windows[windowId] else { return nil }
-        return WindowEntry(window: w, tabs: w.tabIds.enumerated().compactMap { i, id in
+        let list = w.tabIds.enumerated().compactMap { i, id -> Tab? in
             guard var t = tabs[id] else { return nil }
             t.index = i
             return t
-        })
+        }
+        var inUse: [Int: TabGroup] = [:]
+        for t in list where t.groupId != TabGroup.none { inUse[t.groupId] = groups[t.groupId] }
+        return WindowEntry(window: w, tabs: list, groups: inUse)
     }
 
     public var tabCount: Int { tabs.count }
@@ -202,9 +210,16 @@ public struct TabStore: Equatable, Sendable {
                   let b = WindowBounds(left: m.left, top: m.top, width: m.width, height: m.height) else { return }
             windows[wid]!.bounds = b
             tellsMoves = true
+        case "groupUpdated":
+            guard let g = m.group else { return }
+            groups[g.id] = g
+        case "groupRemoved":
+            guard let id = m.groupId else { return }
+            groups[id] = nil
         case "windowRemoved":
             guard let wid = m.windowId else { return }
             for id in windows[wid]?.tabIds ?? [] { tabs[id] = nil }
+            groups = groups.filter { $0.value.windowId != wid }
             windows[wid] = nil
             windowOrder.removeAll { $0 == wid }
         case "windowFocused":

@@ -51,14 +51,19 @@ struct CommandTests {
         #expect(Command.open("https://a.example/").id != Command.open("https://a.example/").id)
     }
 
-    /// The Swift list and the extension's list (bridge.js OPS) are the same.
+    /// The Swift list and the extension's lists (bridge.js OPS and
+    /// GROUP_OPS) are the same.
     @Test func everyOpTheExtensionListsIsKnownHere() throws {
         let here = URL(fileURLWithPath: #filePath)
         let bridge = here.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("browser-extension/bridge.js")
         let source = try String(contentsOf: bridge, encoding: .utf8)
-        let line = try #require(source.split(separator: "\n").first { $0.hasPrefix("export const OPS = ") })
-        let listed = line.split(separator: "\"").enumerated().filter { $0.offset % 2 == 1 }.map { String($0.element) }
+        var listed: [String] = []
+        for name in ["OPS", "GROUP_OPS"] {
+            let line = try #require(source.split(separator: "\n").first { $0.hasPrefix("export const \(name) = ") })
+            listed += line.split(separator: "\"").enumerated().filter { $0.offset % 2 == 1 }.map { String($0.element) }
+        }
+        #expect(listed.count == Set(listed).count)
         #expect(Set(listed) == Set(Command.Op.allCases.map(\.rawValue)))
     }
 
