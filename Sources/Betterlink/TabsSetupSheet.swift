@@ -16,7 +16,7 @@ struct TabsSetupSheet: View {
         let helper = tabs.state(browser)
         let connections = tabs.connections(browser)
         let guide = TabsSetupGuide(helperSetUp: helper == .installed, connections: connections)
-        VStack(alignment: .leading, spacing: DS.Space.space6) {
+        VStack(alignment: .leading, spacing: DS.Space.space4) {
             VStack(alignment: .leading, spacing: DS.Space.space2) {
                 Text("Set Up Tabs for \(browser.name)")
                     .font(DS.TextStyle.title2).tracking(DS.TextStyle.title2Tracking)
@@ -70,7 +70,7 @@ struct TabsSetupSheet: View {
         // Re-reads the helper file after Set Up.
         .id(tabs.registrationVersion)
         .padding(DS.Space.space8)
-        .frame(width: BetterlinkWindow.sheet(560, 460).width, height: BetterlinkWindow.sheet(560, 460).height)
+        .frame(width: BetterlinkWindow.sheet(580, 560).width, height: BetterlinkWindow.sheet(580, 560).height)
         .background(DS.Palette.canvas)
         .font(DS.TextStyle.body)
         .onAppear { tabs.start() }
@@ -91,6 +91,7 @@ struct TabsSetupSheet: View {
                 }
             }
             .font(.system(size: DS.text(18)))
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(status == .done ? "Done" : "Step \(s.rawValue)")
             VStack(alignment: .leading, spacing: DS.Space.space2) {
                 Text(title).font(DS.TextStyle.headline)

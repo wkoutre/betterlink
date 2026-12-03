@@ -480,15 +480,43 @@ extension TabsModel {
     /// take it to their own).
     nonisolated static let extensionsPage = URL(string: "chrome://extensions")!
 
-    /// Opens chrome://extensions in `b` and calls `done` with nil, or with
-    /// why it couldn't. Not for Safari, whose extension comes with the app.
-    nonisolated static func openExtensionsPage(in b: Browser, done: @escaping @Sendable (String?) -> Void) {
+    /// Opens chrome://extensions in `b`, then calls `done` with nil once the
+    /// browser is the active app (so a window shown after it stays in front),
+    /// or with why it couldn't open the page. Not for Safari, whose extension
+    /// comes with the app. Needs the main run loop running.
+    static func openExtensionsPage(in b: Browser, done: @escaping @MainActor (String?) -> Void) {
         guard b.hostFolder != nil else { return done("\(b.name)'s Tabs extension comes with betterlink: turn it on in Safari Settings, Extensions.") }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: b.bundleId) else { return done("\(b.name) isn't installed.") }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
-        NSWorkspace.shared.open([extensionsPage], withApplicationAt: app, configuration: config) { _, error in
-            done(error.map { "Couldn't open chrome://extensions in \(b.name): \($0.localizedDescription)" })
+        NSWorkspace.shared.open([extensionsPage], withApplicationAt: app, configuration: config) { opened, error in
+            let message = error.map { "Couldn't open chrome://extensions in \(b.name): \($0.localizedDescription)" }
+            Task { @MainActor in
+                if let message { return done(message) }
+                // The open's answer comes before the browser has come to the
+                // front: wait for its activation, or it lands over whatever
+                // is shown next.
+                if opened?.isActive == true { return done(nil) }
+                var finished = false
+                var observer: NSObjectProtocol?
+                let finish = {
+                    guard !finished else { return }
+                    finished = true
+                    if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+                    done(nil)
+                }
+                observer = NSWorkspace.shared.notificationCenter.addObserver(
+                    forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+                    let activated = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                    if activated?.bundleIdentifier == b.bundleId { MainActor.assumeIsolated { finish() } }
+                }
+                // A browser that never says it came forward (another Space,
+                // a full-screen window) still gets its folder shown.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(3))
+                    finish()
+                }
+            }
         }
     }
 
@@ -496,11 +524,9 @@ extension TabsModel {
     /// the extension's folder in Finder in front of it, ready to drag.
     func openExtensionsPage(in b: Browser) {
         Self.openExtensionsPage(in: b) { problem in
-            DispatchQueue.main.async {
-                let model = TabsModel.shared
-                model.extensionError = problem
-                if problem == nil { model.showExtensionFolder() }
-            }
+            let model = TabsModel.shared
+            model.extensionError = problem
+            if problem == nil { model.showExtensionFolder() }
         }
     }
 

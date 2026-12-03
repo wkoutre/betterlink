@@ -40,9 +40,11 @@ struct SetupGuideTests {
         #expect(g.connectLine(browser: "Google Chrome").contains("Reload the Tabs extension"))
     }
 
-    // A browser that connected before its helper file was removed: the file comes first.
+    // A browser that connected before its helper file went stale: the file
+    // comes first, and the connection still reads as done, not greyed out.
     @Test func theHelperFileComesFirstEvenWhenConnected() {
         let g = guide(helper: false, [("Work", "0.4.0")])
         #expect(g.current == .helper)
+        #expect(TabsSetupGuide.Step.allCases.map(g.status) == [.current, .done, .done])
     }
 }

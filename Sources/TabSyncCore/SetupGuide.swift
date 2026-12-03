@@ -24,19 +24,21 @@ public struct TabsSetupGuide: Equatable, Sendable {
     }
 
     /// The step to do next, or nil when every step is done.
-    public var current: Step? {
-        guard helperSetUp else { return .helper }
-        switch connections.state {
-        case .notRunning, .none: return .addExtension
-        // Connected, but a copy needs reloading in chrome://extensions.
-        case .outdated: return .connect
-        case .connected: return nil
+    public var current: Step? { Step.allCases.first { !isDone($0) } }
+
+    /// Whether a step's own fact holds, whatever the steps before it say: a
+    /// browser connected before its helper file went stale shows its
+    /// connection as done, not greyed out.
+    public func isDone(_ step: Step) -> Bool {
+        switch step {
+        case .helper: return helperSetUp
+        case .addExtension: return !connections.profiles.isEmpty
+        case .connect: return connections.state == .connected
         }
     }
 
     public func status(_ step: Step) -> Status {
-        guard let current else { return .done }
-        if step.rawValue < current.rawValue { return .done }
+        if isDone(step) { return .done }
         return step == current ? .current : .later
     }
 

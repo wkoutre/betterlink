@@ -105,11 +105,16 @@ extension AgentCommand {
             "load": "Once per browser profile: open chrome://extensions, turn on Developer mode, click Load unpacked and choose this folder. Leave Developer mode on. The extension then updates with betterlink.",
         ]
         if let b = openIn {
-            let done = DispatchSemaphore(value: 0)
-            let problem = OSAllocatedUnfairLock<String?>(initialState: nil)
-            TabsModel.openExtensionsPage(in: b) { p in problem.withLock { $0 = p }; done.signal() }
-            guard done.wait(timeout: .now() + 10) == .success else { return AgentResponseJSON.failure("\(b.name) didn't open chrome://extensions in time.") }
-            if let p = problem.withLock({ $0 }) { return AgentResponseJSON.failure(p) }
+            // The agent runs on the main thread; the open waits on its run loop.
+            let problem: String?? = MainActor.assumeIsolated {
+                var answer: String??
+                TabsModel.openExtensionsPage(in: b) { answer = .some($0) }
+                let deadline = Date().addingTimeInterval(10)
+                while answer == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+                return answer
+            }
+            guard let problem else { return AgentResponseJSON.failure("\(b.name) didn't open chrome://extensions in time.") }
+            if let problem { return AgentResponseJSON.failure(problem) }
             NSWorkspace.shared.activateFileViewerSelecting([folder])
             out["opened"] = b.name
         }
