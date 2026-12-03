@@ -42,7 +42,7 @@ SWIFT_TEST_FLAGS ?= -Xswiftc -F -Xswiftc $(CLT_FRAMEWORKS) -Xlinker -F -Xlinker 
 	-Xlinker -rpath -Xlinker $(CLT_FRAMEWORKS) -Xlinker -rpath -Xlinker $(DEVELOPER_DIR)/Library/Developer/usr/lib
 endif
 
-.PHONY: fetch tokens tour icon cli build test test-cli test-tabs check-idle install run clean
+.PHONY: fetch tokens tour icon cli build test test-cli test-tabs test-browser check-idle install run clean
 
 # The TypeScript compiler bundled for config.ts, checksum-pinned.
 fetch:
@@ -81,6 +81,15 @@ test-tabs:
 	$(SWIFTPM_LOCK) swift build --product betterlink-tabhost $(SWIFT_JOBS)
 	$(SWIFTPM_LOCK) swift build --product betterlink-tabs $(SWIFT_JOBS)
 	node --test browser-extension/tests/*.test.mjs e2e/*.test.mjs
+
+# The real Tabs extension in a real Chromium, through the real host and
+# SyncHub (e2e/browser). Downloads Playwright's Chromium the first time. CI
+# runs it on Linux (test.yml's browser-e2e).
+test-browser:
+	$(SWIFTPM_LOCK) swift build --product betterlink-tabhost $(SWIFT_JOBS)
+	$(SWIFTPM_LOCK) swift build --product betterlink-tabs $(SWIFT_JOBS)
+	cd e2e/browser && npm ci && npx playwright install chromium
+	BETTERLINK_BROWSER_E2E=required node --test e2e/browser/browser.e2e.test.mjs
 
 .build/measure-resources: scripts/measure-resources.swift
 	mkdir -p .build

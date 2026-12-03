@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "The real Tabs extension in a real Chromium (browser.e2e.test.mjs). Only Playwright, to start the browser.",
+  "devDependencies": {
+    "playwright": "1.57.0"
+  }
+}
