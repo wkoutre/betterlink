@@ -51,6 +51,10 @@ The same settings are under **Permissions** in the window:
 
 betterlink updates itself with [Sparkle](https://sparkle-project.org). Once an hour it fetches `appcast.xml` from the latest GitHub release, a plain request that carries nothing about you or your links. When a newer version is out it downloads it in the background, checks it against betterlink's update key, and installs it the next time you leave the Mac alone for two minutes (or when betterlink quits), which restarts betterlink in about a second. The menu bar menu shows **Restart to Update** while one waits. **General › Updates** turns the hourly check or the automatic install off (then it asks first) and has **Check Now**; `betterlink updates set --automatic off` and `--install off` do the same. Only release builds check; a build from source (`make install`) never does.
 
+### Anonymous usage stats
+
+Once a day betterlink sends one anonymous note to [TelemetryDeck](https://telemetrydeck.com): its version, the macOS version, which features are on, and counts rounded into ranges. Never a link, a page title, a profile name or anything about you. It is on by default and offered in the first run; **General › Privacy** turns it off, as does `betterlink analytics set --enabled off`. [docs/analytics.md](docs/analytics.md) lists every field. Builds from source send nothing.
+
 betterlink runs in the background with no Dock icon. Closing its window (⌘W or the red button) keeps it running. Its menu bar icon opens the window and lists recent links; **General › Always running** hides the icon. With the icon hidden, open betterlink from Spotlight or Finder to get the window back.
 
 Without browser data access, add profiles under **Profiles › Edit Profiles…**, or copy them in once from Terminal, which macOS lets read other apps' data: `/Applications/betterlink.app/Contents/MacOS/Betterlink --import-profiles`. A Chromium profile's folder is shown at `chrome://version`, at the end of Profile Path.
@@ -153,7 +157,7 @@ A license is $20 a year or $59 once, sold through Polar. Paste the key on the Ge
 
 1. **Another app can reroute your links.** Any program running as you can edit `config.ts` or `rules.json`. betterlink refuses either file if someone else owns it, or if other users can write to it or to its folder. It does not defend against malware already running as you.
    It doesn't lend that program its own permissions, though. The `betterlink` command runs with the permissions of whatever started it (your terminal, a script, an agent), and it refuses to start the way an app is started (`open -a betterlink.app --args agent …`), where it would run with betterlink's own Full Disk Access. Switching settings folders links a symlinked `rules.json` or `config.ts` into the new folder instead of copying what it points to.
-2. **betterlink sees every link you open.** It keeps them in memory only and sends nothing anywhere. Its only network requests are the update check (see Updates) and, once you enter a Pro license key, Polar's license check (see betterlink Pro). Neither carries a link or setting.
+2. **betterlink sees every link you open.** It keeps them in memory only and never sends one anywhere. Its only network requests are the update check (see Updates), unless turned off the daily anonymous usage note (see Anonymous usage stats), and, once you enter a Pro license key, Polar's license check (see betterlink Pro). None of them carries a link or a setting.
 3. **A build from source isn't notarized.** Releases are signed and notarized. `make build` and `make install` sign a local build with a Developer ID Application certificate when your keychain has one, and macOS then keeps its permissions (such as Full Disk Access and Accessibility) across rebuilds. If that certificate is betterlink's own (team JJDAHS4TUV), macOS can't tell the build from the release, so the two share those permissions. Without a certificate the build is ad-hoc signed, and macOS forgets its permissions each time you rebuild.
 4. **Lookalike domains open in the fallback profile.** For example `exаmple.com` with a Cyrillic а. betterlink doesn't try to detect them.
 
@@ -170,6 +174,7 @@ betterlink includes a `betterlink` command for people and coding agents (Claude 
 - Open at login;
 - the menu bar icon;
 - automatic update checks;
+- anonymous usage stats;
 - the link toast;
 - the text size;
 - default browser;

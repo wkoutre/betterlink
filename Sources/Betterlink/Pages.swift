@@ -567,7 +567,7 @@ struct GeneralPage: View {
     @ObservedObject private var updater = Updater.shared
     var body: some View {
         PageForm {
-            PageHeader(title: "General", subtitle: "How betterlink runs on this Mac, how it looks, what it shows you, and how it updates.")
+            PageHeader(title: "General", subtitle: "How betterlink runs on this Mac, how it looks, what it shows you, what it shares, and how it updates.")
             DSSection("Always running") {
                 Toggle(isOn: Binding(get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) })) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -621,6 +621,18 @@ struct GeneralPage: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             ProSection()
+            DSSection("Privacy") {
+                Toggle("Share anonymous usage stats", isOn: $model.sharesUsageStats)
+                Text(UsageStats.appID(info: Bundle.main.infoDictionary ?? [:]) == nil
+                     ? "This build has no stats key, so it sends nothing. Release builds send one anonymous note a day unless this is off."
+                     : "Once a day betterlink sends one anonymous note: its version, the macOS version, which features are on, and counts rounded into ranges. Never a link, a page title, a profile name or anything about you. Turning it off stops it at once and forgets this Mac's random id.")
+                    .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Link("Everything It Sends", destination: URL(string: "https://github.com/wkoutre/betterlink/blob/main/docs/analytics.md")!)
+                }
+            }
             DSSection("Updates") {
                 Toggle("Check for updates automatically", isOn: $updater.automaticallyChecks)
                 Toggle("Install updates automatically", isOn: $updater.installsAutomatically)

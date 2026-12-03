@@ -124,6 +124,29 @@
       ]
     },
     {
+      "id": "usage-stats",
+      "title": "Usage stats",
+      "summary": "One anonymous note a day, and how to turn it off.",
+      "symbol": "chart.bar.xaxis",
+      "tile": "tileNeutral",
+      "tier": "essential",
+      "page": "general",
+      "steps": [
+        {
+          "id": "usage-stats",
+          "revision": 1,
+          "title": "Anonymous usage stats, your choice",
+          "body": "Once a day betterlink sends one anonymous note: its version, the macOS version, which features are on, and counts rounded into ranges. Never a link, a page title, a profile name or anything about you. It shows what to fix next. Turn it off here, or later on the General page.",
+          "control": "usageStats",
+          "cli": "betterlink analytics set --enabled off",
+          "covers": {
+            "commands": ["analytics"],
+            "settings": ["Pages.model.sharesUsageStats"]
+          }
+        }
+      ]
+    },
+    {
       "id": "modifier-keys",
       "title": "Modifier keys",
       "summary": "Hold keys while you click to pick a profile for one link.",
@@ -423,6 +446,25 @@
           "title": "Clear the tabs below",
           "body": "Clear, at the end of the New Tab row, closes the tabs below the divider in one go after asking first. The tab you are on, pinned tabs and your saved links' tabs stay open.",
           "cli": "betterlink tabs clear --tab 12"
+        }
+      ]
+    },
+    {
+      "id": "sidebar-drop",
+      "title": "Links dropped in",
+      "summary": "Save a link from any page or app by dropping it on the sidebar.",
+      "symbol": "tray.and.arrow.down",
+      "tile": "accent",
+      "tier": "more",
+      "page": "tabs",
+      "requires": "sidebarBrowser",
+      "steps": [
+        {
+          "id": "sidebar-drop-links",
+          "revision": 1,
+          "title": "Drop in links from pages and apps",
+          "body": "Drag a link from a web page, the address bar, Notes or Mail onto the Favorites or a folder to save it there, named by its title or its site. Dropped on the tabs, it opens as a new tab. Only web addresses are taken, never files.",
+          "cli": "betterlink sidebar add-link --url https://example.com --to favorites"
         }
       ]
     },

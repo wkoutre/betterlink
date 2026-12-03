@@ -78,6 +78,16 @@ final class AppModel: ObservableObject {
             note("Text size set to \(textSize.label).")
         }
     }
+    /// Whether betterlink sends its daily anonymous usage note (UsageStats).
+    /// Per Mac, like the menu bar icon. Turning it off forgets this Mac's id.
+    @Published var sharesUsageStats: Bool = UsageStats.isEnabled(in: UsageStats.defaults()) {
+        didSet {
+            guard sharesUsageStats != oldValue else { return }
+            UsageStats.setEnabled(sharesUsageStats, in: UsageStats.defaults())
+            note(sharesUsageStats ? "Anonymous usage stats turned on." : "Anonymous usage stats turned off. Nothing more is sent.")
+            if sharesUsageStats { UsageStatsSender.shared.sendIfDue() }
+        }
+    }
     /// Where links no rule claims open. Stored in rules.json; changing it
     /// here saves it there.
     @Published var fallback: ProfileRef = ProfileRef(browser: Browser.brave.bundleId, directory: "Default") {
@@ -516,6 +526,9 @@ final class AppModel: ObservableObject {
                 // And `betterlink text-size set`.
                 let size = TextSize.current(in: MenuBarIcon.defaults())
                 if size != self.textSize { self.textSize = size }
+                // And `betterlink analytics set`.
+                let stats = UsageStats.isEnabled(in: UsageStats.defaults())
+                if stats != self.sharesUsageStats { self.sharesUsageStats = stats }
                 // `betterlink tour …` changed what was seen, or asked for the tour.
                 TourModel.shared.reload()
             }

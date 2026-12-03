@@ -25,3 +25,33 @@ public enum SidebarDrag {
         return String(data: data, encoding: .utf8)
     }
 }
+
+/// A link dragged in from a web page, the address bar or another app (Notes,
+/// Mail, a text file): what the sidebar saves when it is dropped on the
+/// Favorites, a folder or between rows. Web addresses only, like the
+/// importers: no files, folders or other schemes.
+public enum DroppedLink {
+    /// The link to save, or nil when nothing dropped is a web address.
+    ///
+    /// - Parameters:
+    ///   - url: the dragged URL (`public.url`), when the drag had one.
+    ///   - text: the dragged text, when it had no URL: one line that is an
+    ///     http(s) address, nothing else.
+    ///   - title: the dragged link's title (`public.url-name`), when given.
+    public static func link(url: String?, text: String?, title: String?) -> SavedLink? {
+        guard let address = address(url) ?? address(text) else { return nil }
+        let name = (title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let host = URLComponents(string: address)?.host ?? address
+        return SavedLink(title: name.isEmpty || name.contains("\n") ? host : name, url: address)
+    }
+
+    /// `s` as a web address: one http(s) address with a host, and only that.
+    static func address(_ s: String?) -> String? {
+        guard let s = s?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty,
+              !s.contains(where: { $0.isWhitespace || $0.isNewline }),
+              SidebarImport.isWeb(s),
+              let c = URLComponents(string: s), let host = c.host, !host.isEmpty
+        else { return nil }
+        return s
+    }
+}

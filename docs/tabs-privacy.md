@@ -12,7 +12,7 @@ It does not read what is on a page, what you type, your passwords, your bookmark
 
 ## Where it goes
 
-Only to the betterlink app on the same Mac, over the browser's native messaging channel, which starts a helper inside the betterlink app and talks to it through a local pipe. The extension makes no network requests. The app sends none of this over the network (its only network request is its own update check), and there are no servers, accounts, analytics or ads.
+Only to the betterlink app on the same Mac, over the browser's native messaging channel, which starts a helper inside the betterlink app and talks to it through a local pipe. The extension makes no network requests. The app sends none of this over the network. Its only network requests are its own update check and, unless you turn it off, one anonymous usage note a day that holds no tab, link, title or address ([analytics.md](analytics.md) lists every field). There are no accounts or ads.
 
 Without the betterlink app the extension sends nothing to anyone: it has nowhere to send it.
 
