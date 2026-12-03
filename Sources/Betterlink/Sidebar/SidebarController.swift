@@ -32,8 +32,9 @@ final class SidebarController: ObservableObject {
     @Published var takeOverTabs: Bool { didSet { save(); takenOver = []; takeOverFront() } }
     /// A link from another app whose page is already open in the browser
     /// profile it was routed to switches to that tab instead of opening a
-    /// second one (`RoutedTab`). Off by default.
-    @Published var switchToOpenTab: Bool { didSet { save() } }
+    /// second one (`RoutedTab`). Off by default. It needs the browsers' tabs,
+    /// so turning it on starts the tab sync even with the sidebar off.
+    @Published var switchToOpenTab: Bool { didSet { save(); if switchToOpenTab { TabsModel.shared.start() } } }
     /// Shows and hides the sidebar of the window in front, while an attached
     /// browser is in front.
     @Published var shortcut: Shortcut { didSet { save(); hotKey.shortcut = shortcut; updateHotKey() } }
@@ -139,6 +140,8 @@ final class SidebarController: ObservableObject {
     func restore() {
         EnhancedUI.shared.recover()
         if enabled { start() }
+        // Links from other apps look for their tab from the first one on.
+        if switchToOpenTab { TabsModel.shared.start() }
     }
 
     func requestTrust() { WindowTracker.requestTrust() }
