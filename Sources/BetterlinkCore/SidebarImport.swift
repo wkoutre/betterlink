@@ -7,14 +7,37 @@ public struct ImportedSidebar: Equatable, Sendable {
     public var name: String
     public var favorites: [SavedLink]
     public var items: [SidebarItem]
+    /// Where it came from, to know it when it is imported again: "arc:" and
+    /// the Arc Space's id. Nil for bookmarks.
+    public var source: String?
+    /// What came over only in part, or not at all, for the result text.
+    public var notes = ImportNotes()
 
-    public init(name: String, favorites: [SavedLink] = [], items: [SidebarItem] = []) {
-        self.name = name; self.favorites = favorites; self.items = items
+    public init(name: String, favorites: [SavedLink] = [], items: [SidebarItem] = [], source: String? = nil) {
+        self.name = name; self.favorites = favorites; self.items = items; self.source = source
     }
 
     /// Every link it brings, Favorites included.
     public var linkCount: Int { favorites.count + SidebarProfile.links(in: items).count }
     public var isEmpty: Bool { linkCount == 0 }
+}
+
+/// What an import brought over in part or left out, so its result can say so.
+public struct ImportNotes: Equatable, Sendable {
+    /// Arc split views, saved as their tabs one after another.
+    public var splitViews = 0
+    /// Easels, notes and other items with no web address (a file, an Arc page).
+    public var skipped = 0
+    /// Unpinned (Today) tabs, saved in a closed folder of their own.
+    public var today = 0
+
+    public init(splitViews: Int = 0, skipped: Int = 0, today: Int = 0) {
+        self.splitViews = splitViews; self.skipped = skipped; self.today = today
+    }
+
+    public static func + (a: Self, b: Self) -> Self {
+        Self(splitViews: a.splitViews + b.splitViews, skipped: a.skipped + b.skipped, today: a.today + b.today)
+    }
 }
 
 public enum SidebarImportError: Error, Equatable, CustomStringConvertible {
@@ -41,9 +64,13 @@ public enum SidebarImport {
 
     // MARK: - Arc
 
+    /// The folder a Space's unpinned (Today) tabs come in, closed, at the end.
+    public static let todayFolder = "Today in Arc"
+
     /// Arc's `~/Library/Application Support/Arc/StorableSidebar.json`: one
-    /// import per Space, with the Space's pinned tabs and folders, and the
-    /// Favorites of the Space's profile.
+    /// import per Space, with the Space's pinned tabs and folders, its Today
+    /// tabs in a closed folder at the end, and the Favorites of the Space's
+    /// profile.
     ///
     /// Arc doesn't document the file. It is Swift's own encoding: dictionaries
     /// are flat `key, value, key, value` arrays and enum cases are one-key
@@ -61,9 +88,10 @@ public enum SidebarImport {
 
         // Favorites belong to a browser profile, which several Spaces can share.
         var favoritesByProfile: [(profile: String, links: [SavedLink])] = []
+        var ignored = ImportNotes()
         for (label, id) in pairs(main["topAppsContainerIDs"] as? [Any] ?? []) {
             guard let id = id as? String else { continue }
-            let links = SidebarProfile.links(in: arcChildren(of: id, items, &budget, seen: []))
+            let links = SidebarProfile.links(in: arcChildren(of: id, items, &budget, &ignored, seen: []))
             favoritesByProfile.append((profileKey(label), links))
         }
 
@@ -72,12 +100,20 @@ public enum SidebarImport {
         for case let space as [String: Any] in main["spaces"] as? [Any] ?? [] {
             n += 1
             let title = (space["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Space \(n)"
-            let pinned = pinnedContainer(space)
-            let tree = pinned.map { arcChildren(of: $0, items, &budget, seen: []) } ?? []
+            var notes = ImportNotes()
+            var tree = container(space, "pinned").map { arcChildren(of: $0, items, &budget, &notes, seen: []) } ?? []
+            var todayNotes = ImportNotes()
+            let today = container(space, "unpinned").map { arcChildren(of: $0, items, &budget, &todayNotes, seen: []) } ?? []
+            notes = notes + todayNotes
+            notes.today = SidebarProfile.links(in: today).count
+            if !today.isEmpty { tree.append(.folder(SidebarFolder(name: todayFolder, expanded: false, items: today))) }
             let key = profileKey(space["profile"])
             let favs = favoritesByProfile.first { $0.profile == key }?.links ?? []
             // Fresh ids: the same Favorites can land in several Sidebar Profiles.
-            out.append(ImportedSidebar(name: title, favorites: favs.map { SavedLink(title: $0.title, url: $0.url) }, items: tree))
+            var imp = ImportedSidebar(name: title, favorites: favs.map { SavedLink(title: $0.title, url: $0.url) }, items: tree,
+                                      source: (space["id"] as? String).map { "arc:" + $0 })
+            imp.notes = notes
+            out.append(imp)
         }
         guard !out.isEmpty else { throw SidebarImportError.notArc }
         return out
@@ -106,12 +142,12 @@ public enum SidebarImport {
         stride(from: 0, to: flat.count - 1, by: 2).map { (flat[$0], flat[$0 + 1]) }
     }
 
-    /// A Space's pinned container: the id after the "pinned" label, in the
-    /// plain list or the enum-labelled one (Arc writes them in either order).
-    private static func pinnedContainer(_ space: [String: Any]) -> String? {
+    /// A Space's "pinned" or "unpinned" container: the id after that label,
+    /// in the plain list or the enum-labelled one (Arc writes them in either order).
+    private static func container(_ space: [String: Any], _ kind: String) -> String? {
         for (label, id) in pairs(space["containerIDs"] as? [Any] ?? []) + pairs(space["newContainerIDs"] as? [Any] ?? []) {
-            let isPinned = (label as? String) == "pinned" || (label as? [String: Any])?["pinned"] != nil
-            if isPinned, let id = id as? String { return id }
+            let matches = (label as? String) == kind || (label as? [String: Any])?[kind] != nil
+            if matches, let id = id as? String { return id }
         }
         return nil
     }
@@ -125,7 +161,7 @@ public enum SidebarImport {
     }
 
     private static func arcChildren(of id: String, _ items: [String: [String: Any]], _ budget: inout Int,
-                                    seen: Set<String>) -> [SidebarItem] {
+                                    _ notes: inout ImportNotes, seen: Set<String>) -> [SidebarItem] {
         guard let parent = items[id], !seen.contains(id) else { return [] }
         let seen = seen.union([id])
         var out: [SidebarItem] = []
@@ -134,18 +170,22 @@ public enum SidebarImport {
             guard !seen.contains(child), let item = items[child], let data = item["data"] as? [String: Any] else { continue }
             let title = (item["title"] as? String) ?? ""
             if let tab = data["tab"] as? [String: Any] {
-                guard budget > 0, let url = tab["savedURL"] as? String, isWeb(url) else { continue }
+                guard budget > 0 else { continue }
+                guard let url = tab["savedURL"] as? String, isWeb(url) else { notes.skipped += 1; continue }
                 let name = !title.isEmpty ? title : ((tab["savedTitle"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? url)
                 out.append(.link(SavedLink(title: name, url: url)))
                 budget -= 1
             } else if data["list"] != nil {
-                let inner = arcChildren(of: child, items, &budget, seen: seen)
+                let inner = arcChildren(of: child, items, &budget, &notes, seen: seen)
                 out.append(.folder(SidebarFolder(name: title.isEmpty ? "Folder" : title, expanded: false, items: inner)))
             } else if data["splitView"] != nil {
                 // A split view is its tabs, side by side: keep the tabs.
-                out += arcChildren(of: child, items, &budget, seen: seen)
+                notes.splitViews += 1
+                out += arcChildren(of: child, items, &budget, &notes, seen: seen)
+            } else if data["itemContainer"] == nil {
+                // Easels, notes and Arc's own pages have no address to save.
+                notes.skipped += 1
             }
-            // Easels and notes have no address to save.
         }
         return out
     }
@@ -294,28 +334,66 @@ extension SidebarLibrary {
         profiles.count == 1 && profiles[0].favorites.isEmpty && profiles[0].items.isEmpty
     }
 
+    /// The Sidebar Profiles an earlier import of the same Arc Spaces made, in
+    /// the imports' order: what `addProfiles(_:replacing: true)` replaces.
+    public func importedBefore(_ imported: [ImportedSidebar]) -> [SidebarProfile] {
+        imported.compactMap { imp in imp.source.flatMap { s in profiles.first { $0.source == s } } }
+    }
+
     /// Makes each import a Sidebar Profile of its own (an Arc Space becomes a
     /// Sidebar Profile). Empty ones are skipped; a name already in use gets a
     /// number. An untouched starter library is replaced instead of kept as an
-    /// empty first profile, keeping its browser-profile links. Returns the new
-    /// profiles' ids.
+    /// empty first profile, keeping its browser-profile links.
+    ///
+    /// With `replacing`, a Space imported before refills the Sidebar Profile
+    /// that import made (its Favorites and folders become the Space's again)
+    /// and keeps its name, browser profiles and theme; without, it is added
+    /// beside it as "Work 2". Returns the ids of the profiles made or refilled.
     @discardableResult
-    public mutating func addProfiles(_ imported: [ImportedSidebar]) -> [UUID] {
+    public mutating func addProfiles(_ imported: [ImportedSidebar], replacing: Bool = false) -> [UUID] {
         let fresh = imported.filter { !$0.isEmpty }
         guard !fresh.isEmpty else { return [] }
         let starter = isUntouched ? profiles.first : nil
         if starter != nil { profiles = [] }
         var made: [UUID] = []
-        for (i, imp) in fresh.enumerated() {
+        for imp in fresh {
+            if replacing, let s = imp.source, let i = profiles.firstIndex(where: { $0.source == s }) {
+                profiles[i].favorites = []
+                for f in imp.favorites { profiles[i].addFavorite(f) }
+                profiles[i].items = imp.items
+                made.append(profiles[i].id)
+                continue
+            }
             var name = imp.name, n = 2
             while profiles.contains(where: { $0.name == name }) { name = "\(imp.name) \(n)"; n += 1 }
             var p = SidebarProfile(name: name, favorites: [], items: imp.items)
             for f in imp.favorites { p.addFavorite(f) }
+            p.source = imp.source
             // The first takes the starter's place for the browser profiles it showed for.
-            if i == 0, let starter { p.browserProfiles = starter.browserProfiles }
+            if made.isEmpty, let starter { p.browserProfiles = starter.browserProfiles }
             profiles.append(p)
             made.append(p.id)
         }
         return made
+    }
+
+    /// Browser profiles to show the imported Sidebar Profiles `ids` for: one
+    /// whose name is the Sidebar Profile's ("Work" for Chrome · Work, ignoring
+    /// case and accents), for each one not yet shown for any browser profile,
+    /// and only browser profiles no Sidebar Profile shows yet. What betterlink
+    /// asks once after an import; `browserProfiles` is this Mac's, with names.
+    public func suggestedLinks(for ids: [UUID], browserProfiles: [(ref: ProfileRef, name: String)]) -> [(profile: UUID, ref: ProfileRef)] {
+        func fold(_ s: String) -> String {
+            s.trimmingCharacters(in: .whitespacesAndNewlines).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        }
+        var taken = Set(profiles.flatMap(\.browserProfiles))
+        var out: [(UUID, ProfileRef)] = []
+        for id in ids {
+            guard let p = profiles.first(where: { $0.id == id }), p.browserProfiles.isEmpty else { continue }
+            guard let match = browserProfiles.first(where: { !taken.contains($0.ref) && fold($0.name) == fold(p.name) }) else { continue }
+            taken.insert(match.ref)
+            out.append((id, match.ref))
+        }
+        return out
     }
 }

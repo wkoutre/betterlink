@@ -274,6 +274,14 @@ struct AgentSidebarTests {
         let r = call("sidebar.import", ["from": "file", "path": file.path], in: f)
         #expect(r.ok, "\(r.error ?? "")")
         #expect(try lib(f).profiles.map(\.name) == ["Space A", "Space B"])
+
+        // Again: copies, or with replace the same two refilled.
+        #expect(call("sidebar.import", ["from": "file", "path": file.path], in: f).ok)
+        #expect(try lib(f).profiles.count == 4)
+        let r2 = call("sidebar.import", ["from": "file", "path": file.path, "replace": true], in: f)
+        #expect(r2.ok, "\(r2.error ?? "")")
+        #expect(try lib(f).profiles.count == 4)
+        #expect((r2.data as? [String: Any])?["replaced"] as? Bool == true)
     }
 
     // MARK: Review round 1
