@@ -35,27 +35,6 @@ public enum SidebarRows {
         f.expanded ? [] : SidebarProfile.links(in: f.items).filter { active.contains($0.id) }
     }
 
-    /// One entry of a folder's contents laid out flat: the item, and how deep
-    /// inside the folder it is (0: directly in it).
-    public struct Flat: Identifiable, Equatable, Sendable {
-        public let item: SidebarItem
-        public let depth: Int
-        public var id: UUID { item.id }
-    }
-
-    /// Everything inside `f`, at every depth, in order, each folder before
-    /// what is in it, open or closed: what an icons-only sidebar's folder
-    /// shows in its popover (#51).
-    public static func flattened(_ f: SidebarFolder) -> [Flat] {
-        func walk(_ items: [SidebarItem], _ depth: Int) -> [Flat] {
-            items.flatMap { item -> [Flat] in
-                if case .folder(let inner) = item { return [Flat(item: item, depth: depth)] + walk(inner.items, depth + 1) }
-                return [Flat(item: item, depth: depth)]
-            }
-        }
-        return walk(f.items, 0)
-    }
-
     /// The row `step` rows away, stopping at the ends. With no cursor yet:
     /// the first row going down, the last going up.
     public static func move(_ cursor: SidebarRowID?, by step: Int, in rows: [SidebarRowID]) -> SidebarRowID? {

@@ -252,7 +252,7 @@ public enum TourRegistry {
                      cli: "betterlink sidebar settings set --peekOnEdge off", cliWhy: nil),
             TourStep(id: "sidebar-icons", revision: 1,
                      title: "Keep the sidebar narrow",
-                     body: "Drag the sidebar's inner edge past its narrowest and it snaps to a thin column of icons: Favorites, then folders, then the window's tabs. Rest the pointer on one for its name, and click a folder for what is in it. Drag the edge out again for the names.",
+                     body: "Drag the sidebar's inner edge past its narrowest and it snaps to a thin column of icons: Favorites, then folders, then the window's tabs. Click a folder for a menu of what is in it. Drag the edge out again for the names.",
                      changed: nil, symbol: "sidebar.right",
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink sidebar settings set --width 56", cliWhy: nil),

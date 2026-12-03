@@ -42,8 +42,16 @@ final class SidebarInstance: ObservableObject {
     /// the edge's own view shows it (`edge`), so the drag redraws nothing
     /// else (#50).
     private(set) var width: Double {
-        didSet { if edge.width != width { edge.width = width } }
+        didSet {
+            if edge.width != width { edge.width = width }
+            let now = SidebarGeometry.isCompact(CGFloat(width))
+            if compact != now { compact = now }
+        }
     }
+    /// Icons only (#51): narrower than the names fit. Published, unlike
+    /// `width`, and changed only when the width crosses into or out of it,
+    /// so a drag of the edge redraws the sidebar once there, never on the way.
+    @Published private(set) var compact: Bool
     let edge: SidebarEdgeWidth
     /// Hidden with the shortcut or the menu: the window has its space back,
     /// and showing it again makes room again (like collapsing Arc's sidebar).
@@ -94,6 +102,7 @@ final class SidebarInstance: ObservableObject {
         self.window = window
         self.sidebar = sidebar
         self.hidden = hidden
+        compact = SidebarGeometry.isCompact(CGFloat(width))
         self.width = width
         edge = SidebarEdgeWidth(width)
         chosenWidth = width

@@ -28,7 +28,7 @@ enum SendTabMenu {
 }
 
 /// A menu item that runs a closure.
-private final class ClosureItem: NSMenuItem {
+final class ClosureItem: NSMenuItem {
     private let run: () -> Void
 
     init(title: String, run: @escaping () -> Void) {
