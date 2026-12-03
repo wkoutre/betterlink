@@ -9,6 +9,9 @@
 //   duplicate <tabId>      open the same page in a second tab
 //   reload <tabId>         load the page again
 //   navigate <tabId> <url> send a tab to another page
+//   group <tabId> [...]    put tabs in a new tab group
+//   ungroup <tabId> [...]  take tabs out of their groups
+//   collapse | expand <groupId>  collapse or expand a tab group
 //   list                   print every window and tab
 //   reload-extension       ask the extension to restart from its files on disk
 //
@@ -32,7 +35,8 @@ func render(_ sessions: [BrowserSession]) -> [[String: Any]] {
             "pid": s.pid,
             "windows": s.store.orderedWindows.map { w in
                 ["id": w.window.id, "focused": w.window.focused,
-                 "tabs": w.tabs.map { ["id": $0.id, "url": $0.url, "title": $0.title, "active": $0.active, "muted": $0.muted] as [String: Any] }] as [String: Any]
+                 "tabs": w.tabs.map { ["id": $0.id, "url": $0.url, "title": $0.title, "active": $0.active, "muted": $0.muted, "groupId": $0.groupId] as [String: Any] },
+                 "groups": w.groups.values.sorted { $0.id < $1.id }.map { ["id": $0.id, "title": $0.title, "color": $0.color, "collapsed": $0.collapsed] as [String: Any] }] as [String: Any]
             },
             "ops": s.ops.sorted(),
             "extension": s.extensionVersion ?? "",
@@ -90,9 +94,16 @@ while let line = readLine() {
     case "navigate":
         let p = arg.split(separator: " ", maxSplits: 1).map(String.init)
         if p.count == 2, let id = Int(p[0]) { hub.send(.navigate(id, to: p[1]), to: target.socketPath) }
+    case "group":
+        let ids = arg.split(separator: " ").compactMap { Int($0) }
+        if !ids.isEmpty { hub.send(.group(ids), to: target.socketPath) }
+    case "ungroup":
+        let ids = arg.split(separator: " ").compactMap { Int($0) }
+        if !ids.isEmpty { hub.send(.ungroup(ids), to: target.socketPath) }
+    case "collapse", "expand": if let id = Int(arg) { hub.send(.updateGroup(id, collapsed: verb == "collapse"), to: target.socketPath) }
     case "list": listAll()
     case "reload-extension": hub.send(.reloadSelf(), to: target.socketPath)
-    default: print("commands: open <url> | close <tabId> [...] | activate | move <tabId> <index> | mute | unmute | duplicate | reload | navigate <tabId> <url> | list | reload-extension")
+    default: print("commands: open <url> | close <tabId> [...] | activate | move <tabId> <index> | mute | unmute | duplicate | reload | navigate <tabId> <url> | group | ungroup | collapse | expand | list | reload-extension")
     }
 }
 // stdin closed: keep streaming until killed

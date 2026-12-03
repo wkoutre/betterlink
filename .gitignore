@@ -6,3 +6,6 @@
 
 # The CLI's dependencies
 /cli/node_modules/
+
+# The browser test's Playwright
+/e2e/browser/node_modules/

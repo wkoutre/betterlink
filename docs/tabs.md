@@ -37,6 +37,8 @@ Nothing polls. The timers are the extension's reconnect backoff (1s doubling to 
 browser->app: 1.0 ms; app->browser->app: 1.7 ms; host-measured event latency: 0.34 ms
 ```
 
+`make test-browser` (#37) runs the real extension itself, `background.js` and all, in Playwright's Chromium with a temporary profile whose own `NativeMessagingHosts` folder points at the built `betterlink-tabhost`: open, move, mute, navigate, duplicate, group, collapse, expand, ungroup and close several from the app side, a rename and a new tab from the browser side, and at the end the app's tabs and the browser's own `chrome.tabs.query` must agree. CI runs it on Linux (`browser-e2e` in test.yml, part of the required `swift-test` check): the host and `SyncHub` are Foundation only and Chromium's native messaging is the same there, at a tenth of a macOS minute. What only a Mac shows (the sidebar, Accessibility, the browser's own window) is still checked by hand.
+
 The terminal view (`betterlink-tabs`) prints the event latency (browser fired it → app applied it) for every event; with `--json` it also reports the command round trip.
 
 ## Layout
@@ -87,7 +89,7 @@ Under `BETTERLINK_HOME` the folder is `tabs-extension` inside it, so a test or d
 
 The extension's id is its Chrome Web Store item id, `gjjllnebeeegbipppiclhlomdppbnljh`. The `key` in its manifest is that item's public key (checked by a test), so an unpacked copy has the same id and `allowed_origins` matches both. A registration written for another id shows as "Points elsewhere": press Set Up Again. Nothing starts until the Sidebar page is opened or the sidebar is turned on.
 
-Tests: `make test` covers TabSyncCore; `make test-tabs` runs the extension bridge tests and the full-pipe e2e.
+Tests: `make test` covers TabSyncCore; `make test-tabs` runs the extension bridge tests and the full-pipe e2e; `make test-browser` runs the real extension in a real Chromium.
 
 ## The sidebar
 
