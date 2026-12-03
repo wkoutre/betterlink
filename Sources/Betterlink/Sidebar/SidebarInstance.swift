@@ -1605,9 +1605,17 @@ final class SidebarInstance: ObservableObject {
     /// knows which window is in front. Only while that window is in front:
     /// one behind is still coming forward (`bringWindowForward`), and its
     /// sidebar follows when it has.
+    ///
+    /// AppKit hands a window's reordering to the window server with the next
+    /// Core Animation commit, not when it is asked for. After a folder's
+    /// click that commit waits for SwiftUI to lay the list out again, so the
+    /// sidebar sat over the browser's edge for 32 to 243 ms (median ~60 ms,
+    /// measured live on MAC-MINI-24 in Dia and Chrome; Nick, 2026-12-03).
+    /// Committing now sends the reorder at once: ~7 ms, as for a tab row.
     func backUnderWindow() {
         guard let panel, panel.isVisible, slideRun == nil, tracker.frontWindow === window else { return }
         panel.order(at: place(panel))
+        CATransaction.flush()
     }
 
     func bringWindowForward() {
