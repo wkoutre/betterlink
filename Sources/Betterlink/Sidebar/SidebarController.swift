@@ -48,6 +48,9 @@ final class SidebarController: ObservableObject {
     /// A hidden sidebar, or a full-screen window's, comes over the page while
     /// the pointer rests against the screen's edge on its side (SidebarPeek).
     @Published var peekOnEdge: Bool { didSet { save(); updatePeek() } }
+    /// Add Tab to Favorites, Previous Tab and Next Tab: none until picked;
+    /// registered only while an attached browser is in front.
+    @Published var picked: [PickedShortcut: Shortcut] { didSet { save(); updateHotKey() } }
 
     @Published private(set) var trusted = WindowTracker.isTrusted
     /// False when this macOS no longer says which window is which
@@ -63,6 +66,8 @@ final class SidebarController: ObservableObject {
     @Published private(set) var findHotKeyProblem: String?
     /// Why a Favorite's shortcut couldn't be registered, or clashes with the others.
     @Published private(set) var favoriteHotKeyProblem: String?
+    /// Why a picked shortcut couldn't be registered, or clashes.
+    @Published private(set) var pickedProblems: [PickedShortcut: String] = [:]
 
     /// What a window gets when nothing was chosen for it: hidden or shown
     /// (`betterlink sidebar settings set --shown`, or the menu item with no
@@ -87,22 +92,29 @@ final class SidebarController: ObservableObject {
     /// One for each of the first nine Favorites, numbered 3 to 11.
     private let favoriteHotKeys = (0..<FavoriteShortcuts.count).map { SidebarHotKey(number: UInt32(3 + $0)) }
     private let peek = SidebarPeekWatcher()
+    /// The picked shortcuts, after the Favorites' 3 to 11: 12, 13 and 14.
+    private let pickedHotKeys: [PickedShortcut: SidebarHotKey] = Dictionary(uniqueKeysWithValues:
+        PickedShortcut.all.enumerated().map { ($1, SidebarHotKey(number: UInt32(12 + $0))) })
+    /// The tabs each browser profile had in front lately, by session.
+    private var recent: [String: TabHistory] = [:]
     /// A separate domain while `BETTERLINK_HOME` is set, like the menu bar icon.
     private let defaults = MenuBarIcon.defaults()
 
     private init() {
-        let attach = (defaults.array(forKey: "sidebar.browsers") as? [String]).map(Browser.sidebarHosts) ?? Self.defaultBrowsers()
+        let saved = SidebarSettings.load(defaults)
+        let attach = saved.browsers ?? Self.defaultBrowsers()
         tracker = WindowTracker(browserBundleIds: attach)
         attachTo = attach
         collapsed = defaults.bool(forKey: "sidebar.collapsed")
-        shortcut = Shortcut.load(defaults, key: "sidebar.shortcut") ?? .sidebarDefault
-        findShortcut = Shortcut.load(defaults, key: "sidebar.findShortcut") ?? .findTabDefault
-        favoriteShortcuts = FavoriteShortcuts.load(defaults)
-        takeOverTabs = defaults.object(forKey: "sidebar.takeOverTabs") as? Bool ?? true
-        peekOnEdge = defaults.object(forKey: "sidebar.peek") as? Bool ?? true
-        switchToOpenTab = RoutedTab.isOn(in: defaults)
-        enabled = defaults.bool(forKey: "sidebar.enabled")
-        side = SidebarSide(rawValue: defaults.string(forKey: "sidebar.side") ?? "") ?? .right
+        shortcut = saved.shortcut
+        findShortcut = saved.findShortcut
+        favoriteShortcuts = saved.favoriteShortcuts
+        picked = saved.picked
+        takeOverTabs = saved.takeOverTabs
+        peekOnEdge = saved.peekOnEdge
+        switchToOpenTab = saved.switchToOpenTab
+        enabled = saved.enabled
+        side = saved.side
         let w = defaults.double(forKey: "sidebar.width")
         width = SidebarGeometry.allows(w) ? w : 280
         memory = defaults.data(forKey: "sidebar.fitMemory").flatMap { try? JSONDecoder().decode(FitMemory.self, from: $0) } ?? FitMemory()
@@ -123,6 +135,9 @@ final class SidebarController: ObservableObject {
         findHotKey.onPress = { FindTabPanel.shared.toggle() }
         findHotKey.shortcut = findShortcut
         for (n, hk) in favoriteHotKeys.enumerated() { hk.onPress = { [weak self] in self?.visitFavorite(n) } }
+        pickedHotKeys[.saveTab]?.onPress = { [weak self] in self?.saveFrontTab() }
+        pickedHotKeys[.recentBack]?.onPress = { [weak self] in self?.stepRecent(back: true) }
+        pickedHotKeys[.recentForward]?.onPress = { [weak self] in self?.stepRecent(back: false) }
         tokens.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                              object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.screensChangedAt = Date() }
@@ -160,22 +175,20 @@ final class SidebarController: ObservableObject {
     /// set`, through AgentCommand): only what differs is set, so each change
     /// takes effect as it does from the Sidebar page.
     func reloadSettings() {
-        if let a = (defaults.array(forKey: "sidebar.browsers") as? [String]).map(Browser.sidebarHosts), a != attachTo { attachTo = a }
-        if let s = SidebarSide(rawValue: defaults.string(forKey: "sidebar.side") ?? ""), s != side { side = s }
-        let take = defaults.object(forKey: "sidebar.takeOverTabs") as? Bool ?? true
-        if take != takeOverTabs { takeOverTabs = take }
-        let peekOn = defaults.object(forKey: "sidebar.peek") as? Bool ?? true
-        if peekOn != peekOnEdge { peekOnEdge = peekOn }
-        let reuse = RoutedTab.isOn(in: defaults)
-        if reuse != switchToOpenTab { switchToOpenTab = reuse }
-        let toggle = Shortcut.load(defaults, key: "sidebar.shortcut") ?? .sidebarDefault
-        if toggle != shortcut { shortcut = toggle }
-        let find = Shortcut.load(defaults, key: "sidebar.findShortcut") ?? .findTabDefault
-        if find != findShortcut { findShortcut = find }
-        let favs = FavoriteShortcuts.load(defaults)
-        if favs != favoriteShortcuts { favoriteShortcuts = favs }
-        let on = defaults.bool(forKey: "sidebar.enabled")
-        if on != enabled { enabled = on }
+        // Every value read before any is applied: applying one saves them all.
+        let saved = SidebarSettings.load(defaults)
+        if let a = saved.browsers, a != attachTo { attachTo = a }
+        if saved.side != side { side = saved.side }
+        if saved.takeOverTabs != takeOverTabs { takeOverTabs = saved.takeOverTabs }
+        if saved.peekOnEdge != peekOnEdge { peekOnEdge = saved.peekOnEdge }
+        if saved.switchToOpenTab != switchToOpenTab { switchToOpenTab = saved.switchToOpenTab }
+        if saved.shortcut != shortcut { shortcut = saved.shortcut }
+        if saved.findShortcut != findShortcut { findShortcut = saved.findShortcut }
+        if saved.favoriteShortcuts != favoriteShortcuts { favoriteShortcuts = saved.favoriteShortcuts }
+        if saved.picked != picked { picked = saved.picked }
+        if saved.enabled != enabled { enabled = saved.enabled }
+        // `betterlink tabs rename` names tabs from another process.
+        TabNamesModel.shared.reload()
         applyForAll()
     }
 
@@ -249,6 +262,60 @@ final class SidebarController: ObservableObject {
         findHotKey.setRegistered(enabled && front != nil)
         if findHotKeyProblem != findHotKey.problem { findHotKeyProblem = findHotKey.problem }
         updateFavoriteKeys()
+        updatePickedKeys()
+    }
+
+    /// The picked shortcuts: each registered while an attached browser is in
+    /// front, unless another sidebar shortcut has its keys.
+    private func updatePickedKeys() {
+        var problems: [PickedShortcut: String] = [:]
+        for p in PickedShortcut.all {
+            guard let hk = pickedHotKeys[p] else { continue }
+            let s = picked[p]
+            var problem = p.problem(s, toggle: shortcut, find: findShortcut, favorites: favoriteShortcuts, picked: picked)
+            if let s { hk.shortcut = s }
+            hk.setRegistered(enabled && front != nil && s != nil && problem == nil)
+            if problem == nil, s != nil { problem = hk.problem }
+            problems[p] = problem
+        }
+        if pickedProblems != problems { pickedProblems = problems }
+    }
+
+    /// Notes each browser profile's tab in front, for Previous and Next Tab.
+    private func noteRecent(_ sessions: [BrowserSession]) {
+        for s in sessions {
+            guard let w = s.store.orderedWindows.first(where: \.window.focused),
+                  let tab = w.tabs.first(where: \.active) else { continue }
+            recent[s.socketPath, default: TabHistory()].visited(tab.id)
+        }
+        let live = Set(sessions.map(\.socketPath))
+        recent = recent.filter { live.contains($0.key) }
+    }
+
+    /// Previous or Next Tab: the tab the browser profile of the window in
+    /// front had before or after, skipping closed tabs.
+    private func stepRecent(back: Bool) {
+        guard enabled, let i = front, let f = favorites(of: i) else { return }
+        let s = f.match.session
+        let open = Set(s.store.orderedWindows.flatMap { $0.tabs.map(\.id) })
+        var h = recent[s.socketPath] ?? TabHistory()
+        let id = back ? h.back(open: open) : h.forward(open: open)
+        recent[s.socketPath] = h
+        guard let id, let tab = s.store.orderedWindows.lazy.flatMap(\.tabs).first(where: { $0.id == id }) else { return }
+        TabsModel.shared.activate(tab, in: s)
+    }
+
+    /// The tab you are on in the window in front becomes a Favorite of its
+    /// sidebar and stays that Favorite's tab, as the tab menu's Add to
+    /// Favorites does. A tab already a saved link's saves nothing.
+    private func saveFrontTab() {
+        guard enabled, let i = front, let f = favorites(of: i),
+              let tab = f.match.window?.tabs.first(where: \.active), !tab.url.isEmpty,
+              !f.match.links.claimed.contains(tab.id) else { return }
+        let link = SidebarView.saved(i.current(tab), name: i.name(of: tab))
+        let lib = SidebarLibraryModel.shared
+        lib.change(profile: f.profile.id) { $0.addFavorite(link) }
+        if lib.library.allLinkIDs.contains(link.id) { SidebarHoldsModel.shared.hold(tab, for: link.id, in: f.match.session) }
     }
 
     /// Each Favorite's shortcut is registered while its Favorite exists in the
@@ -305,6 +372,7 @@ final class SidebarController: ObservableObject {
                 TabsModel.shared.$sessions.sink { [weak self] s in
                     guard let self else { return }
                     self.sessions = s
+                    self.noteRecent(s)
                     self.traceListed()
                     // A window came or went on the browser's side, which it
                     // says at once and whatever has the focus: the windows
@@ -346,6 +414,9 @@ final class SidebarController: ObservableObject {
     /// Gives every window the sidebar narrowed its space back. Called when
     /// the app quits or the sidebar is turned off.
     func giveSpaceBack() { giveSpaceBack(of: Array(instances.values)) }
+
+    /// A tab was renamed or lost its name: every sidebar's rows say so.
+    func tabNamesChanged() { instances.values.forEach { $0.namesChanged() } }
 
     /// Every window moved together (`AXWindow.placeNow`): the wait is the
     /// slowest window's, bounded however many there are and whatever their
@@ -403,6 +474,7 @@ final class SidebarController: ObservableObject {
         shortcut.save(defaults, key: "sidebar.shortcut")
         findShortcut.save(defaults, key: "sidebar.findShortcut")
         favoriteShortcuts.save(defaults)
+        for p in PickedShortcut.all { p.save(picked[p], defaults) }
         defaults.set(takeOverTabs, forKey: "sidebar.takeOverTabs")
         defaults.set(peekOnEdge, forKey: "sidebar.peek")
         defaults.set(switchToOpenTab, forKey: RoutedTab.defaultsKey)

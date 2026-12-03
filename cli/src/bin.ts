@@ -403,6 +403,22 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         .describe(
           'Shortcuts that visit the first nine Favorites while a browser window with a sidebar is in front: "cmd" (⌘1 to ⌘9, the default), other keys to hold with the digits ("ctrl+opt"), "off", or up to nine comma-separated shortcuts ("cmd+1,none,ctrl+opt+k")',
         ),
+      saveTabShortcut: z
+        .string()
+        .optional()
+        .describe(
+          'Adds the tab you are on to the Favorites while a browser window with a sidebar is in front: Command or Control with a key ("cmd+d"), or "none" (the default)',
+        ),
+      recentBackShortcut: z
+        .string()
+        .optional()
+        .describe(
+          'Previous Tab: back to the tab the browser profile in front had before. Command or Control with a key ("ctrl+j"), or "none" (the default)',
+        ),
+      recentForwardShortcut: z
+        .string()
+        .optional()
+        .describe('Next Tab: forward again after Previous Tab. Command or Control with a key, or "none" (the default)'),
     }),
     run: (c) => {
       const o = c.options
@@ -418,6 +434,9 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         shortcut: o.shortcut,
         findShortcut: o.findShortcut,
         favoriteShortcuts: o.favoriteShortcuts,
+        saveTabShortcut: o.saveTabShortcut,
+        recentBackShortcut: o.recentBackShortcut,
+        recentForwardShortcut: o.recentForwardShortcut,
       })
     },
   })
@@ -603,6 +622,12 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
   })
   .command('mute', { description: 'Mute a tab, or several with --tabs', options: tabIds, run: (c) => core('tabs.mute', { ...severalTabs(c.options), muted: true }) })
   .command('unmute', { description: 'Unmute a tab, or several with --tabs', options: tabIds, run: (c) => core('tabs.mute', { ...severalTabs(c.options), muted: false }) })
+  .command('rename', {
+    description:
+      "Give a tab a name the sidebar shows in place of the page's title, until the tab closes (the tab menu's Rename Tab). The browser never hears of it; tabs list shows it as name",
+    options: tabId.extend({ name: z.string().describe('The name; "" shows the page\'s title again') }),
+    run: (c) => core('tabs.rename', c.options),
+  })
   .command('duplicate', { description: 'Open the same page in a second tab', options: tabId, run: (c) => core('tabs.duplicate', c.options) })
   .command('reload', { description: 'Reload a tab, or several with --tabs', options: tabIds, run: (c) => core('tabs.reload', severalTabs(c.options)) })
   .command('navigate', {

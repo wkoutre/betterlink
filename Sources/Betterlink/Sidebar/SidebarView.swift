@@ -29,6 +29,8 @@ struct SidebarView: View {
     @State private var renamingProfile: UUID?
     /// The browser tab group whose name is being typed (its header's field).
     @State private var renamingGroup: Int?
+    /// The open tab whose name field is showing (Rename Tab).
+    @State private var renamingTab: Int?
     /// The header's own field: a folder or link rename may be open too (review F2).
     @State private var profileDraft = ""
     /// Naming a new Sidebar Profile in the header, for this browser profile.
@@ -372,7 +374,7 @@ struct SidebarView: View {
     }
 
     private func compactTab(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ open: [BrowserTab]) -> some View {
-        let name = sidebar.title(of: tab).text
+        let name = sidebar.title(of: tab).shown
         let shown = name.isEmpty ? tab.url : name
         return compactTile(selected: tab.active, open: false, help: TabMarks.hover(title: name, url: tab.url)) {
             tabs.activate(tab, in: m.session)
@@ -387,7 +389,7 @@ struct SidebarView: View {
             }
             .offset(x: 2, y: -2)
         }
-        .contextMenu { tabMenu(tab, p, m, open) }
+        .contextMenu { tabMenu(tab, p, m, open, renameable: false) }
     }
 
     // MARK: - Header
@@ -680,7 +682,48 @@ struct SidebarView: View {
 
     /// One of the window's own tabs, drawn again only when its `RowKey` changes.
     /// `indented`: it is in a tab group, under the group's header.
+    @ViewBuilder
     private func looseTabRow(_ tab: BrowserTab, indented: Bool, _ profile: SidebarProfile, _ m: Match, _ windowTabs: [BrowserTab],
+                             _ order: [RowKey.Place], _ several: Picked?) -> some View {
+        if renamingTab == tab.id {
+            tabNameField(tab, indented: indented, m)
+        } else {
+            plainTabRow(tab, indented: indented, profile, m, windowTabs, order, several)
+        }
+    }
+
+    /// Rename Tab's field, in the row's place: Return keeps the name (empty
+    /// shows the page's title again), Escape leaves it as it was.
+    private func tabNameField(_ tab: BrowserTab, indented: Bool, _ m: Match) -> some View {
+        SidebarRow(indent: indented ? Self.indent : 0, focused: true, editing: true, label: "Name for \(sidebar.title(of: tab).shown)") {
+        } content: {
+            SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? tab.url)
+            TextField(sidebar.current(tab).title.isEmpty ? "Name" : sidebar.current(tab).title, text: $draftName)
+                .textFieldStyle(.plain)
+                .foregroundStyle(pal.text)
+                .font(DS.TextStyle.body)
+                .focused($nameFocused)
+                .onAppear { focusNameField() }
+                .onSubmit {
+                    TabNamesModel.shared.rename(sidebar.current(tab), to: draftName, in: m.session)
+                    renamingTab = nil
+                }
+                .onExitCommand { renamingTab = nil }
+        }
+        .id(SidebarRowID.tab(tab.id))
+    }
+
+    private func startTabRename(_ tab: BrowserTab) {
+        renaming = nil
+        renamingGroup = nil
+        renamingProfile = nil
+        iconEditing = nil
+        draftName = sidebar.name(of: tab) ?? ""
+        nameFocused = false
+        renamingTab = tab.id
+    }
+
+    private func plainTabRow(_ tab: BrowserTab, indented: Bool, _ profile: SidebarProfile, _ m: Match, _ windowTabs: [BrowserTab],
                              _ order: [RowKey.Place], _ several: Picked?) -> some View {
         SkipUnchanged(key: rowKey(tab, profile, m, order, several, indented: indented)) {
             SidebarTabRow(tab: tab, title: sidebar.title(of: tab), canMute: m.session.can(.mute),
@@ -761,6 +804,7 @@ struct SidebarView: View {
 
     private func startGroupRename(_ g: TabGroup) {
         renaming = nil
+        renamingTab = nil
         renamingProfile = nil
         iconEditing = nil
         draftName = g.title
@@ -770,7 +814,7 @@ struct SidebarView: View {
 
     /// A folder named after the group, holding a link for each of its tabs.
     private func saveGroupAsFolder(_ g: TabGroup, _ inside: [BrowserTab], _ p: SidebarProfile) {
-        let links = inside.map { Self.saved(sidebar.current($0)) }
+        let links = inside.map { savedLink($0) }
         guard !links.isEmpty else { return }
         edit(p.id) { _ = $0.addFolder(TabGroupRuns.label(g, count: inside.count), holding: [], and: links) }
         for (t, l) in zip(inside, links) { holdIfSaved(t, l) }
@@ -985,6 +1029,7 @@ struct SidebarView: View {
     }
 
     private func startRename(_ id: UUID, _ name: String) {
+        renamingTab = nil
         renamingProfile = nil
         iconEditing = nil
         editingAddress = false
@@ -1001,7 +1046,7 @@ struct SidebarView: View {
     /// making the panel key when it isn't. The browser stays the active app.
     private func focusNameField() {
         func attempt(last: Bool) {
-            guard renaming != nil || renamingGroup != nil else { return }
+            guard renaming != nil || renamingGroup != nil || renamingTab != nil else { return }
             if let panel = sidebar.shownPanel, !panel.isKeyWindow { panel.makeKey() }
             if !nameFocused {
                 nameFocused = true
@@ -1388,7 +1433,7 @@ struct SidebarView: View {
     /// as Arc's mini player is: a click goes to it, the speaker mutes it.
     /// Play and pause would need the page itself, which the extension never reads.
     private func soundBar(_ tab: BrowserTab, _ m: Match) -> some View {
-        let name = sidebar.title(of: tab).text.isEmpty ? tab.url : sidebar.title(of: tab).text
+        let name = sidebar.title(of: tab).shown.isEmpty ? tab.url : sidebar.title(of: tab).shown
         return HStack(spacing: DS.Space.space2) {
             Button {
                 tabs.activate(tab, in: m.session)
@@ -1502,7 +1547,7 @@ struct SidebarView: View {
         guard let n = now() else { return }
         let parts = selection.parts(in: n.rows, of: n.profile)
         let saving = parts.tabs.compactMap { n.match.byId[$0] }
-        let links = saving.map { Self.saved(sidebar.current($0)) }
+        let links = saving.map { savedLink($0) }
         // Adding to Favorites leaves the ones already there where they are.
         var moving = parts.saved
         if case .favorites = spot { moving.removeAll { id in n.profile.favorites.contains { $0.id == id } } }
@@ -1518,7 +1563,7 @@ struct SidebarView: View {
         let parts = selection.parts(in: n.rows, of: n.profile)
         guard !parts.isEmpty else { return }
         let saving = parts.tabs.compactMap { n.match.byId[$0] }
-        let links = saving.map { Self.saved(sidebar.current($0)) }
+        let links = saving.map { savedLink($0) }
         var made: UUID?
         edit(n.profile.id) { made = $0.addFolder("New Folder", holding: parts.saved, and: links) }
         for (t, l) in zip(saving, links) { holdIfSaved(t, l) }
@@ -1677,7 +1722,7 @@ struct SidebarView: View {
         // together, and the tabs are saved after them.
         if keys.count > 1 {
             let saving = keys.compactMap { tab(forDragKey: $0, in: open) }
-            let links = saving.map { Self.saved(sidebar.current($0)) }
+            let links = saving.map { savedLink($0) }
             let outside = keys.compactMap(SidebarDrag.link(fromKey:))
             var placed: [UUID] = []
             edit(p.id) { placed = $0.place(keys.compactMap(Self.savedID), adding: links + outside, at: spot) }
@@ -1690,7 +1735,7 @@ struct SidebarView: View {
         for k in keys {
             var changed = false
             if let t = tab(forDragKey: k, in: open) {
-                let at = next, link = Self.saved(sidebar.current(t))
+                let at = next, link = savedLink(t)
                 edit(p.id) { let before = $0; $0.insert(link, at: at); changed = $0 != before }
                 if changed { holdIfSaved(t, link) }
             } else if let id = Self.savedID(k) {
@@ -1913,7 +1958,7 @@ struct SidebarView: View {
     }
 
     @ViewBuilder
-    private func tabMenu(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ open: [BrowserTab]) -> some View {
+    private func tabMenu(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ open: [BrowserTab], renameable: Bool = true) -> some View {
         Button("Add to Favorites") { save(tab, p) { $0.addFavorite($1) } }
         Menu("Save to Folder") {
             ForEach(Self.folders(p.items, prefix: "")) { f in
@@ -1932,6 +1977,14 @@ struct SidebarView: View {
         // What the browser's own tab strip offers, for when the sidebar stands
         // in for it. Each shows only when the installed extension can do it.
         Button("Copy Link") { TabsModel.copy(tab.url) }
+        // A name of yours in place of the page's title, until the tab closes.
+        // In the list only: a tile has no room for the field.
+        if renameable, !m.incognito {
+            Button("Rename Tab…") { startTabRename(tab) }
+            if sidebar.name(of: tab) != nil {
+                Button("Show Page Title") { TabNamesModel.shared.rename(sidebar.current(tab), to: "", in: m.session) }
+            }
+        }
         if m.session.can(.reload) { Button("Reload") { tabs.reload(tab, in: m.session) } }
         if m.session.can(.duplicate) { Button("Duplicate") { tabs.duplicate(tab, in: m.session) } }
         if m.session.can(.mute) {
@@ -1987,7 +2040,7 @@ struct SidebarView: View {
 
     /// Saves a tab as a new link and makes it that link's tab.
     private func save(_ tab: BrowserTab, _ p: SidebarProfile, _ add: (inout SidebarProfile, SavedLink) -> Void) {
-        let link = Self.saved(sidebar.current(tab))
+        let link = savedLink(tab)
         edit(p.id) { add(&$0, link) }
         holdIfSaved(tab, link)
     }
@@ -2010,9 +2063,12 @@ struct SidebarView: View {
         }
     }
 
-    static func saved(_ t: BrowserTab) -> SavedLink {
-        SavedLink(title: t.title.isEmpty ? t.url : t.title, url: t.url, icon: t.favIconUrl.hasPrefix("data:") ? t.favIconUrl : nil)
+    /// A link to the tab's page, titled with the name you gave the tab, else the page's title.
+    static func saved(_ t: BrowserTab, name: String? = nil) -> SavedLink {
+        SavedLink(title: name ?? (t.title.isEmpty ? t.url : t.title), url: t.url, icon: t.favIconUrl.hasPrefix("data:") ? t.favIconUrl : nil)
     }
+
+    private func savedLink(_ tab: BrowserTab) -> SavedLink { Self.saved(sidebar.current(tab), name: sidebar.name(of: tab)) }
 
     /// What a dragged tab is known by. It names the window too: a tab dropped
     /// on another window's sidebar is not that window's, and two browsers
@@ -2123,7 +2179,7 @@ private struct SidebarTabRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let name = title.text
+        let name = title.shown
         let shown = name.isEmpty ? tab.url : name
         SidebarRow(indent: indent, selected: tab.active, focused: focused, picked: picked, label: shown, action: activate) {
             SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? shown, loading: tab.isLoading)
@@ -2265,7 +2321,7 @@ private struct TabTitleText: View {
     @ObservedObject var title: TabTitle
     let url: String
     var before = ""
-    var body: some View { Text(before + (title.text.isEmpty ? url : title.text)) }
+    var body: some View { Text(before + (title.shown.isEmpty ? url : title.shown)) }
 }
 
 /// Draws its content again only when `key` changes.
