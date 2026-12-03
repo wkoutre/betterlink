@@ -372,7 +372,7 @@ final class TabsModel: ObservableObject {
     /// The browser opened a new tab page (⌘T, its +): with New tabs at the
     /// top on, it goes under its window's pinned tabs. A tab a link opened
     /// isn't one, so it stays beside its page.
-    private func created(_ tab: Tab, socketPath: String) {
+    private func created(_ tab: TabSyncCore.Tab, socketPath: String) {
         guard let s = sessions.first(where: { $0.socketPath == socketPath }), newTabsFirst(in: s),
               let index = NewTabsFirst.index(for: tab, pinnedInWindow: NewTabsFirst.pinned(in: s.store, window: tab.windowId))
         else { return }
