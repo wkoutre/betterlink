@@ -87,6 +87,13 @@ extension TabsModel {
         SidebarHoldsModel.shared.opening(command: id, for: link.id, in: s, windowId: windowId)
     }
 
+    /// Opens a saved link's page in a tab behind the one you are on (a
+    /// middle-click, #45). Its tab becomes the link's, as a plain open's does.
+    func openInBackground(_ link: SavedLink, in s: BrowserSession, windowId: Int?) {
+        let id = send(.openInBackground(Self.normalize(link.url), windowId: windowId), to: s)
+        SidebarHoldsModel.shared.opening(command: id, for: link.id, in: s, windowId: windowId)
+    }
+
     static func copy(_ url: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url, forType: .string)

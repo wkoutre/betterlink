@@ -20,6 +20,8 @@ struct SidebarView: View {
     private let holds = SidebarHoldsModel.shared
     @State private var newURL = ""
     @State private var renaming: UUID?
+    /// The open name field edits a saved link's address instead (Edit Address, #42).
+    @State private var editingAddress = false
     /// The folder whose icon is being typed, and which kind.
     @State private var iconEditing: (id: UUID, kind: IconKind)?
     @State private var iconDraft = ""
@@ -53,6 +55,9 @@ struct SidebarView: View {
     @State private var cursor: SidebarRowID?
     /// The pointer is over the list: the list doesn't scroll by itself then (#38).
     @State private var pointerOverList = false
+    /// The row under the pointer, for a middle-click (#45). A reference, so
+    /// the pointer moving over rows never redraws the list.
+    @State private var hovered = HoveredRow()
     @FocusState private var listFocused: Bool
     @FocusState private var newTabFocused: Bool
     /// Gives the New Tab field the keyboard back after a drag swapped it out.
@@ -166,9 +171,15 @@ struct SidebarView: View {
                         .background {
                             Color.clear
                                 .contentShape(Rectangle())
+                                // A double-click between or below the rows: a new tab, as in a tab strip (#45).
+                                .onTapGesture(count: 2) { focusNewTab() }
                                 .contextMenu { Button("New Folder") { newFolder(in: nil, profile) } }
                         }
                     }
+                    // A middle-click: closes the tab under the pointer, or opens the
+                    // saved link under it behind the tab you are on (#45). SwiftUI
+                    // has no middle-click, so a view over the list takes only those.
+                    .overlay { MiddleClickCatcher { middleClick() } }
                     // No scroll bar, however macOS is set: with "Show scroll
                     // bars: Always", or a mouse plugged in, it took 17 pt of
                     // the width as soon as the list was long enough to scroll,
@@ -504,6 +515,7 @@ struct SidebarView: View {
                     }
                 }
                 .id(SidebarRowID.favorite(link.id))
+                .onHover { hovered.set(.favorite(link.id), $0) }
                 .onDrag { drag(dragKey(.favorite(link.id))) }
                 .modifier(dropRow(link.id, horizontal: true, canHold: false, p, open) { zone in
                     let i = p.favorites.firstIndex { $0.id == link.id } ?? p.favorites.count
@@ -578,6 +590,7 @@ struct SidebarView: View {
             }
         }
         .equatable()
+        .onHover { hovered.set(.tab(tab.id), $0) }
         .id(SidebarRowID.tab(tab.id))
         .transition(Motion.reveal(reduceMotion))
     }
@@ -714,6 +727,7 @@ struct SidebarView: View {
                 linkRow(l, depth: depth, tab: tab, away: away, p, m, open, several)
             }
             .equatable()
+            .onHover { hovered.set(.link(l.id), $0) }
             .id(SidebarRowID.link(l.id)))
         }
     }
@@ -796,6 +810,7 @@ struct SidebarView: View {
                 bulkMenu(several)
             } else {
                 Button("Rename") { startRename(l.id, l.title) }
+                Button("Edit Address…") { startRename(l.id, l.url); editingAddress = true }
                 Button("New Folder") { newFolder(in: p.parent(of: l.id), p) }
                 heldMenu(l, tab, p, m)
                 moveMenu(l.id, isFolder: false, inFavorites: false, p)
@@ -827,13 +842,23 @@ struct SidebarView: View {
     @ViewBuilder
     private func nameOrField(_ id: UUID, _ name: String, _ p: SidebarProfile) -> some View {
         if renaming == id {
-            TextField("Name", text: $draftName)
+            TextField(editingAddress ? "Address" : "Name", text: $draftName)
                 .textFieldStyle(.plain)
                 .foregroundStyle(pal.text)
                 .font(DS.TextStyle.body)
                 .focused($nameFocused)
                 .onAppear { focusNameField() }
-                .onSubmit { edit(p.id) { $0.rename(id, to: draftName) }; renaming = nil }
+                .onSubmit {
+                    if editingAddress {
+                        // Not an address: the field stays open to fix it.
+                        guard let url = SavedLink.address(typed: draftName) else { return NSSound.beep() }
+                        // A new address gets the new page's icon when it is next open, not the old site's.
+                        edit(p.id) { $0.repoint(id, to: url, icon: nil) }
+                    } else {
+                        edit(p.id) { $0.rename(id, to: draftName) }
+                    }
+                    renaming = nil
+                }
                 .onExitCommand { renaming = nil }
         } else {
             Text(name).font(DS.TextStyle.body).lineLimit(1) // color: the caller's, else the sidebar's default
@@ -843,6 +868,7 @@ struct SidebarView: View {
     private func startRename(_ id: UUID, _ name: String) {
         renamingProfile = nil
         iconEditing = nil
+        editingAddress = false
         draftName = name
         // Unset first: SwiftUI moves the keyboard only when the focus changes.
         nameFocused = false
@@ -1126,6 +1152,26 @@ struct SidebarView: View {
         var rows: [SidebarRowID]
         /// The row of the tab the window shows.
         var current: SidebarRowID?
+    }
+
+    /// A middle-click on the list, acting on the row under the pointer.
+    private func middleClick() {
+        guard let row = hovered.row, let n = now() else { return }
+        switch row {
+        case .tab(let id):
+            if let t = n.match.byId[id] { tabs.close(t, in: n.match.session) }
+        case .link(let id), .favorite(let id):
+            if let l = n.profile.savedLink(id) { sidebar.openBehind(l, n.match) }
+        case .folder, .group:
+            break
+        }
+    }
+
+    /// The New Tab field takes the keyboard, its panel made key for it.
+    private func focusNewTab() {
+        if let panel = sidebar.panel, !panel.isKeyWindow { panel.makeKey() }
+        listFocused = false
+        newTabFocused = true
     }
 
     private func now() -> Now? {
@@ -2345,4 +2391,43 @@ private struct TileGridLayout: Layout {
                        proposal: ProposedViewSize(width: CGFloat(g.tileWidth), height: heights[cell.row]))
         }
     }
+}
+/// The row under the pointer (`SidebarView.middleClick`).
+@MainActor
+private final class HoveredRow {
+    private(set) var row: SidebarRowID?
+    func set(_ r: SidebarRowID, _ inside: Bool) {
+        if inside { row = r } else if row == r { row = nil }
+    }
+}
+
+/// Over the sidebar's list, for middle-clicks only: every other event passes
+/// through to the rows below (`hitTest` is nil for them), so it changes
+/// nothing about clicks, drags, scrolling or menus.
+private struct MiddleClickCatcher: NSViewRepresentable {
+    let action: () -> Void
+
+    final class Catcher: NSView {
+        var action: () -> Void = {}
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            switch NSApp.currentEvent?.type {
+            case .otherMouseDown?, .otherMouseUp?, .otherMouseDragged?:
+                // The middle button only (buttonNumber 2); others pass.
+                return NSApp.currentEvent?.buttonNumber == 2 ? super.hitTest(point) : nil
+            default:
+                return nil
+            }
+        }
+        override func otherMouseDown(with event: NSEvent) {}
+        override func otherMouseUp(with event: NSEvent) {
+            if event.buttonNumber == 2 { action() }
+        }
+    }
+
+    func makeNSView(context: Context) -> Catcher {
+        let v = Catcher()
+        v.action = action
+        return v
+    }
+    func updateNSView(_ v: Catcher, context: Context) { v.action = action }
 }

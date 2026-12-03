@@ -552,8 +552,9 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
     options: z.object({
       window: z.number().int().optional().describe('Window id; default is the focused window'),
       browser: z.string().optional().describe('Only when two browsers have a window with this id'),
+      background: z.boolean().optional().describe('Open it behind the tab you are on (a middle-click on a saved link in the sidebar)'),
     }),
-    run: (c) => core('tabs.open', { url: c.args.url, window: c.options.window, browser: c.options.browser }),
+    run: (c) => core('tabs.open', { url: c.args.url, window: c.options.window, browser: c.options.browser, background: c.options.background }),
   })
   .command('close', {
     description: 'Close tabs',

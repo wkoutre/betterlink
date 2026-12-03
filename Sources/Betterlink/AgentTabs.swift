@@ -336,7 +336,8 @@ extension AgentCommand {
                 guard let s = hits.first else { throw TabError(message: "No open window \(w) (tabs list).") }
                 return s
             } ?? sessions.first(where: { $0.store.orderedWindows.contains { $0.window.focused } }) ?? sessions[0]
-            hub.send(.open(url, windowId: windowId), to: s.socketPath)
+            let background = input["background"] as? Bool ?? false
+            hub.send(background ? .openInBackground(url, windowId: windowId) : .open(url, windowId: windowId), to: s.socketPath)
             return ["opened": url, "browser": s.browser]
         case "tabs.close":
             let ids = try tabIDs()

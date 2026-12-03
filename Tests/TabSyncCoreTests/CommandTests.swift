@@ -82,6 +82,20 @@ struct CommandTests {
         #expect(!s.can(.duplicate))
     }
 
+    /// A middle-click on a saved link (#45): the extension's `open` makes the
+    /// tab with `active: false` and leaves the window alone without `focus`.
+    @Test func openInBackgroundAsksForAnInactiveTabAndNoFocus() throws {
+        let c = Command.openInBackground("https://a.example/", windowId: 3)
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(c)) as! [String: Any]
+        #expect(json["op"] as? String == "open")
+        #expect(json["active"] as? Bool == false)
+        #expect(json["focus"] as? Bool != true)
+        #expect(json["windowId"] as? Int == 3)
+        // A plain open says nothing of `active`, so the tab comes to the front.
+        let plain = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Command.open("https://a.example/"))) as! [String: Any]
+        #expect(plain["active"] == nil)
+    }
+
     @Test func anAckNamesTheTabItsCommandMade() {
         let ack = decode(#"{"type":"ack","id":"c1","ok":true,"t":5,"tabId":99}"#)
         #expect(ack.id == "c1")
