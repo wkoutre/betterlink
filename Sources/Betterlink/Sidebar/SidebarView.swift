@@ -49,6 +49,8 @@ struct SidebarView: View {
     @State private var dragCount = 0
     /// The row the arrow keys are on, while the list has the keyboard.
     @State private var cursor: SidebarRowID?
+    /// The pointer is over the list: the list doesn't scroll by itself then (#38).
+    @State private var pointerOverList = false
     @FocusState private var listFocused: Bool
     @FocusState private var newTabFocused: Bool
     /// Gives the New Tab field the keyboard back after a drag swapped it out.
@@ -202,6 +204,16 @@ struct SidebarView: View {
                         if kept != selection { selection = kept }
                     }
                     .onChange(of: cursor) { _, c in if let c { scroller.scrollTo(c) } }
+                    // The tab you are on changed (in the browser, by a shortcut, a
+                    // link): its row comes into view, just enough to show it.
+                    // Not while the pointer is over the list, which would move
+                    // the rows from under it, nor while the keyboard is in them (#38).
+                    .onChange(of: SidebarRows.current(in: rows, activeTab: windowTabs.first(where: \.active)?.id,
+                                                      activeLinks: m.activeLinks)) { _, row in
+                        guard let row, !pointerOverList, !listFocused else { return }
+                        withAnimation(Motion.quick(reduceMotion)) { scroller.scrollTo(row) }
+                    }
+                    .onHover { pointerOverList = $0 }
                 }
             } else {
                 emptyState(look)
@@ -468,7 +480,7 @@ struct SidebarView: View {
                 let isOpen = tab != nil
                 let picked = selection.contains(.favorite(link.id))
                 Button { click(.favorite(link.id)) { sidebar.openOrSwitch(link, m) } } label: {
-                    SavedIcon(icons: [link.icon, tab?.favIconUrl], title: link.title)
+                    SavedIcon(icons: [link.icon, tab?.favIconUrl], title: link.title, loading: tab?.isLoading ?? false)
                         .frame(maxWidth: .infinity, minHeight: DS.scaled(40))
                         .background(RoundedRectangle(cornerRadius: DS.Radius.radiusMd, style: .continuous)
                             .fill(isOpen || picked ? pal.selected : pal.hover.opacity(0.6)))
@@ -615,7 +627,7 @@ struct SidebarView: View {
                 if let n = now(), let link = n.profile.savedLink(l.id) { sidebar.openOrSwitch(link, n.match) } else { sidebar.openOrSwitch(l, m) }
             }
         } content: {
-            SavedIcon(icons: [tab?.favIconUrl, l.icon], title: l.title)
+            SavedIcon(icons: [tab?.favIconUrl, l.icon], title: l.title, loading: tab?.isLoading ?? false)
             // Dim while closed, full strength while open.
             nameOrField(l.id, l.title, p)
                 .foregroundStyle(tab == nil ? pal.textSecondary : pal.text)
@@ -1699,7 +1711,7 @@ private struct SidebarTabRow: View {
         let name = title.text
         let shown = name.isEmpty ? tab.url : name
         SidebarRow(selected: tab.active, focused: focused, picked: picked, label: shown, action: activate) {
-            SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? shown)
+            SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? shown, loading: tab.isLoading)
             Text(shown)
                 .font(DS.TextStyle.body)
                 .lineLimit(1)
