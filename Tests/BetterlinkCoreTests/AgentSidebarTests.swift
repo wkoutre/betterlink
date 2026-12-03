@@ -69,6 +69,21 @@ struct AgentSidebarTests {
         #expect(!call("sidebar.links.add", ["url": "javascript:alert(1)"], in: f).ok)
     }
 
+    /// The folder menu's Open All and Close All Tabs, from the command line (#41).
+    @Test func folderLinksIncludeInnerFolders() throws {
+        let f = try folder()
+        let outer = try #require((call("sidebar.folders.add", ["name": "Work"], in: f).data as? [String: Any])?["id"] as? String)
+        let inner = try #require((call("sidebar.folders.add", ["name": "Docs", "to": outer], in: f).data as? [String: Any])?["id"] as? String)
+        #expect(call("sidebar.links.add", ["url": "https://a.example", "to": outer], in: f).ok)
+        #expect(call("sidebar.links.add", ["url": "https://b.example", "to": inner], in: f).ok)
+        #expect(call("sidebar.links.add", ["url": "https://elsewhere.example"], in: f).ok)
+        let r = Agent.folderLinks(["id": outer], folder: f)
+        #expect(r.error == nil)
+        #expect(Set(r.links.map(\.url)) == ["https://a.example", "https://b.example"])
+        #expect(Agent.folderLinks(["id": inner], folder: f).links.map(\.url) == ["https://b.example"])
+        #expect(Agent.folderLinks([:], folder: f).error != nil)
+    }
+
     @Test func itemsAreRenamedRepointedMovedAndRemoved() throws {
         let f = try folder()
         let fid = try #require((call("sidebar.folders.add", ["name": "Docs"], in: f).data as? [String: Any])?["id"] as? String)
