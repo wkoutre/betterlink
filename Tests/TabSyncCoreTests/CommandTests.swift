@@ -98,6 +98,20 @@ struct CommandTests {
         #expect(decode(#"{"type":"event","kind":"tabCreated","seq":3,"tab":{"id":5,"windowId":2}}"#).tab?.id == 5)
     }
 
+    /// The sidebar shows a spinner while a tab loads (#38): the status rides
+    /// the normal update, loading then complete.
+    @Test func loadingReachesTheStoreThroughTheNormalUpdate() {
+        var store = TabStore()
+        store.apply(decode(#"{"type":"snapshot","seq":1,"windows":[{"id":2,"focused":true,"tabs":[{"id":1,"windowId":2,"index":0,"title":"T","url":"https://t/","status":"complete"}]}]}"#))
+        #expect(store.tabs[1]?.isLoading == false)
+        store.apply(decode(#"{"type":"event","kind":"tabUpdated","seq":2,"tab":{"id":1,"windowId":2,"index":0,"title":"T","url":"https://u/","status":"loading"},"changes":["status","url"]}"#))
+        #expect(store.tabs[1]?.isLoading == true)
+        store.apply(decode(#"{"type":"event","kind":"tabUpdated","seq":3,"tab":{"id":1,"windowId":2,"index":0,"title":"U","url":"https://u/","status":"complete"},"changes":["status","title"]}"#))
+        #expect(store.tabs[1]?.isLoading == false)
+        // An extension that never says reads as not loading.
+        #expect(decode(#"{"type":"event","kind":"tabCreated","seq":4,"tab":{"id":5,"windowId":2}}"#).tab?.isLoading == false)
+    }
+
     @Test func muteReachesTheStoreThroughTheNormalUpdate() {
         var store = TabStore()
         store.apply(decode(#"{"type":"snapshot","seq":1,"windows":[{"id":2,"focused":true,"tabs":[{"id":1,"windowId":2,"index":0,"title":"T","url":"https://t/","audible":true}]}]}"#))
