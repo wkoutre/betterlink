@@ -141,6 +141,8 @@ Turn on **General › Show the Log page** to see every link, where it went, and 
 
 A sidebar beside every Chromium browser and Safari window, Arc-style, with every open tab synced both ways the instant anything changes and no polling: a small browser extension pushes each tab event to betterlink over native messaging, and betterlink's open, switch and close commands go back the same way. Off until you open the Sidebar page, show the sidebar and connect a browser. The Sidebar page shows only **Show the sidebar** until that is on. The extension comes with the app: Sidebar page › Browsers › **Show in Finder**, then drag that folder onto chrome://extensions with Developer mode on, once per browser profile. After that it updates with betterlink. Safari's copy comes inside the app: turn on betterlink Tabs in Safari Settings, Extensions, set it to Always Allow on Every Website, and turn on the Safari row's Attach switch (a signed betterlink only). See [docs/tabs.md](docs/tabs.md).
 
+With the extension connected, Sidebar page › Options › **Switch to a tab that has the link** (off by default) makes a link from another app whose page is already open in the profile it was routed to bring that tab forward instead of opening a second copy. Where the link goes is decided exactly as before.
+
 ## Accepted risks
 
 1. **Another app can reroute your links.** Any program running as you can edit `config.ts` or `rules.json`. betterlink refuses either file if someone else owns it, or if other users can write to it or to its folder. It does not defend against malware already running as you.
@@ -165,7 +167,7 @@ betterlink includes a `betterlink` command for people and coding agents (Claude 
 - the link toast;
 - the text size;
 - default browser;
-- the sidebar: Sidebar Profiles (and which browser profile shows each), Favorites, folders and saved links (add, rename, repoint, move, delete, open or close, one or several at once, and a folder's icon: an emoji or a built-in symbol), imports from bookmarks or Arc, and its settings (on or off, shown or hidden, side, width, browsers, tab-strip takeover);
+- the sidebar: Sidebar Profiles (and which browser profile shows each), Favorites, folders and saved links (add, rename, repoint, move, delete, open or close, one or several at once, and a folder's icon: an emoji or a built-in symbol), imports from bookmarks or Arc, and its settings (on or off, shown or hidden, side, width, browsers, tab-strip takeover, switching a routed link to a tab that already has it);
 - open tabs in browsers with the Tabs extension: list, open, switch, move, mute, duplicate, reload, navigate, move to a new window, close, close others, close below (the last two leave saved links' tabs open), and save their pages in the sidebar; mute, reload, close and save take several tabs at once;
 - a browser's tab helper (the Sidebar page's Set Up);
 - Sync: the folder, what syncs, and off;

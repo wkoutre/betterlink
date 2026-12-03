@@ -30,6 +30,11 @@ final class SidebarController: ObservableObject {
     /// to collapsed vertical tabs (see TabStripTakeover); the sidebar sits
     /// beside that column, never over it.
     @Published var takeOverTabs: Bool { didSet { save(); takenOver = []; takeOverFront() } }
+    /// A link from another app whose page is already open in the browser
+    /// profile it was routed to switches to that tab instead of opening a
+    /// second one (`RoutedTab`). Off by default. It needs the browsers' tabs,
+    /// so turning it on starts the tab sync even with the sidebar off.
+    @Published var switchToOpenTab: Bool { didSet { save(); if switchToOpenTab { TabsModel.shared.start() } } }
     /// Shows and hides the sidebar of the window in front, while an attached
     /// browser is in front.
     @Published var shortcut: Shortcut { didSet { save(); hotKey.shortcut = shortcut; updateHotKey() } }
@@ -90,6 +95,7 @@ final class SidebarController: ObservableObject {
         findShortcut = Shortcut.load(defaults, key: "sidebar.findShortcut") ?? .findTabDefault
         favoriteShortcuts = FavoriteShortcuts.load(defaults)
         takeOverTabs = defaults.object(forKey: "sidebar.takeOverTabs") as? Bool ?? true
+        switchToOpenTab = RoutedTab.isOn(in: defaults)
         enabled = defaults.bool(forKey: "sidebar.enabled")
         side = SidebarSide(rawValue: defaults.string(forKey: "sidebar.side") ?? "") ?? .right
         let w = defaults.double(forKey: "sidebar.width")
@@ -134,6 +140,8 @@ final class SidebarController: ObservableObject {
     func restore() {
         EnhancedUI.shared.recover()
         if enabled { start() }
+        // Links from other apps look for their tab from the first one on.
+        if switchToOpenTab { TabsModel.shared.start() }
     }
 
     func requestTrust() { WindowTracker.requestTrust() }
@@ -152,6 +160,8 @@ final class SidebarController: ObservableObject {
         if let s = SidebarSide(rawValue: defaults.string(forKey: "sidebar.side") ?? ""), s != side { side = s }
         let take = defaults.object(forKey: "sidebar.takeOverTabs") as? Bool ?? true
         if take != takeOverTabs { takeOverTabs = take }
+        let reuse = RoutedTab.isOn(in: defaults)
+        if reuse != switchToOpenTab { switchToOpenTab = reuse }
         let toggle = Shortcut.load(defaults, key: "sidebar.shortcut") ?? .sidebarDefault
         if toggle != shortcut { shortcut = toggle }
         let find = Shortcut.load(defaults, key: "sidebar.findShortcut") ?? .findTabDefault
@@ -308,12 +318,9 @@ final class SidebarController: ObservableObject {
                     self?.ledger = l
                     self?.refreshLooks()
                 },
-                // A Sidebar Profile's theme changed (here, from the command,
-                // or from another Mac): every sidebar showing it is painted again.
+                // Each sidebar follows the library itself (`SidebarInstance.libraryChanged`).
                 SidebarLibraryModel.shared.$library.sink { [weak self] lib in
-                    guard let self else { return }
-                    for i in self.instances.values { i.restyle(library: lib) }
-                    self.updateFavoriteKeys(library: lib)
+                    self?.updateFavoriteKeys(library: lib)
                 },
             ]
         }
@@ -389,6 +396,7 @@ final class SidebarController: ObservableObject {
         findShortcut.save(defaults, key: "sidebar.findShortcut")
         favoriteShortcuts.save(defaults)
         defaults.set(takeOverTabs, forKey: "sidebar.takeOverTabs")
+        defaults.set(switchToOpenTab, forKey: RoutedTab.defaultsKey)
     }
 
     private func saveMemory() {
