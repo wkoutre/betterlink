@@ -214,7 +214,7 @@ final class SidebarInstance: ObservableObject {
         var kept: [Int: TabTitle] = [:]
         for t in new.match?.window?.tabs ?? [] {
             guard let title = titles[t.id] else { continue }
-            title.set(t.title)
+            title.update(t.title, active: t.active)
             kept[t.id] = title
         }
         titles = kept
@@ -1654,8 +1654,15 @@ final class SidebarInstance: ObservableObject {
 @MainActor
 final class TabTitle: ObservableObject {
     @Published private(set) var text: String
+    /// Its title changed while it was in the background (`TabMarks.unread`): a dot on its row until it is active.
+    @Published private(set) var unread = false
     init(_ text: String) { self.text = text }
     func set(_ new: String) { if new != text { text = new } }
+    func update(_ new: String, active: Bool) {
+        let mark = TabMarks.unread(marked: unread, old: text, new: new, active: active)
+        if mark != unread { unread = mark }
+        set(new)
+    }
 }
 
 /// How wide a sidebar is, for the edge's own view (`SidebarInstance.edge`).
