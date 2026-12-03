@@ -83,6 +83,13 @@ public enum SidebarImport {
         return out
     }
 
+    /// Whether `data` is Arc's sidebar file, by its shape, not its name: a
+    /// copy saved under another name is still Arc's.
+    public static func isArc(_ data: Data) -> Bool {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return (root["sidebar"] as? [String: Any])?["containers"] is [Any]
+    }
+
     /// The data object after the `{"global": {}}` marker. Little Arc and
     /// standalone windows have their own pairs, in any order.
     private static func mainContainer(_ containers: [Any]) -> [String: Any]? {

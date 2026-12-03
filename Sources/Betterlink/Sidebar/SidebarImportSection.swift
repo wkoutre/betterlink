@@ -147,8 +147,9 @@ struct SidebarImportSection: View {
         panel.prompt = "Import"
         panel.message = "Choose a bookmarks.html export, or a Browser Profile's Bookmarks file."
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        // Arc's own file is recognized too, so "From a File…" works for a copy of it.
-        if url.lastPathComponent.hasPrefix("StorableSidebar") { importArc(url) } else { importBookmarks(url, named: "Bookmarks") }
+        // Arc's own file is recognized by its contents, so "From a File…" works
+        // for a copy of it under any name.
+        if let data = try? Self.read(url), SidebarImport.isArc(data) { importArc(url) } else { importBookmarks(url, named: "Bookmarks") }
     }
 
     /// Reads a file up to 64 MB: far more than any sidebar or bookmarks file.

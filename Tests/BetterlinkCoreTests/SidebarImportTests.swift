@@ -134,6 +134,44 @@ struct SidebarImportTests {
         #expect(spaces[0].favorites.isEmpty)
     }
 
+    /// A scrubbed copy of a file Arc 1.149 wrote (two of its Spaces, every
+    /// title and address replaced): flat `[id, item]` arrays, both container
+    /// lists in their own orders, folder icons, split views inside nested
+    /// folders, a custom profile with no Favorites, and a local file.
+    @Test func aFileArcItselfWroteComesInWhole() throws {
+        let url = try #require(Bundle.module.url(forResource: "arc-sidebar", withExtension: "json", subdirectory: "Fixtures"))
+        let data = try Data(contentsOf: url)
+        #expect(SidebarImport.isArc(data))
+        let spaces = try SidebarImport.arc(data)
+        #expect(spaces.map(\.name) == ["Space A", "Space B"])
+
+        // The default profile's Favorites, in Arc's order, in both Spaces.
+        for s in spaces {
+            #expect(s.favorites.map(\.title) == ["Saved 10", "Saved 7", "Saved 1"])
+            #expect(s.favorites.map(\.url) == ["https://example.com/9", "https://example.com/6", "https://example.com/1"])
+        }
+        // A renamed tab keeps the name given in Arc; the split view is its
+        // tabs; the folder whose only tab is a local file stays, empty.
+        #expect(names(spaces[0].items) == [
+            "[Title 1: Title 17, [Title 15: Title 13]]",
+            "[Title 9: ]",
+            "[Title 11: [Title 10: Title 8, Title 5]]",
+        ])
+        #expect(names(spaces[1].items) == [
+            "[Title 2: [Title 14: Saved 8]]",
+            "[Title 7: Title 6]",
+            "[Title 12: [Title 4: [Title 3: Saved 5, Title 16]]]",
+        ])
+        #expect(spaces.map(\.linkCount) == [7, 7])
+    }
+
+    @Test func arcsFileIsKnownByItsContentsNotItsName() {
+        #expect(SidebarImport.isArc(Data(Self.arc.utf8)))
+        #expect(!SidebarImport.isArc(Data(#"{"roots":{"bookmark_bar":{"children":[]}}}"#.utf8)))
+        #expect(!SidebarImport.isArc(Data("<DT><A HREF=\"https://a.example/\">A</A>".utf8)))
+        #expect(!SidebarImport.isArc(Data("{}".utf8)))
+    }
+
     @Test func chromiumBookmarksKeepTheirFoldersAndOnlyWebAddresses() throws {
         let json = #"""
         { "checksum": "x", "version": 1, "roots": {
