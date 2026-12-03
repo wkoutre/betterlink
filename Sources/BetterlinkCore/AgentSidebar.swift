@@ -92,7 +92,10 @@ extension Agent {
     }
 
     static func describeLink(_ l: SavedLink) -> [String: Any] {
-        ["id": l.id.uuidString, "kind": "link", "title": l.title, "url": l.url]
+        var out: [String: Any] = ["id": l.id.uuidString, "kind": "link", "title": l.title, "url": l.url]
+        // The icon you chose for it, in place of its site's.
+        if let mark = l.mark { out["icon"] = describeIcon(mark) }
+        return out
     }
 
     static func describeItem(_ item: SidebarItem) -> [String: Any] {
@@ -374,8 +377,8 @@ extension Agent {
         }
         return try edit(input, env) { lib, pid in
             let p = lib.profiles.first { $0.id == pid }!
-            guard let id = try itemID(input, "id", in: p) else { throw fail("Give id: the folder's id (sidebar list).") }
-            guard isFolder(id, in: p) else { throw fail("Only a folder has an icon; a Favorite or saved link shows its site's.") }
+            guard let id = try itemID(input, "id", in: p) else { throw fail("Give id: a folder's, Favorite's or saved link's id (sidebar list).") }
+            // A Favorite's or saved link's is drawn in place of its site's icon.
             lib.update(pid) { $0.setIcon(id, to: icon) }
         }
     }

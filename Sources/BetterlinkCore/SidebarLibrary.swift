@@ -200,18 +200,28 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
         return nil
     }
 
-    /// Gives a folder an icon, or takes it away (nil). False when `id` isn't
-    /// a folder: a saved link shows its site's icon.
+    /// Gives a folder or a saved link an icon, or takes it away (nil). A
+    /// link's is its `mark`, drawn in place of the site's icon. False when
+    /// `id` is neither.
     @discardableResult
     public mutating func setIcon(_ id: UUID, to icon: FolderIcon?) -> Bool {
-        guard folder(id) != nil else { return false }
+        func marked(_ l: SavedLink) -> SavedLink {
+            var l = l
+            l.mark = icon
+            l.markRemoved = icon == nil ? true : nil
+            return l
+        }
+        guard folder(id) != nil || savedLink(id) != nil else { return false }
+        if let i = favorites.firstIndex(where: { $0.id == id }) { favorites[i] = marked(favorites[i]) }
         items = Self.mapping(items) { item in
-            if case .folder(var f) = item, f.id == id {
+            switch item {
+            case .folder(var f) where f.id == id:
                 f.icon = icon
                 f.iconRemoved = icon == nil ? true : nil
                 return .folder(f)
+            case .link(let l) where l.id == id: return .link(marked(l))
+            default: return item
             }
-            return item
         }
         return true
     }
@@ -595,9 +605,16 @@ public struct SavedLink: Codable, Equatable, Identifiable, Sendable {
     public var url: String
     /// The site's icon as a data: URL, captured when the link was saved.
     public var icon: String?
+    /// An icon you chose (an emoji or a symbol, as a folder has), drawn in
+    /// place of the site's: for sites whose own icon is generic. Left out of
+    /// sidebar.json when there is none.
+    public var mark: FolderIcon?
+    /// True once `mark` was removed on this Mac, until sync has sent that,
+    /// as `SidebarFolder.iconRemoved`. Left out of sidebar.json when not set.
+    public var markRemoved: Bool?
 
-    public init(id: UUID = UUID(), title: String, url: String, icon: String? = nil) {
-        self.id = id; self.title = title; self.url = url; self.icon = icon
+    public init(id: UUID = UUID(), title: String, url: String, icon: String? = nil, mark: FolderIcon? = nil, markRemoved: Bool? = nil) {
+        self.id = id; self.title = title; self.url = url; self.icon = icon; self.mark = mark; self.markRemoved = markRemoved
     }
 
     /// Whether two addresses are the same page for "is it open": ignores the

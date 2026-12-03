@@ -67,8 +67,11 @@ struct FolderIconTests {
         #expect(changed)
         #expect(p.folder(inner)?.icon == .emoji("📚"))
         #expect(p.folder(outer)?.icon == nil)
-        changed = p.setIcon(link.id, to: .emoji("📚"))   // a link has a site icon, not this
-        #expect(!changed)
+        // A saved link's is its mark, drawn in place of the site's icon.
+        changed = p.setIcon(link.id, to: .emoji("🧾"))
+        #expect(changed)
+        #expect(p.savedLink(link.id)?.mark == .emoji("🧾"))
+        #expect(p.folder(inner)?.icon == .emoji("📚"))
         changed = p.setIcon(UUID(), to: .emoji("📚"))
         #expect(!changed)
         changed = p.setIcon(inner, to: nil)
@@ -265,6 +268,59 @@ struct FolderIconTests {
         let r = SyncModel.materialize(a.state, rules: RuleStore.Contents(), library: a.library, selection: a.selection,
                                       resolve: { _, d, _ in d })
         #expect(r.library.profiles.first?.folder(Self.folderID)?.icon == .symbol("star.fill"))
+    }
+
+    // MARK: A saved link's own icon
+
+    static let favoriteID = UUID(uuidString: "99999999-0000-0000-0000-000000000001")!
+    static let linkID = UUID(uuidString: "99999999-0000-0000-0000-000000000002")!
+
+    @Test func aFavoriteAndALinkInAFolderTakeAMark() throws {
+        var lib = Self.starter()
+        lib.update(Self.profileID) { $0.setIcon(Self.favoriteID, to: .emoji("📮")) }
+        lib.update(Self.profileID) { $0.setIcon(Self.linkID, to: .symbol("star.fill")) }
+        let p = try #require(lib.profiles.first)
+        #expect(p.savedLink(Self.favoriteID)?.mark == .emoji("📮"))
+        #expect(p.savedLink(Self.linkID)?.mark == .symbol("star.fill"))
+        let json = String(decoding: try JSONEncoder().encode(lib), as: UTF8.self)
+        #expect(json.contains(#""mark":"emoji:📮""#))
+        #expect(try JSONDecoder().decode(SidebarLibrary.self, from: Data(json.utf8)) == lib)
+        // A link from before link icons has no mark field, and is written back without one.
+        #expect(!String(decoding: try JSONEncoder().encode(Self.starter()), as: UTF8.self).contains("mark"))
+    }
+
+    @Test func aLinkMarkSyncsAndSoDoesRemovingIt() {
+        var a = Mac("A", library: Self.starter()), b = Mac("B", library: Self.starter())
+        a.record(now: 1_000); b.read(a.state, now: 1_001); a.read(b.state, now: 1_002)
+        func mark(_ m: Mac, _ id: UUID) -> FolderIcon? { m.library.profiles.first?.savedLink(id)?.mark }
+        a.library.update(Self.profileID) { $0.setIcon(Self.linkID, to: .emoji("🧾")) }
+        a.library.update(Self.profileID) { $0.setIcon(Self.favoriteID, to: .emoji("📮")) }
+        a.record(now: 2_000)
+        b.read(a.state, now: 2_001)
+        #expect(mark(b, Self.linkID) == .emoji("🧾"))
+        #expect(mark(b, Self.favoriteID) == .emoji("📮"))
+        b.library.update(Self.profileID) { $0.setIcon(Self.linkID, to: nil) }
+        b.record(now: 3_000)
+        a.read(b.state, now: 3_001)
+        #expect(mark(a, Self.linkID) == nil)
+        #expect(mark(a, Self.favoriteID) == .emoji("📮"))
+        b.read(a.state, now: 3_002)
+        #expect(b.library.profiles.first?.savedLink(Self.linkID)?.markRemoved == nil)
+    }
+
+    /// A Mac from before link icons sends links with no mark field: that
+    /// neither clears a mark nor stamps "none" over one.
+    @Test func aMacThatDoesNotKnowLinkMarksLeavesThemAlone() {
+        var a = Mac("A", library: Self.starter()), b = Mac("B", library: Self.starter())
+        a.record(now: 1_000)
+        #expect(a.state.entities[SyncModel.nodeID(Self.linkID)]?["mark"] == nil)
+        a.library.update(Self.profileID) { $0.setIcon(Self.linkID, to: .emoji("🧾")) }
+        a.record(now: 2_000)
+        b.record(now: 9_000)
+        b.read(a.state, now: 9_001)
+        a.read(b.state, now: 9_002)
+        #expect(a.library.profiles.first?.savedLink(Self.linkID)?.mark == .emoji("🧾"))
+        #expect(b.library.profiles.first?.savedLink(Self.linkID)?.mark == .emoji("🧾"))
     }
 
     @Test func anUnknownKindIsCarriedAsItIs() {

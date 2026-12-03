@@ -356,7 +356,7 @@ struct SidebarView: View {
         return compactTile(selected: tab?.active == true, open: tab != nil, help: link.title) {
             sidebar.openOrSwitch(link, m)
         } label: {
-            SavedIcon(icons: [link.icon, tab?.favIconUrl], title: link.title)
+            SavedIcon(icons: [link.icon, tab?.favIconUrl], title: link.title, mark: link.mark)
         }
         .contextMenu { heldMenu(link, tab, p, m) }
     }
@@ -606,7 +606,7 @@ struct SidebarView: View {
                 let isOpen = tab != nil
                 let picked = selection.contains(.favorite(link.id))
                 Button { click(.favorite(link.id)) { sidebar.openOrSwitch(link, m) } } label: {
-                    SavedIcon(icons: [link.icon, tab?.favIconUrl], title: link.title, loading: tab?.isLoading ?? false)
+                    SavedIcon(icons: [link.icon, tab?.favIconUrl], title: link.title, loading: tab?.isLoading ?? false, mark: link.mark)
                         .frame(maxWidth: .infinity, minHeight: DS.scaled(40))
                         .background(RoundedRectangle(cornerRadius: DS.Radius.radiusMd, style: .continuous)
                             .fill(isOpen || picked ? pal.selected : pal.hover.opacity(0.6)))
@@ -859,7 +859,7 @@ struct SidebarView: View {
                 .equatable()
                 .id(SidebarRowID.folder(f.id))
                 if let editing = iconEditing, editing.id == f.id, editing.kind == .emoji {
-                    emojiGrid(f, p, indent: CGFloat(depth) * Self.indent)
+                    emojiGrid(f.id, p, indent: CGFloat(depth) * Self.indent)
                         .transition(Motion.reveal(reduceMotion))
                 }
                 if f.expanded {
@@ -880,12 +880,17 @@ struct SidebarView: View {
             let tab = m.tab(for: l)
             // Like Arc: the link's tab has moved on to another page.
             let away = tab != nil && m.links.isAway(l.id)
-            return AnyView(SkipUnchanged(key: savedKey(.link(l), depth: depth, tab: tab, away: away, p, m, several)) {
+            let row = SkipUnchanged(key: savedKey(.link(l), depth: depth, tab: tab, away: away, p, m, several)) {
                 linkRow(l, depth: depth, tab: tab, away: away, p, m, open, several)
             }
             .equatable()
             .onHover { hovered.set(.link(l.id), $0) }
-            .id(SidebarRowID.link(l.id)))
+            .id(SidebarRowID.link(l.id))
+            guard let editing = iconEditing, editing.id == l.id, editing.kind == .emoji else { return AnyView(row) }
+            return AnyView(VStack(alignment: .leading, spacing: 1) {
+                row
+                emojiGrid(l.id, p, indent: CGFloat(depth) * Self.indent).transition(Motion.reveal(reduceMotion))
+            })
         }
     }
 
@@ -901,7 +906,7 @@ struct SidebarView: View {
             click(.folder(f.id)) { toggleFolder(f, all: NSEvent.modifierFlags.contains(.option), p) }
         } content: {
             if let editing = iconEditing, editing.id == f.id {
-                iconField(f, editing.kind, p)
+                iconField(f.id, f.name, editing.kind, p) { icon in FolderGlyph(icon: icon, expanded: f.expanded) }
             } else {
                 FolderGlyph(icon: f.icon, expanded: f.expanded)
                 nameOrField(f.id, f.name, p)
@@ -915,7 +920,7 @@ struct SidebarView: View {
             } else {
                 Button("New Folder Inside") { newFolder(in: f.id, p) }
                 Button("Rename") { startRename(f.id, f.name) }
-                iconMenu(f, p)
+                iconMenu(f.id, f.icon, p)
                 moveMenu(f.id, isFolder: true, inFavorites: false, p)
                 Divider()
                 // What is in it, as it is when chosen (the row isn't drawn
@@ -934,7 +939,7 @@ struct SidebarView: View {
                          _ open: [BrowserTab], _ several: Picked?) -> some View {
         SidebarRow(indent: CGFloat(depth) * Self.indent, selected: tab?.active == true,
                    focused: isCursor(.link(l.id)), picked: selection.contains(.link(l.id)),
-                   editing: renaming == l.id,
+                   editing: renaming == l.id || iconEditing?.id == l.id,
                    label: tab == nil ? l.title : (away ? "\(l.title), open on another page" : "\(l.title), open")) {
             click(.link(l.id)) {
                 // The window's tabs as they are now: another tab at its address
@@ -942,11 +947,15 @@ struct SidebarView: View {
                 if let n = now(), let link = n.profile.savedLink(l.id) { sidebar.openOrSwitch(link, n.match) } else { sidebar.openOrSwitch(l, m) }
             }
         } content: {
-            SavedIcon(icons: [tab?.favIconUrl, l.icon], title: l.title, loading: tab?.isLoading ?? false)
-            // Dim while closed, full strength while open.
-            nameOrField(l.id, l.title, p)
-                .foregroundStyle(tab == nil ? pal.textSecondary : pal.text)
-            if away, let tab, renaming != l.id {
+            if let editing = iconEditing, editing.id == l.id {
+                iconField(l.id, l.title, editing.kind, p) { icon in SavedIcon(icons: [tab?.favIconUrl, l.icon], title: l.title, mark: icon) }
+            } else {
+                SavedIcon(icons: [tab?.favIconUrl, l.icon], title: l.title, loading: tab?.isLoading ?? false, mark: l.mark)
+                // Dim while closed, full strength while open.
+                nameOrField(l.id, l.title, p)
+                    .foregroundStyle(tab == nil ? pal.textSecondary : pal.text)
+            }
+            if away, let tab, renaming != l.id, iconEditing?.id != l.id {
                 TabTitleText(title: sidebar.title(of: tab), url: tab.url, before: "/ ")
                     .font(DS.TextStyle.body).lineLimit(1)
                     .foregroundStyle(pal.textTertiary)
@@ -974,6 +983,7 @@ struct SidebarView: View {
             } else {
                 Button("Rename") { startRename(l.id, l.title) }
                 Button("Edit Address…") { startRename(l.id, l.url); editingAddress = true }
+                iconMenu(l.id, l.mark, p)
                 Button("New Folder") { newFolder(in: p.parent(of: l.id), p) }
                 heldMenu(l, tab, p, m)
                 moveMenu(l.id, isFolder: false, inFavorites: false, p)
@@ -1065,29 +1075,30 @@ struct SidebarView: View {
 
     enum IconKind { case emoji, symbol }
 
-    /// Icon in a folder's menu: an emoji, a built-in symbol, or the folder
-    /// glyph again. Each is typed in the row, as a rename is.
-    private func iconMenu(_ f: SidebarFolder, _ p: SidebarProfile) -> some View {
+    /// Icon in a folder's or saved link's menu: an emoji, a built-in symbol,
+    /// or the folder glyph (the site's icon, for a link) again. Each is typed
+    /// in the row, as a rename is.
+    private func iconMenu(_ id: UUID, _ icon: FolderIcon?, _ p: SidebarProfile) -> some View {
         Menu("Icon") {
-            Button("Choose Emoji…") { startIcon(f, .emoji) }
-            Button("Choose Symbol…") { startIcon(f, .symbol) }
-            if f.icon != nil {
+            Button("Choose Emoji…") { startIcon(id, icon, .emoji) }
+            Button("Choose Symbol…") { startIcon(id, icon, .symbol) }
+            if icon != nil {
                 Divider()
-                Button("Remove Icon") { edit(p.id) { $0.setIcon(f.id, to: nil) } }
+                Button("Remove Icon") { edit(p.id) { $0.setIcon(id, to: nil) } }
             }
         }
     }
 
-    private func startIcon(_ f: SidebarFolder, _ kind: IconKind) {
+    private func startIcon(_ id: UUID, _ icon: FolderIcon?, _ kind: IconKind) {
         renaming = nil
         renamingProfile = nil
         // A symbol's name starts as the one it has, to change a little; an
         // emoji starts empty, so the one typed is the only one there.
-        if kind == .symbol, case .symbol(let name)? = f.icon { iconDraft = name } else { iconDraft = "" }
+        if kind == .symbol, case .symbol(let name)? = icon { iconDraft = name } else { iconDraft = "" }
         // Unset first: SwiftUI moves the keyboard only when the focus changes,
         // and a field left from the last icon may still count as focused.
         iconFocused = false
-        animate { iconEditing = (f.id, kind) }
+        animate { iconEditing = (id, kind) }
     }
 
     private func endIcon() {
@@ -1131,10 +1142,11 @@ struct SidebarView: View {
     /// clicked in the grid below the row; a symbol's name is set with Return,
     /// once the preview shows it. Esc leaves the icon as it was.
     @ViewBuilder
-    private func iconField(_ f: SidebarFolder, _ kind: IconKind, _ p: SidebarProfile) -> some View {
+    private func iconField<Preview: View>(_ id: UUID, _ name: String, _ kind: IconKind, _ p: SidebarProfile,
+                                          @ViewBuilder preview: (FolderIcon) -> Preview) -> some View {
         let draft = draftIcon(kind)
         Group {
-            if let draft { FolderGlyph(icon: draft, expanded: f.expanded) }
+            if let draft { preview(draft) }
             else {
                 Image(systemName: "questionmark.square.dashed").foregroundStyle(pal.textTertiary).frame(width: DS.scaled(16))
                     .accessibilityHidden(true)
@@ -1145,15 +1157,15 @@ struct SidebarView: View {
             .foregroundStyle(pal.text)
             .font(DS.TextStyle.body)
             .focused($iconFocused)
-            .accessibilityLabel(kind == .emoji ? "Emoji for \(f.name)" : "Symbol name for \(f.name)")
+            .accessibilityLabel(kind == .emoji ? "Emoji for \(name)" : "Symbol name for \(name)")
             // A field of its own for each kind, so switching kinds opens it afresh.
             .id(kind)
             .onAppear { focusIconField() }
             .onChange(of: iconDraft) { _, _ in
-                if kind == .emoji, let icon = draftIcon(.emoji) { setIcon(f.id, icon, p) }
+                if kind == .emoji, let icon = draftIcon(.emoji) { setIcon(id, icon, p) }
             }
             .onSubmit {
-                if let icon = draftIcon(kind) { setIcon(f.id, icon, p) } else { NSSound.beep() }
+                if let icon = draftIcon(kind) { setIcon(id, icon, p) } else { NSSound.beep() }
             }
             .onExitCommand { endIcon() }
     }
@@ -1163,10 +1175,10 @@ struct SidebarView: View {
     /// makes betterlink the active app (opening it brought another app
     /// forward instead), so the sidebar offers its own; any other emoji can
     /// be typed or pasted into the field.
-    private func emojiGrid(_ f: SidebarFolder, _ p: SidebarProfile, indent: CGFloat) -> some View {
+    private func emojiGrid(_ id: UUID, _ p: SidebarProfile, indent: CGFloat) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: DS.scaled(26), maximum: DS.scaled(30)), spacing: 2)], spacing: 2) {
             ForEach(FolderIcon.suggestedEmoji, id: \.self) { e in
-                Button { setIcon(f.id, .emoji(e), p) } label: {
+                Button { setIcon(id, .emoji(e), p) } label: {
                     Text(e).font(DS.TextStyle.body).frame(width: DS.scaled(26), height: DS.scaled(26)).contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())

@@ -486,8 +486,8 @@
     },
     {
       "id": "sidebar-theme",
-      "title": "Sidebar themes",
-      "summary": "A color, opacity and blur for each Sidebar Profile.",
+      "title": "Sidebar looks",
+      "summary": "A look for each Sidebar Profile, and icons of your own.",
       "symbol": "paintpalette",
       "tile": "tileViolet",
       "tier": "more",
@@ -504,6 +504,13 @@
           "covers": {
             "settings": ["SidebarThemeEditor.editing", "SidebarThemeEditor.colorKind", "SidebarThemeEditor.customColor", "SidebarThemeEditor.opacity", "SidebarThemeEditor.blur"]
           }
+        },
+        {
+          "id": "sidebar-own-icons",
+          "revision": 1,
+          "title": "Icons of your own",
+          "body": "Right-click a folder or a saved link and choose Icon to give it an emoji or a built-in symbol, in place of the folder glyph or the site's icon. That helps when several sites share the same plain icon. Remove Icon in the same menu brings the usual one back.",
+          "cli": "betterlink sidebar icon set <id> --emoji 🧾"
         }
       ]
     },
