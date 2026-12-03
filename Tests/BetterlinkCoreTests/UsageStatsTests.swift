@@ -60,8 +60,8 @@ struct UsageStatsTests {
 
     @Test func oncePerUTCDay() {
         let d = fresh()
-        let now = Date(timeIntervalSince1970: 1_796_000_000)  // 2026-11-29 UTC
-        #expect(UsageStats.day(now) == "2026-11-29")
+        let now = Date(timeIntervalSince1970: 1_796_000_000)  // 2026-11-30 00:53 UTC
+        #expect(UsageStats.day(now) == "2026-11-30")
         #expect(UsageStats.isDue(now: now, defaults: d))
         UsageStats.markSent(now: now, defaults: d)
         #expect(!UsageStats.isDue(now: now.addingTimeInterval(3600), defaults: d))
