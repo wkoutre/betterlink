@@ -42,8 +42,8 @@ final class TabsModel: ObservableObject {
         guard hub == nil else { return }
         refreshExtension()
         // Brave or Dia set up before betterlink knew it reads Chrome's folder.
-        for b in Browser.known where b.hostsSidebar {
-            if let f = b.dataFolder, HostRegistration.repair(dataFolder: f, hostPath: Self.hostPath) { registrationVersion += 1 }
+        for b in Browser.known {
+            if let f = b.hostFolder, HostRegistration.repair(dataFolder: f, hostPath: Self.hostPath) { registrationVersion += 1 }
         }
         // The hub hands on a title or icon change once, then holds the rest
         // until `publish()` collects the lists: under churn the main thread
@@ -161,7 +161,7 @@ final class TabsModel: ObservableObject {
     nonisolated static func profileFolder(of s: BrowserSession) -> (browser: Browser, root: URL)? {
         guard let app = NSRunningApplication(processIdentifier: pid_t(s.browserPid)),
               let browser = app.bundleIdentifier.flatMap({ Browser.known(bundleId: $0) }),
-              let folder = browser.dataFolder else { return nil }
+              let folder = browser.hostFolder else { return nil }
         let root = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support").appendingPathComponent(folder)
         return (browser, root)
@@ -324,7 +324,7 @@ final class TabsModel: ObservableObject {
     }
 
     /// Every sidebar browser's data folder, for a file two browsers share.
-    nonisolated static var sharers: [String] { Browser.known.filter(\.hostsSidebar).compactMap(\.dataFolder) }
+    nonisolated static var sharers: [String] { Browser.known.compactMap(\.hostFolder) }
 
     /// Why Uninstall left the file: another browser reads the same one.
     nonisolated static func keptNote(_ b: Browser, _ others: [String]) -> String {
@@ -333,7 +333,7 @@ final class TabsModel: ObservableObject {
     }
 
     func state(_ b: Browser) -> HostRegistration.State {
-        guard let folder = b.dataFolder else { return .notInstalled }
+        guard let folder = b.hostFolder else { return .notInstalled }
         return HostRegistration.state(dataFolder: folder, hostPath: Self.hostPath)
     }
 
@@ -341,7 +341,7 @@ final class TabsModel: ObservableObject {
     func registrationChanged() { registrationVersion += 1 }
 
     func setRegistered(_ on: Bool, _ b: Browser) {
-        guard let folder = b.dataFolder else { return }
+        guard let folder = b.hostFolder else { return }
         do {
             if on { try HostRegistration.install(dataFolder: folder, hostPath: Self.hostPath) }
             else if case .keptFor(let others) = try HostRegistration.uninstall(dataFolder: folder, sharers: Self.sharers) {
