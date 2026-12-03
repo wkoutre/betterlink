@@ -359,6 +359,13 @@
           }
         },
         {
+          "id": "sidebar-drop-links",
+          "revision": 1,
+          "title": "Drop in links from pages and apps",
+          "body": "Drag a link from a web page, the address bar, Notes or Mail onto the Favorites or a folder to save it there, named by its title or its site. Dropped on the tabs, it opens as a new tab. Only web addresses are taken, never files.",
+          "cli": "betterlink sidebar add-link --url https://example.com --to favorites"
+        },
+        {
           "id": "sidebar-favorite-keys",
           "revision": 1,
           "title": "Go to a Favorite from the keyboard",

@@ -42,7 +42,7 @@ struct SidebarRowDrop: DropDelegate {
                           : .at(info.location.y, extent: size.height, canHold: canHold)
     }
 
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [SidebarDrag.type]) }
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: SidebarDrag.accepted) }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         let z = zone(info)
@@ -61,7 +61,7 @@ struct SidebarRowDrop: DropDelegate {
         let z = zone(info)
         target = nil
         guard allowed(z) else { return false }
-        let providers = info.itemProviders(for: [SidebarDrag.type])
+        let providers = info.itemProviders(for: SidebarDrag.accepted)
         guard !providers.isEmpty else { return false }
         SidebarDrag.keys(from: providers) { perform($0, z) }
         return true
@@ -118,7 +118,7 @@ struct DropRowModifier: ViewModifier {
         let measured = measured
         content
             .onGeometryChange(for: CGSize.self) { $0.size } action: { measured.size = $0 }
-            .onDrop(of: [SidebarDrag.type], delegate: SidebarRowDrop(id: id, size: { measured.size }, horizontal: horizontal,
+            .onDrop(of: SidebarDrag.accepted, delegate: SidebarRowDrop(id: id, size: { measured.size }, horizontal: horizontal,
                                                                     canHold: canHold, target: $target, allowed: allowed, perform: perform))
             .overlay { DropMarker(zone: target?.id == id ? target?.zone : nil, horizontal: horizontal, color: color) }
     }
@@ -144,6 +144,20 @@ struct DropSwap<Zone: View, Line: View>: View {
 extension SidebarDrag {
     /// The drag's type, for the drop targets.
     static let type = UTType(exportedAs: typeIdentifier)
+    /// What the drop targets take: the sidebar's own rows and tabs, and a link
+    /// dragged in from a web page, the address bar or another app (`DroppedLink`).
+    static let accepted: [UTType] = [type, .url, .plainText]
+
+    /// A link dragged in from outside, as a drop key: "betterlink-link:" then
+    /// the address, a space, and the title (one line; an address has no spaces).
+    static let linkPrefix = "betterlink-link:"
+    static func linkKey(_ l: SavedLink) -> String { linkPrefix + l.url + " " + l.title }
+    static func link(fromKey k: String) -> SavedLink? {
+        guard k.hasPrefix(linkPrefix) else { return nil }
+        let rest = k.dropFirst(linkPrefix.count)
+        let url = String(rest.prefix { $0 != " " })
+        return DroppedLink.link(url: url, text: nil, title: String(rest.dropFirst(url.count + 1)))
+    }
 
     /// What a drag of `key` hands over: the key under the sidebar's own type,
     /// for this process alone. Dropped on a web page or another app, there is
@@ -158,18 +172,55 @@ extension SidebarDrag {
     }
 
     /// The keys dropped, each in its provider's slot: several dropped at once
-    /// keep their order (review F3). Calls back on the main queue.
+    /// keep their order (review F3). A link from outside the sidebar becomes a
+    /// `linkKey`; anything else from outside (a file, text that isn't one web
+    /// address) gives none. Calls back on the main queue.
     static func keys(from providers: [NSItemProvider], then: @escaping ([String]) -> Void) {
         var keys = [String?](repeating: nil, count: providers.count)
         let group = DispatchGroup()
         let lock = NSLock()
+        func put(_ i: Int, _ k: String?) {
+            guard let k else { return }
+            lock.lock(); keys[i] = k; lock.unlock()
+        }
         for (i, p) in providers.enumerated() {
             group.enter()
-            _ = p.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, _ in
-                if let k = data.flatMap(key(from:)) { lock.lock(); keys[i] = k; lock.unlock() }
-                group.leave()
+            if p.hasItemConformingToTypeIdentifier(typeIdentifier) {
+                _ = p.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, _ in
+                    put(i, data.flatMap(key(from:)))
+                    group.leave()
+                }
+            } else {
+                outsideLink(p) { put(i, $0.map(linkKey)); group.leave() }
             }
         }
         group.notify(queue: .main) { then(keys.compactMap { $0 }) }
+    }
+
+    /// The web address a provider from another app carries, with its title
+    /// when the drag gave one (`public.url-name`, which browsers add to a
+    /// dragged link). Calls back once, on any queue.
+    private static func outsideLink(_ p: NSItemProvider, then: @escaping @Sendable (SavedLink?) -> Void) {
+        let nameType = "public.url-name"
+        func title(_ done: @escaping @Sendable (String?) -> Void) {
+            guard p.hasItemConformingToTypeIdentifier(nameType) else { return done(nil) }
+            _ = p.loadDataRepresentation(forTypeIdentifier: nameType) { data, _ in
+                done(data.flatMap { String(data: $0, encoding: .utf8) })
+            }
+        }
+        if p.canLoadObject(ofClass: URL.self) {
+            _ = p.loadObject(ofClass: URL.self) { url, _ in
+                let address = url?.absoluteString
+                if DroppedLink.link(url: address, text: nil, title: nil) == nil, p.canLoadObject(ofClass: String.self) {
+                    _ = p.loadObject(ofClass: String.self) { text, _ in then(DroppedLink.link(url: nil, text: text, title: nil)) }
+                    return
+                }
+                title { then(DroppedLink.link(url: address, text: nil, title: $0)) }
+            }
+        } else if p.canLoadObject(ofClass: String.self) {
+            _ = p.loadObject(ofClass: String.self) { text, _ in then(DroppedLink.link(url: nil, text: text, title: nil)) }
+        } else {
+            then(nil)
+        }
     }
 }

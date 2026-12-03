@@ -439,7 +439,7 @@ struct SidebarView: View {
             .background(RoundedRectangle(cornerRadius: DS.Radius.radiusSm, style: .continuous)
                 .strokeBorder(pal.textTertiary, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
             .contentShape(Rectangle())
-            .onDrop(of: [SidebarDrag.type], isTargeted: nil) { drop($0, at: spot, p, open) }
+            .onDrop(of: SidebarDrag.accepted, isTargeted: nil) { drop($0, at: spot, p, open) }
     }
 
     /// A drop on a zone or on the Favorites' empty space. The keys arrive
@@ -516,7 +516,7 @@ struct SidebarView: View {
         .animation(Motion.quick(reduceMotion), value: p.favorites.map(\.id))
         .animation(Motion.quick(reduceMotion), value: open.map(\.url))
         // Dropped on the grid's empty space: the end of the Favorites.
-        .onDrop(of: [SidebarDrag.type], isTargeted: nil) { drop($0, at: .favorites(p.favorites.count), p, open) }
+        .onDrop(of: SidebarDrag.accepted, isTargeted: nil) { drop($0, at: .favorites(p.favorites.count), p, open) }
     }
 
     // MARK: - Folders
@@ -1206,8 +1206,9 @@ struct SidebarView: View {
         key.hasPrefix("betterlink-saved:") ? UUID(uuidString: String(key.dropFirst("betterlink-saved:".count))) : nil
     }
 
-    /// Whether what is being dragged may land at `spot`: only the sidebar's
-    /// own drags, and only moves that would happen (review F4).
+    /// Whether what this sidebar is dragging may land at `spot`: only moves
+    /// that would happen (review F4). False while it drags nothing, so the
+    /// drop zones stay hidden.
     private func allowed(_ spot: SidebarProfile.Spot, _ p: SidebarProfile) -> Bool {
         guard let key = dragging else { return false }
         let keys = SidebarDrag.keys(in: key)
@@ -1266,7 +1267,10 @@ struct SidebarView: View {
     private func dropRow(_ id: UUID, horizontal: Bool = false, canHold: Bool, _ p: SidebarProfile, _ open: [BrowserTab],
                          spot: @escaping (DropZone) -> SidebarProfile.Spot) -> some ViewModifier {
         DropRowModifier(id: id, horizontal: horizontal, canHold: canHold, color: pal.accent, target: $dropTarget,
-                        allowed: { zone in allowed(spot(zone), p) }) { keys, zone in
+                        // A drag from outside this sidebar (`dragging` nil) is a link
+                        // from a page or another app, which can be saved anywhere; one
+                        // that turns out to hold no web address saves nothing.
+                        allowed: { zone in dragging == nil || allowed(spot(zone), p) }) { keys, zone in
             dragging = nil
             // The tabs as they are now: the row may have been drawn before the dragged one opened.
             _ = apply(keys, at: spot(zone), p, now()?.match.window?.tabs ?? open)
@@ -1283,8 +1287,9 @@ struct SidebarView: View {
         if keys.count > 1 {
             let saving = keys.compactMap { tab(forDragKey: $0, in: open) }
             let links = saving.map { Self.saved(sidebar.current($0)) }
+            let outside = keys.compactMap(SidebarDrag.link(fromKey:))
             var placed: [UUID] = []
-            edit(p.id) { placed = $0.place(keys.compactMap(Self.savedID), adding: links, at: spot) }
+            edit(p.id) { placed = $0.place(keys.compactMap(Self.savedID), adding: links + outside, at: spot) }
             for (t, l) in zip(saving, links) { holdIfSaved(t, l) }
             if !placed.isEmpty { animate { selection.clear() } }
             return !placed.isEmpty
@@ -1300,6 +1305,10 @@ struct SidebarView: View {
             } else if let id = Self.savedID(k) {
                 let at = next
                 edit(p.id) { let before = $0; $0.place(id, at: at); changed = $0 != before }
+            } else if let link = SidebarDrag.link(fromKey: k) {
+                // A link dragged in from a page or another app.
+                let at = next
+                edit(p.id) { let before = $0; $0.insert(link, at: at); changed = $0 != before }
             }
             guard changed else { continue }
             did = true
@@ -1612,11 +1621,18 @@ struct SidebarView: View {
         func dragged() -> BrowserTab? { dragging.flatMap { tab(forDragKey: $0, in: open) } }
         return DropRowModifier(id: id, horizontal: false, canHold: false, color: pal.accent, target: $dropTarget,
                                allowed: { zone in
+                                   // A link from outside the sidebar opens as a new tab.
+                                   if dragging == nil { return true }
                                    // Chrome keeps pinned tabs first: no drop across that line (review F1).
                                    guard m.session.can(.move), let t = dragged(), t.pinned == target.pinned else { return false }
                                    return TabMove.index(moving: t.index, nextTo: target.index, after: zone == .after) != nil
                                }) { keys, zone in
             dragging = nil
+            let outside = keys.flatMap(SidebarDrag.keys(in:)).compactMap(SidebarDrag.link(fromKey:))
+            if !outside.isEmpty {
+                for l in outside { tabs.open(l.url, in: m.session, windowId: m.window?.id) }
+                return
+            }
             guard let t = keys.lazy.compactMap({ tab(forDragKey: $0, in: open) }).first,
                   let to = TabMove.index(moving: t.index, nextTo: target.index, after: zone == .after) else { return }
             tabs.move(t, to: to, in: m.session, windowId: m.window?.id)
