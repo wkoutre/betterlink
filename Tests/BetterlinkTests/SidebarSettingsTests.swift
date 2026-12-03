@@ -17,7 +17,7 @@ struct SidebarSettingsTests {
         #expect(s.browsers == nil)
         #expect(!s.enabled)
         #expect(s.side == .right)
-        #expect(s.takeOverTabs && s.peekOnEdge && !s.switchToOpenTab)
+        #expect(s.takeOverTabs && s.peekOnEdge && !s.switchToOpenTab && !s.newTabsFirst)
         #expect(s.shortcut == .sidebarDefault && s.findShortcut == .findTabDefault)
     }
 
@@ -32,12 +32,13 @@ struct SidebarSettingsTests {
         d.set(false, forKey: "sidebar.takeOverTabs")
         d.set(false, forKey: "sidebar.peek")
         d.set(true, forKey: RoutedTab.defaultsKey)
+        d.set(true, forKey: "sidebar.newTabsFirst")
         let s = SidebarSettings.load(d)
         // What the app does next (save()) can't change what was read.
         d.set(false, forKey: "sidebar.enabled")
         #expect(s.enabled)
         #expect(s.browsers == ["com.google.Chrome"])
         #expect(s.side == .left)
-        #expect(!s.takeOverTabs && !s.peekOnEdge && s.switchToOpenTab)
+        #expect(!s.takeOverTabs && !s.peekOnEdge && s.switchToOpenTab && s.newTabsFirst)
     }
 }

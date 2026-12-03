@@ -137,6 +137,10 @@ struct TourControlView: View {
             row("Bring an open tab forward for a link from another app.") {
                 toggle("Switch to a tab that has the link", $sidebar.switchToOpenTab)
             }
+        case .newTabsFirst:
+            row("Open new tabs under the pinned tabs, at the top of the list.") {
+                toggle("Open new tabs at the top", $sidebar.newTabsFirst)
+            }
         case .chooseSyncFolder: chooseSyncFolder
         case .installCommand: installCommand
         case .askDiaAutomation: askDiaAutomation

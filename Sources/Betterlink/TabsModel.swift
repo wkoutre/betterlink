@@ -55,10 +55,12 @@ final class TabsModel: ObservableObject {
                 let ok = m.ok == true
                 DispatchQueue.main.async {
                     if let tab = m.tabId { SidebarHoldsModel.shared.opened(command: id, tab: tab) }
-                    self?.answered(command: id, ok: ok)
+                    self?.answered(command: id, ok: ok, tab: m.tabId)
                 }
             } else if m.type == "event", m.kind == "tabRemoved", m.isWindowClosing != true, let tab = m.tabId {
                 DispatchQueue.main.async { SidebarHoldsModel.shared.closed(tab: tab, socketPath: path) }
+            } else if m.type == "event", m.kind == "tabCreated", let tab = m.tab, NewTabsFirst.isNewTabPage(tab.url) {
+                DispatchQueue.main.async { self?.created(tab, socketPath: path) }
             }
             if m.type == "event", m.kind == "windowFocused" {
                 DragTrace.log("focus: the extension says window \(m.windowId ?? -1) has it (\(path))")
@@ -272,7 +274,11 @@ final class TabsModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.transfers.gaveUp(command: id) }
     }
 
-    private func answered(command: String, ok: Bool) {
+    private func answered(command: String, ok: Bool, tab: Int?) {
+        if let top = toTop.removeValue(forKey: command) {
+            if ok, let tab { hub?.send(.move(tab, to: top.index), to: top.socketPath) }
+            return
+        }
         if let otherwise = routedSwitches.removeValue(forKey: command) {
             if !ok { otherwise() }
             return
@@ -344,8 +350,33 @@ final class TabsModel: ObservableObject {
         }
     }
 
+    /// The New Tab field's open. With New tabs at the top on, the tab it
+    /// makes goes under the window's pinned tabs once the browser says which
+    /// it is (the open's ack).
     func open(_ text: String, in s: BrowserSession, windowId: Int? = nil) {
-        hub?.send(.open(Self.normalize(text), windowId: windowId), to: s.socketPath)
+        let cmd = Command.open(Self.normalize(text), windowId: windowId)
+        if let windowId, newTabsFirst(in: s) {
+            toTop[cmd.id] = (s.socketPath, NewTabsFirst.pinned(in: s.store, window: windowId))
+        }
+        hub?.send(cmd, to: s.socketPath)
+    }
+
+    /// The New Tab field's opens waiting for their tab, to move it to the top (#39).
+    private var toTop: [String: (socketPath: String, index: Int)] = [:]
+
+    private func newTabsFirst(in s: BrowserSession) -> Bool {
+        let sidebar = SidebarController.shared
+        return sidebar.enabled && sidebar.newTabsFirst && s.can(.move)
+    }
+
+    /// The browser opened a new tab page (⌘T, its +): with New tabs at the
+    /// top on, it goes under its window's pinned tabs. A tab a link opened
+    /// isn't one, so it stays beside its page.
+    private func created(_ tab: TabSyncCore.Tab, socketPath: String) {
+        guard let s = sessions.first(where: { $0.socketPath == socketPath }), newTabsFirst(in: s),
+              let index = NewTabsFirst.index(for: tab, pinnedInWindow: NewTabsFirst.pinned(in: s.store, window: tab.windowId))
+        else { return }
+        hub?.send(.move(tab.id, to: index), to: socketPath)
     }
     /// Sends any command to a browser; its id comes back for matching the ack.
     /// The tab actions built on this are in TabActions.swift.

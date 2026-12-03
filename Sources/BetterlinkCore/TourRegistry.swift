@@ -22,6 +22,7 @@ public enum TourControl: String, CaseIterable, Sendable {
     case allowAccessibility
     case showSidebar
     case switchToOpenTab
+    case newTabsFirst
     case sidebarTheme
     case chooseSyncFolder
     case installCommand
@@ -263,8 +264,8 @@ public enum TourRegistry {
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink sidebar settings set --saveTabShortcut cmd+d --recentBackShortcut ctrl+j", cliWhy: nil),
         ]),
-        TourTopic(id: "sidebar-groups", title: "Tab groups and names",
-                  summary: "Chrome's tab groups, and names of your own for tabs.",
+        TourTopic(id: "sidebar-groups", title: "Tab groups, names and order",
+                  summary: "Chrome's tab groups, names of your own for tabs, and where new tabs go.",
                   symbol: "rectangle.stack", tile: .accent, tier: .more, page: "tabs", steps: [
             TourStep(id: "sidebar-groups", revision: 1,
                      title: "Chrome's tab groups, in the sidebar",
@@ -278,6 +279,12 @@ public enum TourRegistry {
                      changed: nil, symbol: "rectangle.stack",
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink tabs rename --tab 12 --name \"Prod dashboard\"", cliWhy: nil),
+            TourStep(id: "sidebar-new-first", revision: 1,
+                     title: "New tabs at the top",
+                     body: "Turn this on and a tab you open as a new tab, with Command T, the browser's plus button or the sidebar's New Tab row, goes to the top of the list under the pinned tabs, in the browser's own tab order too. A tab a link opens stays beside its page.",
+                     changed: nil, symbol: "rectangle.stack",
+                     status: nil, control: .newTabsFirst, requires: .sidebarBrowser,
+                     cli: "betterlink sidebar settings set --newTabsFirst on", cliWhy: nil),
         ]),
         TourTopic(id: "sidebar-reach", title: "The sidebar out of the way",
                   summary: "Keep it hidden and still reach it.",
