@@ -593,12 +593,12 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
     run: () => core('tabs.extension'),
   })
   .command('helpers', {
-    description: 'Each installed browser the sidebar can attach to, whether its tab helper is set up, and which of its profiles have the Tabs extension connected',
+    description: "Each installed browser the sidebar can attach to, whether its tab helper is set up (for Safari, whether its extension is on), and which of its profiles have the Tabs extension connected",
     run: () => core('tabs.helper.list'),
   })
   .command('setup', {
     description:
-      "Set up a browser's tab helper: writes one file into the browser's NativeMessagingHosts folder (for Brave and Dia, into Chrome's too, which they read) so it can start betterlink's helper (the Sidebar page's Set Up)",
+      "Set up a browser's tab helper: writes one file into the browser's NativeMessagingHosts folder (for Brave and Dia, into Chrome's too, which they read) so it can start betterlink's helper (the Sidebar page's Set Up). For Safari it opens Safari Settings at the betterlink Tabs extension, which only you can turn on",
     options: z.object({
       browser: z.string().describe('Browser name ("Google Chrome") or bundle id, from tabs helpers'),
       remove: onOff('remove the file instead (the Sidebar page\'s Uninstall)').optional(),

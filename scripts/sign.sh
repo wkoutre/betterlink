@@ -23,6 +23,23 @@ APP=dist/betterlink.app
 # an offline build would fail to sign.
 TS=--timestamp=none
 if [ "$MODE" = --release ]; then TS=--timestamp; fi
+APPEX="$APP/Contents/PlugIns/betterlink-tabs.appex"
+
+# The app group the app and its Safari extension share (SafariRelay): the
+# certificate's team id, then the app's bundle id. The team is the one in
+# parentheses in the identity's name.
+team() {
+  security find-identity -v -p codesigning 2>/dev/null | grep -F "$ID" | sed -n 's/.*(\([A-Z0-9]\{10\}\))".*/\1/p' | head -1
+}
+
+# Writes <base entitlements> plus the app group to a temporary file, prints its path.
+with_group() {
+  out=$(mktemp -t betterlink-entitlements)
+  cp "$1" "$out"
+  /usr/libexec/PlistBuddy -c "Add :com.apple.security.application-groups array" \
+    -c "Add :com.apple.security.application-groups:0 string $2.com.wkoutre.betterlink" "$out" >/dev/null
+  echo "$out"
+}
 
 sign() {
   # Sparkle comes signed by its own team; the hardened runtime only loads code
@@ -44,9 +61,18 @@ sign() {
   # The Tabs host a browser launches over native messaging: plain Swift, no entitlements.
   codesign --force $TS --options runtime \
     --sign "$ID" "$APP/Contents/Helpers/betterlink-tabhost"
+  TEAM=$(team)
+  if [ -z "$TEAM" ]; then echo "No team id in the name of signing identity $ID." >&2; return 1; fi
+  APPEX_ENT=$(with_group scripts/safari-extension.entitlements "$TEAM")
+  APP_ENT=$(with_group scripts/app.entitlements "$TEAM")
+  # Safari's app extension: sandboxed, in the app group with the app.
   codesign --force $TS --options runtime \
-    --entitlements scripts/app.entitlements \
+    --entitlements "$APPEX_ENT" \
+    --sign "$ID" "$APPEX"
+  codesign --force $TS --options runtime \
+    --entitlements "$APP_ENT" \
     --sign "$ID" "$APP"
+  rm -f "$APPEX_ENT" "$APP_ENT"
   codesign --verify --deep --strict --verbose=2 "$APP"
 }
 
@@ -57,6 +83,10 @@ if [ "$MODE" = --release ] || [ "$MODE" = --strict ]; then
 elif sh "$SELF" "$ID" --strict; then
   echo "Signed $APP with $ID"
 else
-  echo "Couldn't sign $APP with $ID (is the keychain locked?). Signing it ad hoc instead: it runs, but macOS will ask for its permissions again." >&2
+  echo "Couldn't sign $APP with $ID (is the keychain locked?). Signing it ad hoc instead: it runs, but macOS will ask for its permissions again, and Safari's extension can't reach it." >&2
+  # --deep signs the nested parts without entitlements: the app extension
+  # needs its sandbox back, then the app is sealed around it again.
   codesign --force --deep --sign - "$APP"
+  codesign --force --sign - --entitlements scripts/safari-extension.entitlements "$APPEX"
+  codesign --force --sign - "$APP"
 fi

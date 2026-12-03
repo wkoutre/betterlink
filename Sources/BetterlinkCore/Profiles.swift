@@ -82,12 +82,47 @@ public struct Browser: Equatable, Hashable, Sendable, Identifiable {
 
     public static func known(bundleId: String) -> Browser? { known.first { $0.bundleId == bundleId } }
 
-    /// Whether the sidebar can attach to this browser: the Tabs extension and
-    /// its host work in the Chromium family (Safari has no extension yet).
-    public var hostsSidebar: Bool { family == .chromium && dataFolder != nil }
+    /// How the Tabs extension in a browser reaches betterlink.
+    public enum TabRoute: Equatable, Sendable {
+        /// A Chromium browser starts betterlink-tabhost over native messaging,
+        /// from the helper file betterlink writes into the browser's data
+        /// folder (`HostRegistration`); profiles are read from that folder.
+        case nativeHost(dataFolder: String)
+        /// Safari runs the extension that ships inside betterlink.app (an app
+        /// extension) and has no helper file or profile folder: the app relays
+        /// its messages itself (`SafariRelay`).
+        case safariExtension
+    }
+
+    /// The bundle id of the one browser whose extension rides in the app.
+    public static let safariBundleId = "com.apple.Safari"
+
+    /// How this browser's Tabs extension reaches betterlink, or nil when it
+    /// has none (Firefox, Arc).
+    public var tabRoute: TabRoute? {
+        if family == .chromium, let dataFolder { return .nativeHost(dataFolder: dataFolder) }
+        if bundleId == Self.safariBundleId { return .safariExtension }
+        return nil
+    }
+
+    /// The helper file's data folder, for a browser that starts the tab helper.
+    public var hostFolder: String? {
+        if case .nativeHost(let f) = tabRoute { return f }
+        return nil
+    }
+
+    /// Whether the sidebar can attach to this browser: it has a Tabs extension
+    /// that reaches betterlink (`tabRoute`).
+    public var hostsSidebar: Bool { tabRoute != nil }
+
+    /// Whether the sidebar attaches to this browser before anyone picks: the
+    /// Chromium browsers. Safari is on every Mac and its extension is off
+    /// until a person turns it on, so it waits for its Attach switch:
+    /// otherwise every Safari window would get an empty sidebar.
+    public var attachesByDefault: Bool { hostFolder != nil }
 
     /// Of `bundleIds`, the browsers the sidebar can attach to. A saved list
-    /// from before Safari was dropped may still name it.
+    /// may name one that can't (Firefox, an unknown id).
     public static func sidebarHosts(_ bundleIds: some Sequence<String>) -> Set<String> {
         Set(bundleIds.filter { known(bundleId: $0)?.hostsSidebar == true })
     }

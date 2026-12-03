@@ -39,11 +39,20 @@ public struct WindowKinds: Equatable, Sendable {
 
         /// Whether an element of this role is where a browser keeps a
         /// window's tabs: a tab group (Chrome, Brave: across the top, in a
-        /// column or the column collapsed), or a list (Dia 1.58 keeps its
+        /// column or the column collapsed), a list (Dia 1.58 keeps its
         /// tabs, AXRadioButton/AXTabButton, in an AXList/AXCollectionList in
-        /// its sidebar, with no tab group anywhere). Only a list with a tab in
-        /// it counts: a list can hold anything.
-        public static func holdsTabs(role: String) -> Bool { role == "AXTabGroup" || role == "AXList" }
+        /// its sidebar, with no tab group anywhere), or an opaque provider
+        /// group (Safari 27's tab bar: AXOpaqueProviderGroup, subrole
+        /// AXOpaqueProviderList, role description "tab group", holding its
+        /// tabs as AXRadioButton/AXTabButton; its AXTabGroup is the page
+        /// area and holds no tabs). Only a list or a provider group with a
+        /// tab in it counts: either can hold anything.
+        public static func holdsTabs(role: String) -> Bool {
+            role == "AXTabGroup" || role == "AXList" || role == opaqueProviderGroup
+        }
+
+        /// Safari's tab bar (`holdsTabs(role:)`). Not a constant AppKit names.
+        public static let opaqueProviderGroup = "AXOpaqueProviderGroup"
     }
 
     public enum Kind: Equatable, Sendable {
@@ -84,6 +93,11 @@ public struct WindowKinds: Equatable, Sendable {
 
     private struct Seen: Equatable, Sendable {
         var tabs = false
+        /// Its last look showed a group of tabs with no tab in it: a window
+        /// meant to hold tabs that shows none (Safari hides its tab bar while
+        /// a window has one tab; a Chromium window still opening). Looks
+        /// can't tell it, so it is never looked out: the browser's word does.
+        var emptyGroup = false
         /// Looks without tabs since the browser was seen with some.
         var looks = 0
         var word: Word?
@@ -100,6 +114,7 @@ public struct WindowKinds: Equatable, Sendable {
         for (window, r) in readings {
             var s = seen[window] ?? Seen()
             if r.holdsTabs { s.tabs = true; tabsSeen = true }
+            s.emptyGroup = r.tabGroups > 0 && !r.holdsTabs
             seen[window] = s
         }
         // A look from before the browser was seen with tabs said nothing
@@ -120,7 +135,8 @@ public struct WindowKinds: Equatable, Sendable {
     public mutating func waited(_ window: UInt32) { seen[window, default: Seen()].waited = true }
 
     /// Looked at as often as a window is, and never seen with tabs.
-    private static func lookedOut(_ s: Seen) -> Bool { !s.tabs && s.looks > waits.count }
+    /// One with an empty group of tabs never is (`Seen.emptyGroup`).
+    private static func lookedOut(_ s: Seen) -> Bool { !s.tabs && !s.emptyGroup && s.looks > waits.count }
 
     private mutating func distrustTabsIfTheyMislead() {
         if seen.values.contains(where: { $0.word == .normal && Self.lookedOut($0) }) { tabsMislead = true }
@@ -137,7 +153,7 @@ public struct WindowKinds: Equatable, Sendable {
         // What the window itself shows outweighs a pairing that says popup.
         if s.tabs || s.word == .normal { return .browser }
         if s.word == .other { return .notBrowser }
-        if readable { return Self.lookedOut(s) ? .notBrowser : .unknown }
+        if readable, !s.emptyGroup { return Self.lookedOut(s) ? .notBrowser : .unknown }
         return listening && !s.waited ? .unknown : .browser
     }
 
@@ -147,16 +163,17 @@ public struct WindowKinds: Equatable, Sendable {
     /// shows whether tabs can be trusted here.
     public func wait(for window: UInt32) -> TimeInterval? {
         let s = seen[window] ?? Seen()
-        guard readable, !s.tabs, s.word != .other, !Self.lookedOut(s) else { return nil }
+        guard readable, !s.tabs, s.word != .other, !Self.lookedOut(s), s.looks <= Self.waits.count else { return nil }
         return s.looks == 0 ? 0 : Self.waits[s.looks - 1]
     }
 
     /// Whether the window is not known yet for want of the browser's word
-    /// alone: no look will tell, and `wordWait` after it appeared it counts
-    /// as a browser window (`waited`).
+    /// alone: no look will tell (tabs can't tell this browser's windows
+    /// apart, or this window shows an empty group of tabs), and `wordWait`
+    /// after it appeared it counts as a browser window (`waited`).
     public func awaitsWord(_ window: UInt32) -> Bool {
         let s = seen[window] ?? Seen()
-        return !readable && listening && !s.tabs && s.word == nil && !s.waited
+        return (!readable || s.emptyGroup) && listening && !s.tabs && s.word == nil && !s.waited
     }
 
     /// Whether a look at a window that an event merely lists is of use: not

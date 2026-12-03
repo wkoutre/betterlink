@@ -1,4 +1,6 @@
 import AppKit
+import os
+import SafariServices
 import BetterlinkCore
 import TabSyncCore
 
@@ -93,7 +95,9 @@ extension AgentCommand {
     // MARK: The tab helper (the Sidebar page's Set Up)
 
     private static func helperState(_ b: Browser) -> String {
-        guard let folder = b.dataFolder else { return "notSetUp" }
+        // Safari's extension rides in the app: nothing to set up but turning it on.
+        if b.tabRoute == .safariExtension { return safariState() }
+        guard let folder = b.hostFolder else { return "notSetUp" }
         switch HostRegistration.state(dataFolder: folder, hostPath: TabsModel.hostPath) {
         case .installed: return "setUp"
         case .notInstalled: return "notSetUp"
@@ -127,15 +131,32 @@ extension AgentCommand {
                 "extension": c.state.rawValue,
                 "profiles": c.profiles.map { ["profile": $0.name ?? NSNull(), "version": $0.version ?? NSNull(), "outdated": $0.needsReload] as [String: Any] },
             ]
-            if let line = c.line(browser: b.name, helperSetUp: helper == "setUp") { row["status"] = line }
+            if b.tabRoute == .safariExtension {
+                row["status"] = safariStatus(helper, connected: c.profiles.count)
+            } else if let line = c.line(browser: b.name, helperSetUp: helper == "setUp") { row["status"] = line }
             return row
         }
+    }
+
+    /// Whether Safari has the extension that ships in this app turned on:
+    /// "on", "off", "notFound" (Safari doesn't list it), or "unsigned" (an
+    /// ad-hoc build, which Safari's extension can't reach).
+    static func safariState() -> String {
+        guard SafariBridge.team != nil else { return "unsigned" }
+        let done = DispatchSemaphore(value: 0)
+        let result = OSAllocatedUnfairLock(initialState: "notFound")
+        SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier: SafariBridge.extensionId) { state, error in
+            if error == nil, let state { result.withLock { $0 = state.isEnabled ? "on" : "off" } }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 2)
+        return result.withLock { $0 }
     }
 
     /// The name of the browser profile a connection runs in, as the app finds
     /// it (TabsModel.lookUpProfiles), or nil.
     private static func profileName(_ s: BrowserSession, _ b: Browser) -> String? {
-        guard let instance = s.instance, let folder = b.dataFolder else { return nil }
+        guard let instance = s.instance, let folder = b.hostFolder else { return nil }
         let root = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support").appendingPathComponent(folder)
         guard let dir = ProfileLocator.directory(instance: instance, dataFolder: root) else { return nil }
@@ -152,9 +173,10 @@ extension AgentCommand {
         guard let browser = Browser.known.first(where: { $0.bundleId.lowercased() == wanted.lowercased() || $0.name.lowercased() == wanted.lowercased() }) else {
             return AgentResponseJSON.failure("No browser \"\(wanted)\" betterlink knows (browsers list).")
         }
-        guard browser.hostsSidebar, let folder = browser.dataFolder else {
-            return AgentResponseJSON.failure("The sidebar can't attach to \(browser.name): it works with Chromium browsers.")
+        guard browser.hostsSidebar else {
+            return AgentResponseJSON.failure("The sidebar can't attach to \(browser.name): it works with Chromium browsers and Safari.")
         }
+        guard let folder = browser.hostFolder else { return setUpSafari(input) }
         // The file goes into the browser's own folder, which a temporary
         // settings folder doesn't move: a test or a dev build would repoint
         // the installed betterlink's helper at itself.
@@ -181,6 +203,49 @@ extension AgentCommand {
             "browser": browser.name, "bundleId": browser.bundleId, "helper": helperState(browser),
             "next": remove ? (kept ?? "Removed. The Tabs extension in \(browser.name) can no longer reach betterlink.")
                            : "Add the Tabs extension in \(browser.name), once per browser profile (tabs extension says how), then restart the extension or the browser.",
+        ])
+    }
+
+    /// What `tabs helpers` says under Safari.
+    private static func safariStatus(_ state: String, connected: Int) -> String {
+        switch state {
+        case "unsigned": return "This betterlink is signed ad hoc, so Safari's extension can't reach it. Safari needs a signed betterlink."
+        case "notFound": return "Safari doesn't list betterlink Tabs yet. Open betterlink from Applications once, then run tabs setup --browser Safari."
+        case "off": return "Turn on betterlink Tabs in Safari Settings, Extensions (tabs setup --browser Safari opens it), and set it to Always Allow on Every Website."
+        default:
+            return connected == 0 ? "On in Safari. It connects while betterlink and Safari are open, once it is allowed on every website."
+                                  : "Connected in \(connected) Safari profile\(connected == 1 ? "" : "s")."
+        }
+    }
+
+    /// `tabs setup --browser Safari`: there is no file to write, and only a
+    /// person can turn an extension on in Safari, so this opens Safari
+    /// Settings at the extension and says what to do there.
+    private static func setUpSafari(_ input: [String: Any]) -> Data {
+        var remove = false
+        if let v = input["remove"] {
+            guard let n = v as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return AgentResponseJSON.failure("remove must be true or false.") }
+            remove = n.boolValue
+        }
+        let state = safariState()
+        if state == "unsigned" {
+            return AgentResponseJSON.failure("This betterlink is signed ad hoc, so Safari's extension can't reach it. Safari needs a signed betterlink.")
+        }
+        let done = DispatchSemaphore(value: 0)
+        let failure = OSAllocatedUnfairLock<String?>(initialState: nil)
+        SFSafariApplication.showPreferencesForExtension(withIdentifier: SafariBridge.extensionId) { error in
+            if let error { failure.withLock { $0 = error.localizedDescription } }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 10)
+        if let why = failure.withLock({ $0 }) {
+            return AgentResponseJSON.failure("Couldn't open Safari Settings at betterlink Tabs: \(why). Open betterlink from Applications once, then try again.")
+        }
+        return AgentResponseJSON.success([
+            "browser": "Safari", "bundleId": Browser.safariBundleId, "helper": state,
+            "next": remove
+                ? "Safari Settings is open at Extensions. Turn off betterlink Tabs there: only you can, betterlink can't do it for you."
+                : "Safari Settings is open at Extensions. Turn on betterlink Tabs, then set it to Always Allow on Every Website. Only you can turn it on: betterlink can't do it for you.",
         ])
     }
 
@@ -634,7 +699,7 @@ extension AgentCommand {
             "readsWindowCorners": WindowServer.readsCorners,
             "browsers": (d.array(forKey: "sidebar.browsers") as? [String]).map { Browser.sidebarHosts($0).sorted() }
                 // Until changed, every installed browser the sidebar can attach to (SidebarController.defaultBrowsers).
-                ?? Browser.known.filter { $0.hostsSidebar
+                ?? Browser.known.filter { $0.attachesByDefault
                     && NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleId) != nil }.map(\.bundleId).sorted(),
         ]
     }
@@ -673,7 +738,7 @@ extension AgentCommand {
                     return AgentResponseJSON.failure("No browser \"\(b)\" betterlink knows (browsers list).")
                 }
                 guard known.hostsSidebar else {
-                    return AgentResponseJSON.failure("The sidebar can't attach to \(known.name): it works with Chromium browsers.")
+                    return AgentResponseJSON.failure("The sidebar can't attach to \(known.name): it works with Chromium browsers and Safari.")
                 }
                 ids.append(known.bundleId)
             }

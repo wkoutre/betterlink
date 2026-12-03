@@ -1,0 +1,219 @@
+import Foundation
+import Testing
+@testable import TabSyncCore
+#if canImport(Darwin)
+import Darwin
+#endif
+
+/// The relay that stands in for betterlink-tabhost for Safari (`SafariRelay`):
+/// each copy of the extension gets a host socket that greets an app as the
+/// tab helper does, and the app's commands reach the right copy.
+@Suite(.serialized)
+struct SafariRelayTests {
+    /// A short folder: a socket's path must fit in 104 bytes.
+    final class Place {
+        let dir: String
+        init() {
+            dir = "/tmp/blsr-\(UUID().uuidString.prefix(8))"
+            try? FileManager.default.createDirectory(atPath: dir + "/hosts", withIntermediateDirectories: true)
+        }
+        var group: String { dir + "/tabs.sock" }
+        var hosts: String { dir + "/hosts" }
+        deinit { try? FileManager.default.removeItem(atPath: dir) }
+    }
+
+    /// What the relay hands the app's side, by instance.
+    final class Commands: @unchecked Sendable {
+        private let lock = NSLock()
+        private var got: [(String, [String: Any])] = []
+        func add(_ instance: String, _ line: Data) {
+            let obj = (try? JSONSerialization.jsonObject(with: line) as? [String: Any]) ?? [:]
+            lock.withLock { got.append((instance, obj)) }
+        }
+        var all: [(String, [String: Any])] { lock.withLock { got } }
+        func wait(for n: Int) -> [(String, [String: Any])] {
+            for _ in 0..<200 where all.count < n { usleep(10_000) }
+            return all
+        }
+    }
+
+    func relay(_ p: Place, _ c: Commands) -> SafariRelay {
+        SafariRelay(groupSocketPath: p.group, hostDirectory: p.hosts, safariPid: { 4242 }, onCommand: { c.add($0, $1) })
+    }
+
+    func request(_ instance: String, _ messages: [[String: Any]]) -> Data {
+        try! JSONSerialization.data(withJSONObject: ["instance": instance, "messages": messages])
+    }
+
+    /// Reads lines from a connected socket until `n` came or a second passed.
+    func lines(_ fd: Int32, _ n: Int) -> [[String: Any]] {
+        var tv = timeval(tv_sec: 1, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        var dec = LineDecoder(), out: [[String: Any]] = []
+        var buf = [UInt8](repeating: 0, count: 65536)
+        while out.count < n {
+            let r = read(fd, &buf, buf.count)
+            if r <= 0 { break }
+            for l in dec.feed(Data(buf[0..<r])) {
+                out.append((try? JSONSerialization.jsonObject(with: l) as? [String: Any]) ?? [:])
+            }
+        }
+        return out
+    }
+
+    @Test func eachCopyGetsItsOwnHostSocket() throws {
+        let p = Place(), c = Commands(), r = relay(p, c)
+        defer { r.stop() }
+        #expect(r.receive(request("betterlink-instance-aaa", [["type": "event", "kind": "tabActivated", "seq": 1]]))["ok"] as? Bool == true)
+        #expect(r.receive(request("betterlink-instance-bbb", [["type": "event", "kind": "tabActivated", "seq": 1]]))["ok"] as? Bool == true)
+        #expect(r.instances == ["betterlink-instance-aaa", "betterlink-instance-bbb"])
+        let a = try #require(r.hostSocketPath("betterlink-instance-aaa"))
+        let b = try #require(r.hostSocketPath("betterlink-instance-bbb"))
+        #expect(a != b)
+        #expect(a.hasPrefix(p.hosts + "/safari-") && a.hasSuffix(".sock"))
+
+        // An app on A's socket hears A's messages only.
+        let fd = connectUnix(a)
+        #expect(fd >= 0)
+        defer { close(fd) }
+        _ = lines(fd, 1) // the host's hello
+        _ = r.receive(request("betterlink-instance-bbb", [["type": "event", "kind": "tabRemoved", "seq": 2]]))
+        _ = r.receive(request("betterlink-instance-aaa", [["type": "event", "kind": "tabCreated", "seq": 2],
+                                                           ["type": "event", "kind": "tabUpdated", "seq": 3]]))
+        let got = lines(fd, 2)
+        #expect(got.map { $0["kind"] as? String } == ["tabCreated", "tabUpdated"])
+    }
+
+    @Test func anAppIsGreetedLikeTheTabHelperGreetsIt() throws {
+        let p = Place(), c = Commands(), r = relay(p, c)
+        defer { r.stop() }
+        _ = r.receive(request("betterlink-instance-aaa", [["type": "hello", "protocol": 1, "extension": "0.4.0", "instance": "betterlink-instance-aaa"]]))
+        let fd = connectUnix(try #require(r.hostSocketPath("betterlink-instance-aaa")))
+        defer { close(fd) }
+        let greet = lines(fd, 2)
+        #expect(greet.count == 2)
+        #expect(greet.first?["type"] as? String == "host")
+        #expect(greet.first?["browser"] as? String == "Safari")
+        #expect(greet.first?["browserPid"] as? Int == 4242)
+        #expect(greet.first?["pid"] as? Int == Int(getpid()))
+        // The extension's hello, replayed, so the app knows its ops and instance.
+        #expect(greet.last?["type"] as? String == "hello")
+        #expect(greet.last?["extension"] as? String == "0.4.0")
+        // And a snapshot asked of that copy for the new app.
+        let asked = c.wait(for: 1)
+        #expect(asked.count == 1)
+        #expect(asked.first?.0 == "betterlink-instance-aaa")
+        #expect(asked.first?.1["op"] as? String == "snapshot")
+        #expect(asked.first?.1["type"] as? String == "cmd")
+    }
+
+    @Test func anAppsCommandsGoToItsCopyOnly() throws {
+        let p = Place(), c = Commands(), r = relay(p, c)
+        defer { r.stop() }
+        _ = r.receive(request("betterlink-instance-aaa", []))
+        _ = r.receive(request("betterlink-instance-bbb", []))
+        let fd = connectUnix(try #require(r.hostSocketPath("betterlink-instance-bbb")))
+        defer { close(fd) }
+        _ = lines(fd, 1)
+        _ = c.wait(for: 1) // the snapshot asked on connect
+        var out = Data(#"{"type":"cmd","id":"x1","op":"close","tabId":7,"t":1}"#.utf8); out.append(0x0A)
+        out.append(Data(#"{"type":"ack","id":"nope"}"#.utf8)); out.append(0x0A) // not a command: dropped
+        out.append(Data("not json\n".utf8))
+        out.append(Data(#"{"type":"cmd","id":"x2","op":"activate","tabId":8,"t":2}"#.utf8)); out.append(0x0A)
+        #expect(write(fd, [UInt8](out), out.count) == out.count)
+        let got = c.wait(for: 3)
+        #expect(got.count == 3)
+        #expect(got.dropFirst().map(\.0) == ["betterlink-instance-bbb", "betterlink-instance-bbb"])
+        #expect(got.dropFirst().map { $0.1["id"] as? String } == ["x1", "x2"])
+    }
+
+    @Test func closingTheHostsRemovesTheirSocketsAndEndsTheApps() throws {
+        let p = Place(), c = Commands(), r = relay(p, c)
+        defer { r.stop() }
+        _ = r.receive(request("betterlink-instance-aaa", []))
+        let path = try #require(r.hostSocketPath("betterlink-instance-aaa"))
+        let fd = connectUnix(path)
+        defer { close(fd) }
+        _ = lines(fd, 1)
+        r.closeHosts()
+        #expect(!FileManager.default.fileExists(atPath: path))
+        #expect(r.instances.isEmpty)
+        var buf = [UInt8](repeating: 0, count: 16)
+        #expect(read(fd, &buf, buf.count) == 0) // the app sees the session end
+        // The copy's next message opens a socket again.
+        _ = r.receive(request("betterlink-instance-aaa", []))
+        #expect(r.hostSocketPath("betterlink-instance-aaa") != nil)
+    }
+
+    @Test func aRequestItCantReadIsRefused() {
+        let p = Place(), c = Commands(), r = relay(p, c)
+        defer { r.stop() }
+        #expect(r.receive(Data("nope".utf8))["ok"] as? Bool == false)
+        #expect(r.receive(request("../../etc", []))["ok"] as? Bool == false)
+        #expect(r.receive(try! JSONSerialization.data(withJSONObject: ["instance": "betterlink-instance-a"]))["ok"] as? Bool == false)
+        #expect(r.instances.isEmpty)
+    }
+
+    @Test func theGroupSocketAnswersEachRequest() throws {
+        let p = Place(), c = Commands(), r = relay(p, c)
+        defer { r.stop() }
+        #expect(r.start() == .listening)
+        let fd = connectUnix(p.group)
+        #expect(fd >= 0)
+        defer { close(fd) }
+        var line = request("betterlink-instance-aaa", [["type": "event", "kind": "tabActivated", "seq": 1]]); line.append(0x0A)
+        #expect(write(fd, [UInt8](line), line.count) == line.count)
+        let answer = lines(fd, 1)
+        #expect(answer.first?["ok"] as? Bool == true)
+        #expect(r.instances == ["betterlink-instance-aaa"])
+    }
+
+    /// The app extension's side: one message out, the relay's answer back;
+    /// nobody there answers "betterlink isn't running", so the extension backs off.
+    @Test func theAppExtensionsAskReachesTheRelayOrSaysItIsntRunning() {
+        let p = Place(), c = Commands(), r = relay(p, c)
+        defer { r.stop() }
+        let message: [String: Any] = ["instance": "betterlink-instance-aaa", "messages": [["type": "event", "kind": "tabActivated", "seq": 1]]]
+        let down = SafariRelay.ask(message, at: p.group, timeout: 0.5)
+        #expect(down["ok"] as? Bool == false)
+        #expect(down["error"] as? String == "betterlink isn't running")
+        #expect(r.start() == .listening)
+        #expect(SafariRelay.ask(message, at: p.group)["ok"] as? Bool == true)
+        #expect(r.instances == ["betterlink-instance-aaa"])
+        #expect(SafariRelay.ask(nil, at: p.group)["ok"] as? Bool == false)
+    }
+
+    @Test func anotherLiveRelayKeepsTheGroupSocket() {
+        let p = Place(), c = Commands()
+        let first = relay(p, c), second = relay(p, c)
+        defer { first.stop(); second.stop() }
+        #expect(first.start() == .listening)
+        #expect(second.start() == .taken)
+        // Stopping the one that didn't take it leaves the other's socket.
+        second.stop()
+        #expect(FileManager.default.fileExists(atPath: p.group))
+        first.stop()
+        #expect(!FileManager.default.fileExists(atPath: p.group))
+    }
+
+    @Test func aCrashedOnesSocketIsReplaced() throws {
+        let p = Place(), c = Commands()
+        // A socket file nobody listens on, as a crashed betterlink leaves.
+        let fd = try #require(try? SafariRelay.listen(at: p.group).get())
+        close(fd)
+        #expect(FileManager.default.fileExists(atPath: p.group))
+        let r = relay(p, c)
+        defer { r.stop() }
+        #expect(r.start() == .listening)
+        let probe = connectUnix(p.group)
+        #expect(probe >= 0)
+        close(probe)
+    }
+
+    @Test func theGroupSocketSitsInTheAppGroupsContainer() {
+        #expect(SafariRelay.appGroup(team: "JJDAHS4TUV") == "JJDAHS4TUV.com.wkoutre.betterlink")
+        let path = SafariRelay.groupSocketPath(team: "JJDAHS4TUV", home: "/Users/someone")
+        #expect(path == "/Users/someone/Library/Group Containers/JJDAHS4TUV.com.wkoutre.betterlink/tabs.sock")
+        #expect(path.utf8.count < 104)
+    }
+}

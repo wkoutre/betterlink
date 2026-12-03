@@ -30,6 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // A folder opened or closed a moment ago is in the file before the app is gone.
         SidebarLibraryModel.shared.flush()
         SidebarController.shared.giveSpaceBack()
+        // Safari's sessions end in every hub now, not when one next fails to connect.
+        SafariBridge.shared.stop()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

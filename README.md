@@ -139,7 +139,7 @@ Turn on **General › Show the Log page** to see every link, where it went, and 
 
 ## Sidebar
 
-A sidebar beside every Chromium browser window, Arc-style, with every open tab synced both ways the instant anything changes and no polling: a small browser extension pushes each tab event to betterlink over native messaging, and betterlink's open, switch and close commands go back the same way. Off until you open the Sidebar page, show the sidebar and connect a browser. The Sidebar page shows only **Show the sidebar** until that is on. The extension comes with the app: Sidebar page › Browsers › **Show in Finder**, then drag that folder onto chrome://extensions with Developer mode on, once per browser profile. After that it updates with betterlink. See [docs/tabs.md](docs/tabs.md).
+A sidebar beside every Chromium browser and Safari window, Arc-style, with every open tab synced both ways the instant anything changes and no polling: a small browser extension pushes each tab event to betterlink over native messaging, and betterlink's open, switch and close commands go back the same way. Off until you open the Sidebar page, show the sidebar and connect a browser. The Sidebar page shows only **Show the sidebar** until that is on. The extension comes with the app: Sidebar page › Browsers › **Show in Finder**, then drag that folder onto chrome://extensions with Developer mode on, once per browser profile. After that it updates with betterlink. Safari's copy comes inside the app: turn on betterlink Tabs in Safari Settings, Extensions, set it to Always Allow on Every Website, and turn on the Safari row's Attach switch (a signed betterlink only). See [docs/tabs.md](docs/tabs.md).
 
 With the extension connected, Sidebar page › Options › **Switch to a tab that has the link** (off by default) makes a link from another app whose page is already open in the profile it was routed to bring that tab forward instead of opening a second copy. Where the link goes is decided exactly as before.
 
@@ -191,6 +191,7 @@ betterlink tabs close-others --tab 1234
 betterlink tabs save 1234,1235 --folder "Read later"          # save open tabs in a new folder (or --to favorites, or a folder's id)
 betterlink tabs extension                                     # where the Tabs extension is, for Load unpacked
 betterlink tabs setup --browser "Google Chrome"               # set up a browser's tab helper, as the Sidebar page does
+betterlink tabs setup --browser Safari                         # open Safari Settings at the betterlink Tabs extension, which only you can turn on
 betterlink sync set --folder ~/Dropbox/betterlink             # sync through a folder your cloud drive keeps in sync
 betterlink sync history                                       # what sync deleted or replaced here; sync restore <id> puts one back
 betterlink sync merge --profile Primary                       # make another Mac's "Primary" and this Mac's one profile everywhere

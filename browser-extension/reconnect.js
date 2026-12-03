@@ -19,10 +19,13 @@ export function createReconnector(connect, { setTimer = setTimeout, clearTimer =
   }
 
   return {
-    // The host answered: it is really there.
+    // The host answered: it is really there. A try still waiting is not
+    // needed now (Safari's link can connect without it, when betterlink says
+    // it started).
     succeeded() {
       connected = true;
       retryMs = 1000;
+      if (timer !== null) { clearTimer(timer); timer = null; }
     },
     // The port closed or could not open.
     failed() {

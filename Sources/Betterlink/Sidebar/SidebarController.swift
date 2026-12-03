@@ -171,9 +171,10 @@ final class SidebarController: ObservableObject {
 
     func requestTrust() { WindowTracker.requestTrust() }
 
-    /// Every installed browser the sidebar can attach to.
+    /// Every installed browser the sidebar attaches to until the list is
+    /// changed (`Browser.attachesByDefault`).
     static func defaultBrowsers() -> Set<String> {
-        Set(AppModel.installedBrowsers().filter(\.hostsSidebar).map(\.bundleId))
+        Set(AppModel.installedBrowsers().filter(\.attachesByDefault).map(\.bundleId))
     }
 
     /// Picks up settings another process wrote (`betterlink sidebar settings

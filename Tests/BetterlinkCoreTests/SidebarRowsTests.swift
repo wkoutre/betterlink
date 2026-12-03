@@ -69,11 +69,28 @@ import Testing
         #expect(SidebarRows.keep(nil, from: old, to: old) == nil)
     }
 
-    /// Safari has no Tabs extension, so the sidebar can't show its tabs.
-    @Test func onlyChromiumBrowsersHostTheSidebar() {
-        #expect(!Browser.known(bundleId: "com.apple.Safari")!.hostsSidebar)
+    /// Chromium browsers reach betterlink through the tab helper, Safari
+    /// through the extension inside the app; Firefox and Arc have none.
+    @Test func chromiumAndSafariHostTheSidebar() {
+        let safari = Browser.known(bundleId: "com.apple.Safari")!
+        #expect(safari.hostsSidebar)
+        #expect(safari.tabRoute == .safariExtension)
+        #expect(safari.hostFolder == nil)
         #expect(!Browser.known(bundleId: "org.mozilla.firefox")!.hostsSidebar)
-        #expect(Browser.known(bundleId: "com.google.Chrome")!.hostsSidebar)
-        #expect(Browser.sidebarHosts(["com.apple.Safari", "com.google.Chrome", "unknown.app"]) == ["com.google.Chrome"])
+        #expect(!Browser.known(bundleId: "company.thebrowser.Browser")!.hostsSidebar)
+        let chrome = Browser.known(bundleId: "com.google.Chrome")!
+        #expect(chrome.hostsSidebar)
+        #expect(chrome.tabRoute == .nativeHost(dataFolder: "Google/Chrome"))
+        #expect(chrome.hostFolder == "Google/Chrome")
+        #expect(Browser.sidebarHosts(["com.apple.Safari", "com.google.Chrome", "org.mozilla.firefox", "unknown.app"])
+                == ["com.apple.Safari", "com.google.Chrome"])
+    }
+
+    /// Safari is on every Mac with its extension off, so the sidebar waits
+    /// for its Attach switch instead of giving every Safari window an empty one.
+    @Test func onlyChromiumBrowsersAttachBeforeAnyonePicks() {
+        #expect(!Browser.known(bundleId: "com.apple.Safari")!.attachesByDefault)
+        #expect(Browser.known(bundleId: "com.google.Chrome")!.attachesByDefault)
+        #expect(!Browser.known(bundleId: "org.mozilla.firefox")!.attachesByDefault)
     }
 }
