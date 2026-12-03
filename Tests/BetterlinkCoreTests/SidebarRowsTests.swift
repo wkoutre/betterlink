@@ -50,6 +50,25 @@ import Testing
         #expect(SidebarRows.peek(f, active: []).isEmpty)
     }
 
+    /// Icons only (#51): a folder's popover lists everything in it, open or closed, folders before their contents.
+    @Test func aFolderLaidOutFlat() {
+        var p = SidebarProfile(name: "P")
+        let outer = p.addFolder("Outer")
+        let inner = p.addFolder("Inner", in: outer)
+        p.addLink(a, in: inner)
+        p.addLink(b, in: outer)
+        p.toggleExpanded(inner)
+        guard case .folder(let f)? = SidebarProfile.find(outer, in: p.items) else { Issue.record("no folder"); return }
+        let flat = SidebarRows.flattened(f)
+        #expect(flat.map(\.id).count == 3)
+        #expect(flat.map(\.depth) == [0, 1, 0] || flat.map(\.depth) == [0, 0, 1])
+        #expect(flat.first?.id == inner || flat.first?.id == b.id)
+        // The inner folder comes right before its link.
+        if let i = flat.firstIndex(where: { $0.id == inner }) {
+            #expect(flat[i + 1].id == a.id && flat[i + 1].depth == 1)
+        } else { Issue.record("no inner folder") }
+    }
+
     @Test func movingStopsAtTheEnds() {
         let rows: [SidebarRowID] = [.tab(1), .tab(2), .tab(3)]
         #expect(SidebarRows.move(nil, by: 1, in: rows) == .tab(1))

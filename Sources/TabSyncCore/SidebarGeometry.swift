@@ -150,16 +150,44 @@ public enum SidebarGeometry {
         return offScreen(strip(beside: now, width: width, side: side), displays: displays) > before + 1
     }
 
-    /// The narrowest and widest the sidebar gets.
+    /// The narrowest and widest the sidebar gets with its names showing.
     public static let widths: ClosedRange<CGFloat> = 200...440
+
+    /// Icons only (#51): Favorites in one column, folders as their icon,
+    /// tabs as their icon. Reached by dragging the edge narrower than the
+    /// names fit: a drag stops at `widths` until the pointer is past
+    /// `compactBelow`, then the sidebar snaps to this.
+    public static let compactWidth: CGFloat = 56
+    /// Halfway between icons only and the narrowest with names: a sidebar
+    /// wanted narrower than this is icons only.
+    public static let compactBelow: CGFloat = (compactWidth + 200) / 2
+
+    /// The least room a sidebar that opens at `width` can have: icons only
+    /// needs only that; a sidebar with names, the narrowest with names.
+    public static func least(for width: CGFloat) -> CGFloat { isCompact(width) ? compactWidth : widths.lowerBound }
+
+    /// Whether `width` shows icons only.
+    public static func isCompact(_ width: CGFloat) -> Bool { width < widths.lowerBound }
+
+    /// A width the sidebar can have: icons only, or within `widths`.
+    public static func allows(_ width: Double) -> Bool {
+        width == Double(compactWidth) || widths.contains(CGFloat(width))
+    }
+
+    /// `wanted` as a width the sidebar can have, at most `most` (when
+    /// that is wider than the narrowest with names): icons only below
+    /// `compactBelow`, else within `widths`.
+    public static func fitted(_ wanted: CGFloat, most: CGFloat = widths.upperBound) -> CGFloat {
+        guard wanted >= compactBelow else { return compactWidth }
+        return min(max(wanted, widths.lowerBound), max(min(most, widths.upperBound), widths.lowerBound))
+    }
 
     /// The sidebar's new width and the window's new frame when the edge
     /// between them is dragged so the sidebar would be `wanted` wide: the pair
     /// keeps its outer edges. The browser is asked for what is left; what it
     /// really takes is read off its window.
     public static func resized(window w: CGRect, width: CGFloat, to wanted: CGFloat, side: SidebarSide) -> (width: CGFloat, window: CGRect) {
-        let most = min(widths.upperBound, width + max(0, w.width - 1))
-        let new = min(max(wanted, widths.lowerBound), max(most, widths.lowerBound)).rounded()
+        let new = fitted(wanted, most: width + max(0, w.width - 1)).rounded()
         var out = w
         out.size.width = w.width + width - new
         if side == .left { out.origin.x = w.minX + new - width }

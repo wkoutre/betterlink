@@ -384,7 +384,11 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
       enabled: onOff('the sidebar').optional(),
       shown: onOff('show it in every window, or hide it and give the windows their space back (the shortcut does one window)').optional(),
       side: z.enum(['left', 'right']).optional(),
-      width: z.number().min(200).max(440).optional().describe("Points, 200 to 440, for every window's sidebar (dragging an edge sets one window's)"),
+      width: z
+        .number()
+        .refine((w) => w === 56 || (w >= 200 && w <= 440), { message: 'width is 56 (icons only) or 200 to 440' })
+        .optional()
+        .describe("Points for every window's sidebar: 56 for icons only, or 200 to 440 (dragging an edge sets one window's)"),
       takeOverTabs: onOff("switch the browser's own tab strip to its collapsed vertical tabs").optional(),
       peekOnEdge: onOff("bring a hidden or full-screen window's sidebar over the page while the pointer rests against the screen's edge on its side").optional(),
       switchToOpenTab: onOff(

@@ -54,6 +54,8 @@ struct SidebarView: View {
     /// Gives the New Tab field the keyboard back after a drag swapped it out.
     @State private var dragFocus = DragFocus()
     @State private var downKeyMonitor: Any?
+    /// Icons only: the folder whose contents show in a popover.
+    @State private var compactFolderShown: UUID?
     @State private var confirmProfileDelete: SidebarProfile?
     @State private var draftName = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -91,12 +93,22 @@ struct SidebarView: View {
         let match = sidebar.resolved()
         let windowTabs = match?.window?.tabs ?? []
         let iconsToLearn = Self.iconsToLearn(profile, match)
+        // Dragged narrower than the names fit: icons only (#51).
+        let compact = SidebarGeometry.isCompact(CGFloat(sidebar.width))
         VStack(alignment: .leading, spacing: 0) {
-            header(match: match, profile: profile, open: windowTabs)
-                // Another profile now: an open rename belonged to the last one.
-                .onChange(of: look.match?.profile?.ref) { creatingProfileFor = nil }
-                .onChange(of: profile?.id) { renamingProfile = nil; profileNameProblem = nil }
-            if let m = match, let profile {
+            if !compact {
+                header(match: match, profile: profile, open: windowTabs)
+                    // Another profile now: an open rename belonged to the last one.
+                    .onChange(of: look.match?.profile?.ref) { creatingProfileFor = nil }
+                    .onChange(of: profile?.id) { renamingProfile = nil; profileNameProblem = nil }
+            }
+            if compact, let m = match, let profile {
+                compactList(profile, m, windowTabs)
+            } else if compact {
+                // Under the title bar, as the header would be; nothing to show yet.
+                Color.clear.frame(height: Self.titleBarHeight).background(PairDragArea(sidebar: sidebar))
+                Spacer()
+            } else if let m = match, let profile {
                 let loose = windowTabs.filter { !m.links.claimed.contains($0.id) }
                 let order = windowTabs.map { RowKey.Place(id: $0.id, pinned: $0.pinned) }
                 let rows = SidebarRows.visible(profile, active: m.activeLinks, tabs: loose.map(\.id))
@@ -252,6 +264,141 @@ struct SidebarView: View {
         .font(DS.TextStyle.body)
         .modifier(SchemeOverride(scheme: pal.scheme))
         .environment(\.sidebarColors, pal)
+    }
+
+    // MARK: - Icons only
+
+    /// The sidebar dragged narrower than its names fit (#51,
+    /// `SidebarGeometry.compactWidth`): the Favorites in one column, then each
+    /// saved item (a folder as its icon, its contents in a popover), then the
+    /// window's other tabs, each as its icon, its name on hover. Drag the edge
+    /// wider for the names again.
+    private func compactList(_ p: SidebarProfile, _ m: Match, _ open: [BrowserTab]) -> some View {
+        let loose = open.filter { !m.links.claimed.contains($0.id) }
+        return VStack(spacing: 0) {
+            // Under the browser's title bar, as the header is: dragging it moves the pair.
+            Color.clear.frame(height: Self.titleBarHeight).background(PairDragArea(sidebar: sidebar))
+            ScrollView {
+                VStack(spacing: DS.Space.space1) {
+                    ForEach(p.favorites) { link in compactLink(link, p, m) }
+                    if !p.favorites.isEmpty, !p.items.isEmpty || !loose.isEmpty { compactDivider }
+                    ForEach(p.items) { item in
+                        switch item {
+                        case .folder(let f): compactFolder(f, p, m)
+                        case .link(let l): compactLink(l, p, m)
+                        }
+                    }
+                    if !p.items.isEmpty, !loose.isEmpty { compactDivider }
+                    ForEach(loose) { tab in compactTab(tab, p, m, open) }
+                }
+                .padding(.bottom, DS.Space.space4)
+                .frame(maxWidth: .infinity)
+                .animation(Motion.quick(reduceMotion), value: open.map { [$0.id, $0.active ? 1 : 0] })
+            }
+            .scrollIndicators(.never)
+        }
+    }
+
+    private var compactDivider: some View {
+        Rectangle().fill(pal.textTertiary.opacity(0.3)).frame(width: DS.scaled(20), height: 1).padding(.vertical, DS.Space.space1)
+    }
+
+    /// One icon of the column: highlighted while its tab is the one in front.
+    private func compactTile<Icon: View>(selected: Bool, open: Bool, help: String, action: @escaping () -> Void,
+                                         @ViewBuilder label: () -> Icon) -> some View {
+        Button(action: action) {
+            label()
+                .frame(width: DS.scaled(36), height: DS.scaled(32))
+                .background(RoundedRectangle(cornerRadius: DS.Radius.radiusMd, style: .continuous)
+                    .fill(selected ? pal.selected : open ? pal.hover.opacity(0.6) : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .focusable(false)
+        .help(help)
+        .accessibilityLabel(help)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func compactLink(_ link: SavedLink, _ p: SidebarProfile, _ m: Match) -> some View {
+        let tab = m.tab(for: link)
+        return compactTile(selected: tab?.active == true, open: tab != nil, help: link.title) {
+            sidebar.openOrSwitch(link, m)
+        } label: {
+            SavedIcon(icons: [link.icon, tab?.favIconUrl], title: link.title)
+        }
+        .contextMenu { heldMenu(link, tab, p, m) }
+    }
+
+    private func compactFolder(_ f: SidebarFolder, _ p: SidebarProfile, _ m: Match) -> some View {
+        let holdsActive = SidebarProfile.links(in: f.items).contains { m.activeLinks.contains($0.id) }
+        return compactTile(selected: false, open: holdsActive || compactFolderShown == f.id, help: f.name) {
+            compactFolderShown = compactFolderShown == f.id ? nil : f.id
+        } label: {
+            FolderGlyph(icon: f.icon, expanded: compactFolderShown == f.id)
+        }
+        .popover(isPresented: Binding(get: { compactFolderShown == f.id }, set: { if !$0, compactFolderShown == f.id { compactFolderShown = nil } }),
+                 arrowEdge: sidebar.placedSide == .right ? .leading : .trailing) {
+            compactFolderContents(f, p, m)
+        }
+    }
+
+    /// A folder's contents, in its popover: its links by name, the folders in it as headings.
+    private func compactFolderContents(_ f: SidebarFolder, _ p: SidebarProfile, _ m: Match) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(f.name).font(DS.TextStyle.caption).foregroundStyle(pal.textSecondary)
+                    .padding(.horizontal, DS.Space.space2).padding(.vertical, DS.Space.space1)
+                if f.items.isEmpty {
+                    Text("Empty").font(DS.TextStyle.caption).foregroundStyle(pal.textTertiary).padding(.horizontal, DS.Space.space2)
+                }
+                ForEach(SidebarRows.flattened(f)) { entry in
+                    switch entry.item {
+                    case .folder(let inner):
+                        HStack(spacing: DS.Space.space1) {
+                            FolderGlyph(icon: inner.icon, expanded: true)
+                            Text(inner.name).font(DS.TextStyle.caption).foregroundStyle(pal.textSecondary).lineLimit(1)
+                        }
+                        .padding(.leading, DS.Space.space2 + CGFloat(entry.depth) * DS.Space.space3)
+                        .padding(.top, DS.Space.space1)
+                    case .link(let l):
+                        let tab = m.tab(for: l)
+                        SidebarRow(indent: CGFloat(entry.depth) * DS.Space.space3, selected: tab?.active == true, label: l.title) {
+                            compactFolderShown = nil
+                            sidebar.openOrSwitch(l, m)
+                        } content: {
+                            SavedIcon(icons: [l.icon, tab?.favIconUrl], title: l.title)
+                            Text(l.title).lineLimit(1).foregroundStyle(pal.text)
+                        } trailing: {
+                            EmptyView()
+                        }
+                    }
+                }
+            }
+            .padding(DS.Space.space2)
+        }
+        .frame(width: DS.scaled(260))
+        .frame(maxHeight: DS.scaled(420))
+        .foregroundStyle(pal.text)
+        .environment(\.sidebarColors, pal)
+    }
+
+    private func compactTab(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ open: [BrowserTab]) -> some View {
+        let name = sidebar.title(of: tab).text
+        let shown = name.isEmpty ? tab.url : name
+        return compactTile(selected: tab.active, open: false, help: shown) {
+            tabs.activate(tab, in: m.session)
+            sidebar.returnFocusToBrowser()
+        } label: {
+            SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? shown)
+        }
+        .overlay(alignment: .topTrailing) {
+            TabSpeaker(tab: tab, name: shown, canMute: m.session.can(.mute), onTile: true) {
+                tabs.setMuted(!tab.muted, tab, in: m.session)
+            }
+            .offset(x: 2, y: -2)
+        }
+        .contextMenu { tabMenu(tab, p, m, open) }
     }
 
     // MARK: - Header
