@@ -360,13 +360,6 @@
           }
         },
         {
-          "id": "sidebar-groups",
-          "revision": 1,
-          "title": "Chrome's tab groups, in the sidebar",
-          "body": "Tabs you group in Chrome or Brave show under their group's name and color in the sidebar. Click a group to collapse or expand it in the browser too, and right-click it to rename, recolor, ungroup, close or save it as a folder. Right-click a tab to add it to a group.",
-          "cli": "betterlink tabs group --tabs 12,34 --title Trip --color green"
-        },
-        {
           "id": "sidebar-favorite-keys",
           "revision": 1,
           "title": "Go to a Favorite from the keyboard",
@@ -407,6 +400,25 @@
           "title": "Act on several rows at once",
           "body": "Hold Command and click rows in the sidebar to pick several, or hold Shift and click to pick every row from the last one clicked to this one. Right-click one of them, or use Actions at the bottom of the sidebar, and what you choose happens to all of them, such as moving them into a new folder or closing their tabs.",
           "cli": "betterlink tabs save 12,34 --folder \"Read later\""
+        }
+      ]
+    },
+    {
+      "id": "sidebar-groups",
+      "title": "Tab groups",
+      "summary": "Chrome's tab groups, in the sidebar.",
+      "symbol": "rectangle.stack",
+      "tile": "accent",
+      "tier": "more",
+      "page": "tabs",
+      "requires": "sidebarBrowser",
+      "steps": [
+        {
+          "id": "sidebar-groups",
+          "revision": 1,
+          "title": "Chrome's tab groups, in the sidebar",
+          "body": "Tabs you group in Chrome or Brave show under their group's name and color in the sidebar. Click a group to collapse or expand it in the browser too, and right-click it to rename, recolor, ungroup, close or save it as a folder. Right-click a tab to add it to a group.",
+          "cli": "betterlink tabs group --tabs 12,34 --title Trip --color green"
         }
       ]
     },
