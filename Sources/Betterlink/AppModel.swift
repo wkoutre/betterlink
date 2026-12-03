@@ -162,7 +162,7 @@ final class AppModel: ObservableObject {
                 // Sidebar page › Options: a page already open in the chosen
                 // profile gets its tab back instead of a second one. Where the
                 // link goes is decided above either way.
-                if RoutedTab.isOn(in: MenuBarIcon.defaults()),
+                if RoutedTab.isOn(in: MenuBarIcon.defaults()), ProModel.shared.isPro,
                    TabsModel.shared.switchToOpenTab(argument, in: profile.ref, otherwise: { [weak self] in
                        self?.note("The tab that had \(argument) didn't come forward, so the link opened in a new tab.")
                        launchIt()
@@ -501,6 +501,8 @@ final class AppModel: ObservableObject {
                 // `betterlink tabs setup` and `betterlink sync set` write theirs too.
                 TabsModel.shared.registrationChanged()
                 SyncController.shared.reloadSettings()
+                // `betterlink license activate` and `deactivate` write the license.
+                ProModel.shared.reload()
                 self.refreshPermissions()
                 // `betterlink menu-bar set` writes the setting from another process.
                 let shown = MenuBarIcon.isShown(in: MenuBarIcon.defaults())

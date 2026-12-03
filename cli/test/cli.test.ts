@@ -37,7 +37,7 @@ function chromium(dir: string): string {
 describe.skipIf(!existsSync(app))('betterlink CLI', () => {
   test('lists every command for agents, and has no update command', () => {
     const r = spawnSync('bun', [bin, '--llms'], { encoding: 'utf8', env: { ...process.env, BETTERLINK_APP_BINARY: app } })
-    for (const c of ['rules add', 'rules move', 'keys add', 'keys remove', 'fallback set', 'profiles import', 'config check', 'folder set', 'login set', 'menu-bar set', 'toast set', 'text-size set', 'updates set', 'folder reset', 'default-browser set', 'test']) {
+    for (const c of ['rules add', 'rules move', 'keys add', 'keys remove', 'fallback set', 'profiles import', 'config check', 'folder set', 'login set', 'menu-bar set', 'toast set', 'text-size set', 'updates set', 'folder reset', 'default-browser set', 'license activate', 'test']) {
       expect(r.stdout).toContain(`betterlink ${c}`)
     }
     const help = spawnSync('bun', [bin, '--help'], { encoding: 'utf8' }).stdout
@@ -361,6 +361,18 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     const refused = spawnSync('bun', [bin, 'text-size', 'set', '--size', 'enormous', '--json'], { encoding: 'utf8', env })
     expect(refused.status).not.toBe(0)
     expect(existsSync(join(d, 'sent.txt'))).toBe(false)
+  })
+
+  test('license: a build from source has Pro and needs no key, and nothing is sent', () => {
+    const d = home()
+    const status = run(d, 'license', 'status')
+    expect(status.code).toBe(0)
+    expect(status.json).toMatchObject({ access: 'source', pro: true, standardSidebarProfiles: 3 })
+    expect(status.json.proFeatures.length).toBeGreaterThan(0)
+    const activate = run(d, 'license', 'activate', 'BETTERLINK-TEST')
+    expect(activate.code).not.toBe(0)
+    expect(activate.stdout + activate.stderr).toContain('built from source')
+    expect(run(d, 'license', 'deactivate').code).not.toBe(0) // no key here
   })
 
   test('text-size get and set keep the size in the settings folder given, and say it', () => {

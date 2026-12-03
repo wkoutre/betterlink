@@ -38,8 +38,15 @@ struct SidebarThemeEditor: View {
 
     private var theme: SidebarTheme { profile?.look ?? .standard }
 
+    @ObservedObject private var pro = ProModel.shared
+
     var body: some View {
         if let profile {
+            if !pro.isPro {
+                Text("Themes are part of betterlink Pro. Without Pro every sidebar takes its browser profile's own color. See General › betterlink Pro.")
+                    .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if lib.library.profiles.count > 1 {
                 LabeledContent("Sidebar Profile") {
                     DSPicker(accessibility: "Sidebar Profile", selection: editing, options: lib.library.profiles.map(\.id)) { id in

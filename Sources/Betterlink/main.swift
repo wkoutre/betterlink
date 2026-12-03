@@ -9,6 +9,18 @@ let isAgent = args.count > 1 && args[1] == "agent"
 // The command-line modes read and copy files a settings folder names. They
 // must run with the caller's permissions, never the app's own (see
 // CommandLineGuard), so they refuse to start the way an app is started.
+// betterlink Pro's trial counts from the first run of a betterlink that
+// knows about Pro; a Mac that already had betterlink set up is a founding
+// user. Noted before anything below can write settings.
+do {
+    let d = ProLicense.defaults()
+    let state = ProLicense.load(d)
+    if state.firstSeen == nil {
+        let chosen = (UserDefaults.standard.string(forKey: SettingsFolder.defaultsKey) ?? "").isEmpty == false
+        let existed = ProLicense.settingsExist(in: SettingsFolder.resolve(), chosenFolder: chosen)
+        ProLicense.save(ProLicense.noteFirstRun(state, now: Date(), settingsExisted: existed), in: d)
+    }
+}
 if testIndex != nil || isAgent || args.contains("--import-profiles"), let why = CommandLineGuard.refusal() {
     if isAgent {
         // The CLI reads one JSON envelope from standard output.

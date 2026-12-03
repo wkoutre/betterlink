@@ -620,6 +620,7 @@ struct GeneralPage: View {
                     .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            ProSection()
             DSSection("Updates") {
                 Toggle("Check for updates automatically", isOn: $updater.automaticallyChecks)
                 Toggle("Install updates automatically", isOn: $updater.installsAutomatically)

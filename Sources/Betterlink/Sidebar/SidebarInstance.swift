@@ -1571,7 +1571,8 @@ final class SidebarInstance: ObservableObject {
         let lib = library ?? SidebarLibraryModel.shared.library
         let browser = look.match?.profile
         // Until the window's tabs are known, which Sidebar Profile it shows isn't either.
-        let theme = look.match == nil ? .standard : lib.profile(for: browser?.ref)?.look ?? .standard
+        let theme = look.match == nil ? .standard
+            : lib.profile(for: browser?.ref).map { ProLicense.theme(of: $0, access: ProModel.shared.access) } ?? .standard
         let inputs = StyleInputs(browserColor: browser?.color, theme: theme)
         guard inputs != styledFrom else { return }
         styledFrom = inputs

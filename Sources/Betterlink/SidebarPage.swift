@@ -36,6 +36,7 @@ struct SidebarPage: View {
     @ObservedObject private var tabs = TabsModel.shared
     @ObservedObject private var sidebar = SidebarController.shared
     @ObservedObject private var lib = SidebarLibraryModel.shared
+    @ObservedObject private var pro = ProModel.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var plan: SidebarPagePlan {
@@ -194,11 +195,13 @@ struct SidebarPage: View {
             Toggle(isOn: $sidebar.switchToOpenTab) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Switch to a tab that has the link")
-                    Text("A link from another app whose page is already open in the profile it goes to brings that tab forward instead of opening it again. Needs the Tabs extension in that profile.")
+                    Text("A link from another app whose page is already open in the profile it goes to brings that tab forward instead of opening it again. Needs the Tabs extension in that profile."
+                         + (pro.isPro ? "" : " Part of betterlink Pro."))
                         .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .disabled(!pro.isPro)
         }
     }
 }
@@ -278,6 +281,7 @@ private struct SidebarBrowserRow: View {
 /// with other keys, off, or one picked for each Favorite.
 private struct FavoriteShortcutsRow: View {
     @ObservedObject var sidebar: SidebarController
+    @ObservedObject private var pro = ProModel.shared
     @State private var each = false
     /// The picker's tag for "one picked for each Favorite".
     private static let custom = UInt32.max
@@ -295,6 +299,10 @@ private struct FavoriteShortcutsRow: View {
                 }
                 .labelsHidden()
                 .fixedSize()
+                .disabled(!pro.isPro)
+                if !pro.isPro {
+                    Text("Part of betterlink Pro.").font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                }
                 DisclosureGroup("Each Favorite", isExpanded: $each) {
                     ForEach(0..<FavoriteShortcuts.count, id: \.self) { n in
                         slot(n)

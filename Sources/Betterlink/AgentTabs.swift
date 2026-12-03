@@ -685,6 +685,11 @@ extension AgentCommand {
            let problem = (favorites ?? FavoriteShortcuts.load(d)).problem(toggle: finalToggle, find: finalFind) {
             return AgentResponseJSON.failure(problem)
         }
+        // Pro features: turning them on needs Pro; turning them off never does.
+        if !ProLicense.current().isPro {
+            if reuse == true { return AgentResponseJSON.failure(ProLicense.refusal(.switchToOpenTab)) }
+            if let favorites, !favorites.isOff { return AgentResponseJSON.failure(ProLicense.refusal(.favoriteShortcuts)) }
+        }
         if enabled == nil, shown == nil, take == nil, peek == nil, reuse == nil, side == nil, width == nil, browsers == nil, toggle == nil, find == nil, favorites == nil {
             return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts.")
         }

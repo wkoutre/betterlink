@@ -62,26 +62,42 @@ final class SidebarLibraryModel: ObservableObject {
         PerfTrace.published()
     }
 
-    func change(_ body: (inout SidebarLibrary) -> Void) {
+    /// Makes a change a person asked for. One Standard can't make
+    /// (`ProLicense.editProblem`) is refused and nothing is written. Returns
+    /// why it failed, or nil when it was saved. `allowingNewProfiles`: an
+    /// import, which may add Sidebar Profiles past the third.
+    @discardableResult
+    func change(allowingNewProfiles: Bool = false, _ body: (inout SidebarLibrary) -> Void) -> String? {
         // Nothing of an earlier click is on its way to the file any more, and
         // what still waits is written with this edit, before it.
         finishWriting()
         let unsaved = waiting
+        let access = ProModel.shared.access
         do {
             let saved = try PerfTrace.span("store.update") {
                 try store.change { library in
                     unsaved.apply(to: &library)
+                    let before = library
                     body(&library)
+                    if let refusal = ProLicense.editProblem(before: before, after: library, access: access,
+                                                            allowingNewProfiles: allowingNewProfiles) {
+                        throw ProRefusal(message: refusal)
+                    }
                 }
             }
             waiting = SidebarOpenChanges()
             seen = saved.after
             problem = nil
             show(saved.library)
-        } catch { problem = error.localizedDescription }
+            return nil
+        } catch {
+            problem = error.localizedDescription
+            return problem
+        }
     }
 
-    func change(profile id: UUID, _ body: (inout SidebarProfile) -> Void) {
+    @discardableResult
+    func change(profile id: UUID, _ body: (inout SidebarProfile) -> Void) -> String? {
         change { $0.update(id, body) }
     }
 
@@ -158,4 +174,10 @@ final class SidebarLibraryModel: ObservableObject {
             if saved.wrote, saved.onlyOpenFolders { SyncController.shared.savedOnlyOpenFolders(before: saved.before, after: saved.after) }
         } catch { problem = error.localizedDescription }
     }
+}
+
+/// A change only Pro can make; its message says so.
+struct ProRefusal: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
 }

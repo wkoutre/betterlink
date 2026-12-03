@@ -127,6 +127,14 @@ final class SidebarController: ObservableObject {
                                                              object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.screensChangedAt = Date() }
         })
+        // Pro began or ended: themes and the Favorites shortcuts follow it.
+        tokens.append(NotificationCenter.default.addObserver(forName: ProModel.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                for i in self.instances.values { i.restyle() }
+                self.updateFavoriteKeys()
+            }
+        })
         // macOS posts this whenever any app's Accessibility permission changes.
         tokens.append(DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name("com.apple.accessibility.api"), object: nil, queue: .main
@@ -258,7 +266,7 @@ final class SidebarController: ObservableObject {
     /// about to be published, when it is.
     private func updateFavoriteKeys(library: SidebarLibrary? = nil) {
         let set = favoriteShortcuts
-        let count: Int? = enabled ? front.flatMap { favorites(of: $0, library: library)?.profile.favorites.count } : nil
+        let count: Int? = enabled && ProModel.shared.isPro ? front.flatMap { favorites(of: $0, library: library)?.profile.favorites.count } : nil
         // The show/hide and Find a Tab shortcuts keep their keys if a Favorite has the same.
         let on = Set(set.registered(favorites: count).filter { set[$0] != shortcut && set[$0] != findShortcut })
         var problem = set.problem(toggle: shortcut, find: findShortcut)

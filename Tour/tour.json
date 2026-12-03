@@ -610,6 +610,29 @@
       ]
     },
     {
+      "id": "pro",
+      "title": "betterlink Pro",
+      "summary": "Fourteen days of Pro, then Standard unless you buy a license.",
+      "symbol": "star.circle.fill",
+      "tile": "tileViolet",
+      "tier": "more",
+      "page": "general",
+      "steps": [
+        {
+          "id": "pro",
+          "revision": 1,
+          "title": "Try betterlink Pro for fourteen days",
+          "body": "Pro adds more than three Sidebar Profiles, Sidebar Profile themes, Favorites shortcuts and switching to a tab that has the link. Routing, Link Rules, Sync and the command line stay free. When the trial ends nothing is deleted, and a license key turns Pro back on.",
+          "status": "proAccess",
+          "control": "proLicense",
+          "cli": "betterlink license status",
+          "covers": {
+            "commands": ["license"]
+          }
+        }
+      ]
+    },
+    {
       "id": "updates",
       "title": "Updates",
       "summary": "betterlink checks every hour and installs updates by itself.",

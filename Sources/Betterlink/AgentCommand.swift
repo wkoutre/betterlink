@@ -61,6 +61,19 @@ enum AgentCommand {
             case .failure(let refusal): return emit(AgentResponseJSON.failure(refusal.message))
             }
         }
+        if ProAgent.commands.contains(command) {
+            let context = ProAgent.Context(defaults: ProLicense.defaults(),
+                                           officialBuild: ProLicense.isOfficialBuild(info: Bundle.main.infoDictionary ?? [:]),
+                                           model: ProModel.macModel())
+            switch ProAgent.run(command, input: input, context: context) {
+            case .success(let data):
+                ProLicense.defaults().synchronize()  // the running app reads it as soon as it is notified
+                if command != "license.status" { notifyApp() }
+                return emit(AgentResponseJSON.success(data))
+            case .failure(let refusal):
+                return emit(AgentResponseJSON.failure(refusal.message))
+            }
+        }
         if appCommands.contains(command) {
             let out = runAppCommand(command, input, folder: folder)
             if changes(command) && isOK(out) { notifyApp() }
@@ -80,7 +93,7 @@ enum AgentCommand {
         return emit(out)
     }
 
-    static var allCommands: [String] { Agent.commands + appCommands + tabCommands + TourAgent.commands + ChangelogAgent.commands }
+    static var allCommands: [String] { Agent.commands + appCommands + tabCommands + TourAgent.commands + ChangelogAgent.commands + ProAgent.commands }
 
     private static func changes(_ command: String) -> Bool {
         !command.hasSuffix(".get") && !command.hasSuffix(".list") && !["status", "test", "config.path", "config.check", "sync.paused", "sync.history"].contains(command)

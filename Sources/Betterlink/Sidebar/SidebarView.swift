@@ -553,6 +553,10 @@ struct SidebarView: View {
     /// Makes the Sidebar Profile named in the header and shows it for `ref`.
     private func createProfile(for ref: ProfileRef) {
         if let problem = lib.library.nameProblem(profileDraft) { profileNameProblem = problem; return }
+        if !ProLicense.canAddSidebarProfile(count: lib.library.profiles.count, access: ProModel.shared.access) {
+            profileNameProblem = ProLicense.refusal(.moreSidebarProfiles)
+            return
+        }
         animate { lib.change { _ = $0.addProfile(named: profileDraft, showingFor: ref) } }
         profileNameProblem = nil
         creatingProfileFor = nil

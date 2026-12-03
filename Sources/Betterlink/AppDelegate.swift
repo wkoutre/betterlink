@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ProModel.shared.start()
         // Development aids for screenshots: BETTERLINK_APPEARANCE=light|dark.
         switch ProcessInfo.processInfo.environment["BETTERLINK_APPEARANCE"] {
         case "light": NSApp.appearance = NSAppearance(named: .aqua)

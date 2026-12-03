@@ -108,7 +108,7 @@ struct SidebarImportSection: View {
             let spaces = try SidebarImport.arc(Self.read(file))
             let fresh = spaces.filter { !$0.isEmpty }
             guard !fresh.isEmpty else { return show("Arc has no Favorites or pinned tabs to import.", failed: true) }
-            lib.change { $0.addProfiles(spaces) }
+            lib.change(allowingNewProfiles: true) { $0.addProfiles(spaces) }
             if let problem = lib.problem { return show(problem, failed: true) }
             let links = fresh.reduce(0) { $0 + $1.linkCount }
             show("Imported \(count(links, "link")) from \(count(fresh.count, "Arc Space")) as \(fresh.count == 1 ? "a Sidebar Profile" : "Sidebar Profiles"). Pick one from the ⚙ at the top of the sidebar.", failed: false)
