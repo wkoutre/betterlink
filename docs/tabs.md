@@ -1,6 +1,6 @@
 # Sidebar and tabs
 
-betterlink keeps a live mirror of every open tab in your Chromium browsers, in true realtime, both ways, and shows it in the sidebar beside the browser window. Open, close, move or switch a tab in the browser and the sidebar changes in the same instant (a title or icon that keeps changing shows at most 10 times a second while a browser is in front and every 2 seconds while another app is, see docs/resources.md); open, focus or close a tab from the sidebar and the browser does it immediately. No polling anywhere. The Sidebar page holds the sidebar's settings and browser setup; it doesn't list tabs itself.
+betterlink keeps a live mirror of every open tab in your Chromium browsers and Safari, in true realtime, both ways, and shows it in the sidebar beside the browser window. Open, close, move or switch a tab in the browser and the sidebar changes in the same instant (a title or icon that keeps changing shows at most 10 times a second while a browser is in front and every 2 seconds while another app is, see docs/resources.md); open, focus or close a tab from the sidebar and the browser does it immediately. No polling anywhere. The Sidebar page holds the sidebar's settings and browser setup; it doesn't list tabs itself.
 
 The extension runs a short list of tab commands: open, focus, close (one or several), move, mute, duplicate, reload, send to an address, and move to a new window.
 
@@ -26,6 +26,41 @@ The extension runs a short list of tab commands: open, focus, close (one or seve
 - **Connecting quickly.** When no host answers, the extension tries again after 1 s, doubling to 60 s. A tab or window event while it has no host tries at once, at most every 3 s (`reconnect.js`, 0.3.4), so after Set Up, or when betterlink starts after the browser, the sidebar fills on the next click in the browser instead of after up to a minute. With no host and no events the browser puts the extension's worker to sleep after about half a minute, and its timers stop with it; the next tab or window event wakes it, and waking connects at once.
 - **What is connected.** The Sidebar page's row for each browser says which of its profiles have the extension connected and on what version, and which run an older copy than betterlink's (`ExtensionConnections`). `betterlink tabs helpers` gives the same, per browser, as `extension` and `profiles`.
 - **Multiple browsers at once.** Each browser (and each profile) runs its own host, so the app follows Chrome and Brave at once, and every window of each has its own sidebar. The host names itself after the app that launched it.
+
+### Safari
+
+Safari runs no helper of betterlink's. Its copy of the extension ships inside the app, as an app extension (`Contents/PlugIns/betterlink-tabs.appex`, bundle id `com.wkoutre.betterlink.safari`), and the app relays its messages itself:
+
+```
+ Safari
+   betterlink-tabs.appex: background.html (persistent) runs safari-background.js
+   with the same bridge.js and reconnect.js as the Chromium extension
+        │  browser.runtime.sendNativeMessage: one request in flight, the rest batched behind it in order
+        ▼
+ SafariWebExtensionHandler (the appex's process, sandboxed, one per request)
+        │  one JSON line over ~/Library/Group Containers/<team>.com.wkoutre.betterlink/tabs.sock
+        ▼
+ betterlink: SafariRelay ── one host socket per Safari profile in the sockets folder,
+        │                    behaving exactly like betterlink-tabhost's
+        ▼
+ SyncHub (the app's, and the command line's) as for any browser
+        │  a command line on a Safari host socket
+        ▼
+ SafariRelay → SafariBridge → SFSafariApplication.dispatchMessage("cmd", {instance, cmd})
+        │  browser.runtime.connectNative port.onMessage
+        ▼
+ safari-background.js runs it in its own copy only (instance), and acks through the first path
+```
+
+- **Turning it on is a person's step.** Safari lists betterlink Tabs once betterlink has been opened from Finder or Launch Services (`pluginkit -m -p com.apple.Safari.web-extension` shows it). In Safari Settings, Extensions, turn on betterlink Tabs and set it to Always Allow on Every Website, so it can read each tab's address and title. The Sidebar page's Safari row and `betterlink tabs setup --browser Safari` open that page; neither can turn it on.
+- **A signed betterlink.** The app and the appex share an app group named after the certificate's team (`scripts/sign.sh` adds it, `SafariBridge.team` reads it from the app's own signature). A build signed ad hoc has no group, so its extension can't reach it, and the Safari row says so.
+- **Either side can start first.** While betterlink isn't running, the appex answers `{ok: false}` and the extension backs off as the Chromium one does (1 s doubling to 60 s, or at once on a tab event, at most every 3 s). When betterlink starts while Safari is open it sends the extension `host`, which connects it at once. It sends nothing while Safari is closed: a message to its extension would open Safari. When Safari quits, its host sockets close and its sessions end in every hub.
+- **One relay.** The group socket belongs to the first betterlink that listens on it; another one that finds it answered leaves it alone (the Safari row says so), and one left by a crashed betterlink is replaced.
+- **What Safari runs**: the hello lists `SAFARI_OPS` (`safari/link.js`), the bridge's commands less `reloadSelf` (Safari updates the extension with the app) and `move`. Icons: none, since Safari has no favicon store an extension can read; the sidebar draws a letter.
+- **Profiles**: each Safari profile runs its own copy, with its own instance id in its own extension storage, so each is its own session. Safari keeps no profile folder betterlink can read, so a session is labeled "Safari".
+- **Window kinds**: Safari's tab bar is an `AXOpaqueProviderGroup` (subrole `AXOpaqueProviderList`, role description "tab group") holding the tabs as `AXRadioButton`/`AXTabButton`; its `AXTabGroup` is the page area, with no tabs (`WindowKinds.Reading.holdsTabs(role:)`).
+- **Not attached until asked.** Safari is on every Mac and its extension is off until turned on, so the sidebar attaches to it only once its Attach switch is on (`Browser.attachesByDefault`), not with the Chromium browsers by default.
+- **The tab strip takeover** stays Chromium only.
 
 Nothing polls. The timers are the extension's reconnect backoff (1s doubling to 60s) for when the host is not installed, and the app's pacing of titles and icons (docs/resources.md). The check as a browser comes to the front runs on that event, not on a timer.
 
@@ -157,7 +192,7 @@ Sidebar page › Sidebar › **Show the sidebar** puts a panel flush against the
 
 - Chromium family (Chrome, Brave, Edge, Arc, Vivaldi, Dia): this extension as is. Each browser keeps its own `NativeMessagingHosts` folder under the data folder betterlink already knows (`Browser.dataFolder`), except Brave and Dia, which read Chrome's (`HostRegistration.readFolder`).
 - Firefox: same design; it needs `browser_specific_settings`, a host manifest under `~/Library/Application Support/Mozilla/NativeMessagingHosts`, and `browser.*` (the events are the same).
-- Safari: a Safari Web Extension inside the app bundle, talking to the app through `SFSafariApplication`/app groups instead of a stdio host. Same events, different transport.
+- Safari: the Safari Web Extension inside the app bundle ([Safari](#safari)). Same bridge and events, a different transport: `sendNativeMessage` to the app extension, the app group's socket to the app, and `SFSafariApplication.dispatchMessage` back.
 
 ## Known gaps (prototype)
 
