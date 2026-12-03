@@ -42,8 +42,16 @@ final class SidebarInstance: ObservableObject {
     /// the edge's own view shows it (`edge`), so the drag redraws nothing
     /// else (#50).
     private(set) var width: Double {
-        didSet { if edge.width != width { edge.width = width } }
+        didSet {
+            if edge.width != width { edge.width = width }
+            let now = SidebarGeometry.isCompact(CGFloat(width))
+            if compact != now { compact = now }
+        }
     }
+    /// Icons only (#51): narrower than the names fit. Published, unlike
+    /// `width`, and changed only when the width crosses into or out of it,
+    /// so a drag of the edge redraws the sidebar once there, never on the way.
+    @Published private(set) var compact: Bool
     let edge: SidebarEdgeWidth
     /// Hidden with the shortcut or the menu: the window has its space back,
     /// and showing it again makes room again (like collapsing Arc's sidebar).
@@ -94,6 +102,7 @@ final class SidebarInstance: ObservableObject {
         self.window = window
         self.sidebar = sidebar
         self.hidden = hidden
+        compact = SidebarGeometry.isCompact(CGFloat(width))
         self.width = width
         edge = SidebarEdgeWidth(width)
         chosenWidth = width
@@ -185,6 +194,8 @@ final class SidebarInstance: ObservableObject {
         panelTokens = []
         panel?.orderOut(nil)
         panel = nil
+        peekPanel?.orderOut(nil)
+        peekPanel = nil
         isShown = false
     }
 
@@ -203,7 +214,7 @@ final class SidebarInstance: ObservableObject {
         var kept: [Int: TabTitle] = [:]
         for t in new.match?.window?.tabs ?? [] {
             guard let title = titles[t.id] else { continue }
-            title.set(t.title)
+            title.update(t.title, active: t.active)
             kept[t.id] = title
         }
         titles = kept
@@ -687,7 +698,7 @@ final class SidebarInstance: ObservableObject {
             slideRun = run
             let o = Opening(frame: run.hiddenWindow, asked: browser, ends: cap)
             opening = o
-            return move(to: browser, keep: run.side, widest: run.hiddenWindow.width - SidebarGeometry.widths.lowerBound, deadline: o.ends,
+            return move(to: browser, keep: run.side, widest: run.hiddenWindow.width - least, deadline: o.ends,
                         glides: true) { [weak self] in
                 self?.answer()
             }
@@ -728,7 +739,7 @@ final class SidebarInstance: ObservableObject {
             run.slide.show(at: clock(), reduceMotion: reducesMotion())
             slideRun = run
         }
-        move(to: browser, keep: side, widest: frame.width - SidebarGeometry.widths.lowerBound, deadline: o.ends, glides: slide) { [weak self] in
+        move(to: browser, keep: side, widest: frame.width - least, deadline: o.ends, glides: slide) { [weak self] in
             self?.answer()
         }
         stepPanel()
@@ -798,7 +809,7 @@ final class SidebarInstance: ObservableObject {
         // Took part and stopped: as far as it goes. (Not moved at all and taken as stopped, `stops` already says so.)
         if real.width > o.asked.width + 2, abs(real.width - o.frame.width) >= 2 { stops = real.width }
         // Stopped short where it was seen to stop before: no room, though it didn't move.
-        if let notice = SidebarNotice.refusal(frame: o.frame, took: real.width) { return refuse(o, real: real, lastStoppedShort ? .noRoom : notice) }
+        if let notice = SidebarNotice.refusal(frame: o.frame, took: real.width, least: least) { return refuse(o, real: real, lastStoppedShort ? .noRoom : notice) }
         let room = o.frame.width - real.width
         // Its far edge where it was, at the width it really has.
         var at = real
@@ -830,7 +841,7 @@ final class SidebarInstance: ObservableObject {
     /// their way: the frame is sent whole at once (`resend`), after them.
     private func refuse(_ o: Opening, real: CGRect, _ notice: SidebarNotice) {
         DragTrace.log("open: window \(window.number) took \(Int(real.width)) of \(Int(o.frame.width)) pt\(lastCapped ? " within \(WindowSteps.cap) s" : ""), leaving the sidebar "
-                      + "\(Int(o.frame.width - real.width)), less than its least \(Int(SidebarGeometry.widths.lowerBound)): back to \(o.frame), the sidebar closed")
+                      + "\(Int(o.frame.width - real.width)), less than its least \(Int(least)): back to \(o.frame), the sidebar closed")
         opening = nil
         hidden = true
         sidebar.refused(self)
@@ -944,8 +955,7 @@ final class SidebarInstance: ObservableObject {
             // Open since before betterlink last started, and still where it was: narrowed already.
             if let e = sidebar.narrowedBefore(window, at: t.frame) {
                 paired = true
-                width = min(max(Double(e.outer.width - e.inner.width), Double(SidebarGeometry.widths.lowerBound)),
-                            Double(SidebarGeometry.widths.upperBound))
+                width = Double(SidebarGeometry.fitted(e.outer.width - e.inner.width))
                 return layout()
             }
             systemSlack = 0
@@ -1081,6 +1091,9 @@ final class SidebarInstance: ObservableObject {
 
     /// The width every window's sidebar was given (`betterlink sidebar
     /// settings set --width`). Mid-drag, the drag's own width stands.
+    /// The least room this sidebar can open in: icons only needs less (#51).
+    private var least: CGFloat { SidebarGeometry.least(for: CGFloat(chosenWidth)) }
+
     func setWidth(_ w: Double) {
         guard resizing == nil, w != chosenWidth else { return }
         chosenWidth = w
@@ -1466,6 +1479,56 @@ final class SidebarInstance: ObservableObject {
         return panel
     }
 
+    // MARK: - Over the page
+
+    /// The sidebar over the page, while it is hidden or its window is in full
+    /// screen (SidebarPeek, SidebarPeekWatcher): a panel of its own, so the
+    /// one beside the window keeps its place and its motion.
+    private(set) var peekPanel: SidebarPanel?
+
+    /// The panel the sidebar is in now: over the page while it is there, else beside its window.
+    var shownPanel: SidebarPanel? { peekPanel?.isVisible == true ? peekPanel : panel }
+
+    /// Where the pointer rests to bring the sidebar over the page (nil: its
+    /// edge isn't the screen's), and where it goes then. Nil while it can't
+    /// come: shown beside its window, on its way there, minimized or hidden with its app.
+    func peekPlaces() -> (zone: CGRect?, frame: CGRect)? {
+        let t = window.target
+        guard hidden || t.fullScreen, !t.minimized, !t.appHidden, slideRun == nil, opening == nil,
+              let d = display(for: t.frame) else { return nil }
+        let side = sidebar.side
+        return (SidebarPeek.zone(window: t.frame, display: d.frame, side: side),
+                SidebarPeek.frame(window: t.frame, width: CGFloat(chosenWidth), side: side))
+    }
+
+    /// Slides the sidebar in over the page at `frame`, in front of its window.
+    func showPeek(at frame: CGRect) {
+        let side = sidebar.side
+        let p = peekPanel ?? makePeekPanel()
+        let t = window.target
+        // A full-screen window has square corners.
+        p.attach(to: side, reach: 0, radius: t.fullScreen ? 0 : cornerRadius, scale: display(for: frame)?.scale ?? 2)
+        p.setStyle(style)
+        p.peekRest = (frame, side)
+        if !p.isVisible { p.setFrame(SidebarPeek.slid(frame, side: side, by: SidebarPeek.slide), display: false) }
+        p.fadeIn(at: .init(relation: .above, window: window.number))
+    }
+
+    /// Slides it out again; `now`: gone at once (the sidebar is shown beside
+    /// its window, or another window or app came in front).
+    func endPeek(now: Bool = false) {
+        guard let p = peekPanel, p.isVisible else { return }
+        if now { p.hideNow() } else { p.fadeOut() }
+    }
+
+    private func makePeekPanel() -> SidebarPanel {
+        let host = SidebarHostingView(rootView: SidebarView().environmentObject(self))
+        host.sizingOptions = []
+        let p = SidebarPanel(contentView: host, peek: true)
+        peekPanel = p
+        return p
+    }
+
     // MARK: - Moved from outside
 
     /// The frame the panel was last given here. Any other frame came from
@@ -1516,6 +1579,7 @@ final class SidebarInstance: ObservableObject {
         if palette != new.palette { palette = new.palette }
         style = new
         panel?.setStyle(new)
+        peekPanel?.setStyle(new)
     }
     private struct StyleInputs: Equatable { var browserColor: UInt32?; var theme: SidebarTheme }
     private var styledFrom: StyleInputs?
@@ -1547,6 +1611,7 @@ final class SidebarInstance: ObservableObject {
         // The browser is usually the active app already, so activating it takes
         // nothing from this non-activating panel: let the keyboard go by hand.
         if let panel, panel.isKeyWindow { panel.reenter(at: place(panel)) }
+        if let p = peekPanel, p.isVisible, p.isKeyWindow { p.reenter(at: .init(relation: .above, window: window.number)) }
     }
 
     /// Switches to the saved link's tab when it has one in this window (or in
@@ -1567,6 +1632,14 @@ final class SidebarInstance: ObservableObject {
         returnFocusToBrowser()
     }
 
+    /// A middle-click on a saved link (#45): opens it behind the tab you are
+    /// on, like a middle-clicked link in a page. Already open (here or in
+    /// another window of the profile), there is nothing to open.
+    func openBehind(_ link: SavedLink, _ m: SidebarLook.Match) {
+        guard m.tab(for: link) == nil, Self.elsewhere(link, m) == nil else { return }
+        TabsModel.shared.openInBackground(link, in: m.session, windowId: m.window?.id)
+    }
+
     /// The link's tab in another window of this browser profile: one it holds
     /// there, else one at its address.
     private static func elsewhere(_ link: SavedLink, _ m: SidebarLook.Match) -> BrowserTab? {
@@ -1581,8 +1654,15 @@ final class SidebarInstance: ObservableObject {
 @MainActor
 final class TabTitle: ObservableObject {
     @Published private(set) var text: String
+    /// Its title changed while it was in the background (`TabMarks.unread`): a dot on its row until it is active.
+    @Published private(set) var unread = false
     init(_ text: String) { self.text = text }
     func set(_ new: String) { if new != text { text = new } }
+    func update(_ new: String, active: Bool) {
+        let mark = TabMarks.unread(marked: unread, old: text, new: new, active: active)
+        if mark != unread { unread = mark }
+        set(new)
+    }
 }
 
 /// How wide a sidebar is, for the edge's own view (`SidebarInstance.edge`).

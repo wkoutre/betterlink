@@ -389,10 +389,11 @@ extension Agent {
             guard name != nil || url != nil else { throw fail("Give name (or title) and/or url.") }
             if let url {
                 guard p.savedLink(id) != nil else { throw fail("Only a favorite or saved link has a url; this is a folder.") }
-                guard let u = URL(string: url), ["http", "https"].contains(u.scheme?.lowercased() ?? ""), u.host != nil else {
-                    throw fail("url must be a full http or https address.")
+                // The addresses the link menu's Edit Address takes, also a bare "example.org".
+                guard let address = SavedLink.address(typed: url) else {
+                    throw fail("url must be an http or https address, such as example.org or https://example.org/page.")
                 }
-                lib.update(pid) { $0.repoint(id, to: url, title: name) }
+                lib.update(pid) { $0.repoint(id, to: address, title: name) }
             } else if let name {
                 lib.update(pid) { $0.rename(id, to: name) }
             }

@@ -194,6 +194,70 @@ struct SidebarHoldsTests {
         #expect(ledger.holds(for: "profile-A").isEmpty)
     }
 
+    /// #48: History › Recently Closed brings a window back with new tab ids; its links take their tabs back.
+    @Test func aReopenedWindowGivesItsLinksTheirTabsBack() {
+        let t0 = Date(timeIntervalSince1970: 1000)
+        let links: Set<UUID> = [mail.id, docs.id]
+        var ledger = HoldLedger()
+        let other = tab(3, "https://mail.example/inbox/7") // another window, same page
+        let held = [tab(5, "https://mail.example/inbox/7"), tab(6, "https://docs.example/b")]
+        ledger.settle([browser("s1", [other] + held)], links: links, now: t0)
+        ledger.hold(5, for: mail.id, in: "profile-A")
+        ledger.hold(6, for: docs.id, in: "profile-A")
+        ledger.settle([browser("s1", [other] + held)], links: links, now: t0 + 1)
+        // Tab 6 is closed on its own; then the window goes (no word of a single close for tab 5).
+        ledger.closed(tab: 6, in: "profile-A")
+        ledger.settle([browser("s1", [other])], links: links, now: t0 + 10)
+        // The older tab at the same page is not taken.
+        #expect(ledger.holds(for: "profile-A").link(holding: 3) == nil)
+        // Reopened a minute later: new ids, the same pages.
+        let back = [tab(11, "https://mail.example/inbox/7"), tab(12, "https://docs.example/b")]
+        ledger.settle([browser("s1", [other] + back)], links: links, now: t0 + 70)
+        #expect(ledger.holds(for: "profile-A").link(holding: 11) == mail.id)
+        // Closed on its own: that link let go for good.
+        #expect(ledger.holds(for: "profile-A").link(holding: 12) == nil)
+    }
+
+    @Test func aWindowReopenedLongAfterIsJustNewTabs() {
+        let t0 = Date(timeIntervalSince1970: 1000)
+        var ledger = HoldLedger()
+        ledger.settle([browser("s1", [tab(5, "https://mail.example/a")])], links: [mail.id], now: t0)
+        ledger.hold(5, for: mail.id, in: "profile-A")
+        ledger.settle([browser("s1", [tab(5, "https://mail.example/a")])], links: [mail.id], now: t0 + 1)
+        ledger.settle([browser("s1", [tab(1, "https://x.example/")])], links: [mail.id], now: t0 + 2)
+        ledger.settle([browser("s1", [tab(1, "https://x.example/"), tab(9, "https://mail.example/a")])], links: [mail.id],
+                      now: t0 + 3 + HoldLedger.reopenWait)
+        #expect(ledger.holds(for: "profile-A").link(holding: 9) == nil)
+    }
+
+    /// #48: a slow restart keeps links looking while tabs are still coming back.
+    @Test func aSlowRestartKeepsLookingWhileTabsKeepComing() {
+        let t0 = Date(timeIntervalSince1970: 1000)
+        var ledger = HoldLedger(remembered: ["profile-A": [mail.id.uuidString: ["https://mail.example/inbox/7"]]])
+        ledger.settle([browser("s2", [tab(1, "https://x.example/")])], links: [mail.id], now: t0)
+        ledger.settle([browser("s2", [tab(1, "https://x.example/"), tab(2, "https://y.example/")])], links: [mail.id], now: t0 + 50)
+        ledger.settle([browser("s2", [tab(1, "https://x.example/"), tab(2, "https://y.example/"), tab(3, "https://z.example/")])],
+                      links: [mail.id], now: t0 + 100)
+        #expect(ledger.remembered["profile-A"] != nil)
+        ledger.settle([browser("s2", [tab(1, "https://x.example/"), tab(2, "https://y.example/"), tab(3, "https://z.example/"),
+                                       tab(4, "https://mail.example/inbox/7")])], links: [mail.id], now: t0 + 140)
+        #expect(ledger.holds(for: "profile-A").link(holding: 4) == mail.id)
+    }
+
+    @Test func linksStopLookingAfterTheLongestRestoreWhateverArrives() {
+        let t0 = Date(timeIntervalSince1970: 1000)
+        var ledger = HoldLedger(remembered: ["profile-A": [mail.id.uuidString: ["https://mail.example/inbox/7"]]])
+        var open = [tab(1, "https://x.example/")]
+        ledger.settle([browser("s2", open)], links: [mail.id], now: t0)
+        var t = 0.0
+        while t < HoldLedger.longestRestore + 30 {
+            t += 30
+            open.append(tab(open.count + 1, "https://n\(open.count).example/"))
+            ledger.settle([browser("s2", open)], links: [mail.id], now: t0 + t)
+        }
+        #expect(ledger.remembered.isEmpty)
+    }
+
     @Test func closingTheHeldTabByHandForgetsItButClosingItsWindowDoesNot() {
         let t0 = Date(timeIntervalSince1970: 1000)
         var ledger = HoldLedger()

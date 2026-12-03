@@ -49,10 +49,48 @@ extension TabsModel {
         }
     }
 
+    // MARK: Tab groups (#34). The browser is the one place they live: each
+    // change goes to it, and comes back as the group's or the tab's event.
+
+    /// Collapses or expands a tab group, in the browser too.
+    func setCollapsed(_ collapsed: Bool, _ group: TabGroup, in s: BrowserSession) {
+        guard s.can(.updateGroup) else { return }
+        send(.updateGroup(group.id, collapsed: collapsed), to: s)
+    }
+
+    func rename(_ group: TabGroup, to title: String, in s: BrowserSession) {
+        guard s.can(.updateGroup) else { return }
+        send(.updateGroup(group.id, title: title.trimmingCharacters(in: .whitespacesAndNewlines)), to: s)
+    }
+
+    func recolor(_ group: TabGroup, to color: String, in s: BrowserSession) {
+        guard s.can(.updateGroup), TabGroup.colors.contains(color) else { return }
+        send(.updateGroup(group.id, color: color), to: s)
+    }
+
+    /// Puts tabs in `group`, or in a new group of their own when nil.
+    func group(_ list: [BrowserTab], into group: TabGroup?, in s: BrowserSession) {
+        guard s.can(.group), !list.isEmpty else { return }
+        send(.group(list.map(\.id), into: group?.id), to: s)
+    }
+
+    /// Takes tabs out of their groups; a group left empty goes away.
+    func ungroup(_ list: [BrowserTab], in s: BrowserSession) {
+        guard s.can(.ungroup), !list.isEmpty else { return }
+        send(.ungroup(list.map(\.id)), to: s)
+    }
+
     /// Opens a saved link in a new tab. The tab it makes becomes the link's
     /// tab (SidebarHoldsModel) when the extension names it in its answer.
     func open(_ link: SavedLink, in s: BrowserSession, windowId: Int?) {
         let id = send(.open(Self.normalize(link.url), windowId: windowId), to: s)
+        SidebarHoldsModel.shared.opening(command: id, for: link.id, in: s, windowId: windowId)
+    }
+
+    /// Opens a saved link's page in a tab behind the one you are on (a
+    /// middle-click, #45). Its tab becomes the link's, as a plain open's does.
+    func openInBackground(_ link: SavedLink, in s: BrowserSession, windowId: Int?) {
+        let id = send(.openInBackground(Self.normalize(link.url), windowId: windowId), to: s)
         SidebarHoldsModel.shared.opening(command: id, for: link.id, in: s, windowId: windowId)
     }
 

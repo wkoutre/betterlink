@@ -129,13 +129,18 @@ import Testing
             let drag = start(side)
             var b = Browser(frame: drag.window)
             #expect(step(drag, 900, &b) == 440 && b.frame.width == 840, "\(side)")
-            #expect(step(drag, -900, &b) == 200 && b.frame.width == 1080, "\(side)")
+            #expect(step(drag, -100, &b) == 200 && b.frame.width == 1080, "\(side)")
+            // Dragged on past halfway to icons only, it snaps there (#51).
+            #expect(step(drag, -900, &b) == SidebarGeometry.compactWidth && b.frame.width == 1224, "\(side)")
+            #expect(step(drag, -100, &b) == 200 && b.frame.width == 1080, "\(side)")
             // Read off a window narrower or wider than that, it keeps to them too.
             var odd = b.frame
             odd.size.width = 700
             #expect(drag.width(delta: 0, beside: odd) == 440, "\(side)")
-            odd.size.width = 1200
+            odd.size.width = 1100
             #expect(drag.width(delta: 0, beside: odd) == 200, "\(side)")
+            odd.size.width = 1220
+            #expect(drag.width(delta: 0, beside: odd) == SidebarGeometry.compactWidth, "\(side)")
         }
         // No width is assumed for the browser: it is asked for what is left,
         // and what it really takes is read off its window.

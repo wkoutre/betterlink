@@ -12,6 +12,20 @@ export const PROTOCOL = 1;
 // Every command this copy runs. Sent in the hello, so the app only offers what
 // the installed extension can do (an older copy keeps working, with less).
 export const OPS = ["snapshot", "open", "close", "activate", "move", "mute", "duplicate", "reload", "navigate", "closeMany", "newWindow", "reloadSelf"];
+// The commands for tab groups (0.4), run only where the browser has
+// chrome.tabGroups: a browser without it is told nothing of groups.
+export const GROUP_OPS = ["group", "ungroup", "updateGroup"];
+// Every command this copy runs in this browser, for the hello.
+export const opsFor = (chrome) => (chrome.tabGroups ? [...OPS, ...GROUP_OPS] : OPS);
+
+// Chrome's id for "in no group" (chrome.tabGroups.TAB_GROUP_ID_NONE).
+export const NO_GROUP = -1;
+// The colors Chrome gives a group (chrome.tabGroups.Color).
+const GROUP_COLORS = new Set(["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"]);
+
+export function serializeGroup(g) {
+  return { id: g.id, windowId: g.windowId, title: g.title || "", color: g.color || "grey", collapsed: !!g.collapsed };
+}
 
 // The windows the app is told of: the snapshot lists these types, and the
 // window events are asked for the same ones (left to itself Chrome sends them
@@ -36,6 +50,7 @@ export function serializeTab(t) {
     audible: !!t.audible,
     muted: !!(t.mutedInfo && t.mutedInfo.muted),
     status: t.status || "",
+    groupId: Number.isInteger(t.groupId) ? t.groupId : NO_GROUP,
   };
 }
 
@@ -132,6 +147,13 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
       flush();
       throw e;
     }
+    // The windows' tab groups, read after the tabs that name them. A group
+    // event that fired meanwhile waits behind the snapshot and sets its
+    // group to what the browser says, so the order is safe.
+    let groups = [];
+    if (chrome.tabGroups) {
+      try { groups = (await chrome.tabGroups.query({})).map(serializeGroup); } catch {}
+    }
     told.clear();
     for (const w of wins) told.add(w.id);
     snapped = true;
@@ -149,6 +171,7 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
         ...bounds(w),
         tabs: (w.tabs || []).map(serializeTab),
       })),
+      groups,
     });
     collecting--;
     flush();
@@ -170,8 +193,8 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
       tellWindow(tab.windowId);
     }],
     [chrome.tabs.onUpdated, (tabId, changes, tab) => {
-      // Chrome also fires for what the app never sees (groups, freezing, a
-      // title set to what it was): nothing to say then.
+      // Chrome also fires for what the app never sees (freezing, a title
+      // set to what it was): nothing to say then.
       const body = serializeTab(tab);
       const same = JSON.stringify(body);
       if (tabSent.get(tabId) !== same) {
@@ -209,6 +232,15 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
     }, { windowTypes: EVERY_WINDOW_TYPE }],
     [chrome.windows.onFocusChanged, (windowId) => emit("windowFocused", { windowId }), windowFilter],
   ];
+  // Tab groups: made, renamed, recolored, collapsed or gone. Which tabs are
+  // in one comes with each tab (its groupId, on tabUpdated).
+  if (chrome.tabGroups) {
+    listeners.push(
+      [chrome.tabGroups.onCreated, (g) => emit("groupUpdated", { group: serializeGroup(g) })],
+      [chrome.tabGroups.onUpdated, (g) => emit("groupUpdated", { group: serializeGroup(g) })],
+      [chrome.tabGroups.onRemoved, (g) => emit("groupRemoved", { groupId: g.id, windowId: g.windowId })],
+    );
+  }
   // Where each window is on screen, so the app can tell which browser profile
   // owns the window in front (every profile runs its own copy of this extension).
   if (chrome.windows.onBoundsChanged) {
@@ -293,6 +325,29 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
         if (cmd.focus !== false && tab) await chrome.windows.update(tab.windowId, { focused: true });
         return;
       }
+      case "group": {
+        // Puts tabs in a group: the one named, or a new one (with a title
+        // and color when given). Answers with the group's id.
+        const ids = Array.isArray(cmd.tabIds) ? cmd.tabIds.filter(Number.isInteger) : [];
+        if (!ids.length) throw new Error("no tab ids");
+        const groupId = await chrome.tabs.group(Number.isInteger(cmd.groupId) ? { tabIds: ids, groupId: cmd.groupId } : { tabIds: ids });
+        const change = groupChange(cmd);
+        if (!Number.isInteger(cmd.groupId) && Object.keys(change).length) await chrome.tabGroups.update(groupId, change);
+        return { groupId };
+      }
+      case "ungroup": {
+        const ids = Array.isArray(cmd.tabIds) ? cmd.tabIds.filter(Number.isInteger) : [];
+        if (!ids.length) throw new Error("no tab ids");
+        await chrome.tabs.ungroup(ids);
+        return;
+      }
+      case "updateGroup": {
+        if (!Number.isInteger(cmd.groupId)) throw new Error("no group id");
+        const change = groupChange(cmd);
+        if (!Object.keys(change).length) throw new Error("nothing to change");
+        await chrome.tabGroups.update(cmd.groupId, change);
+        return;
+      }
       case "newWindow":
         // The tab leaves its window for a new one of its own.
         await chrome.windows.create({ tabId: tabId(cmd), focused: true });
@@ -311,6 +366,18 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
       default:
         throw new Error("unknown op: " + cmd.op);
     }
+  }
+
+  // What a group command asks to change: a title, a color Chrome knows, collapsed.
+  function groupChange(cmd) {
+    const change = {};
+    if (typeof cmd.title === "string") change.title = cmd.title;
+    if (typeof cmd.color === "string") {
+      if (!GROUP_COLORS.has(cmd.color)) throw new Error("unknown color: " + cmd.color);
+      change.color = cmd.color;
+    }
+    if (typeof cmd.collapsed === "boolean") change.collapsed = cmd.collapsed;
+    return change;
   }
 
   async function handle(msg) {

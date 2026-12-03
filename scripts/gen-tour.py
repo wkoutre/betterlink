@@ -50,7 +50,7 @@ PERMISSIONS = {
 # What the Tabs extension asks the browser for (browser-extension/manifest.json).
 # The browser shows these when the extension is added, and asks again when one
 # is added later, so the step that has people add it says what it can see.
-EXTENSION_ASKS = {"tabs", "nativeMessaging", "favicon", "storage"}
+EXTENSION_ASKS = {"tabs", "tabGroups", "nativeMessaging", "favicon", "storage"}
 # The same for Safari's copy (browser-extension/safari/manifest.json): Safari
 # asks for the websites ("<all_urls>": every tab's address and title) when the
 # extension is turned on, so the step that covers safari-extension says so.
@@ -454,13 +454,14 @@ def balanced(text, start):
     return text[start:i]
 
 def object_keys(expression, shared):
-    """The option names in `z.object({ a: …, b, ...c })`, `z.object(c)` or `c`."""
+    """The option names in `z.object({ a: …, b, ...c })`, `z.object(c)`, `c` or `c.extend({ a: … })`."""
     expression = expression.strip()
     m = re.match(r"(?:z\.object\(\s*)?(\w+)\s*\)?\s*\Z", expression)
     if m: return set(shared.get(m.group(1), ()))
+    base = re.match(r"(\w+)\.extend\(", expression)
     brace = expression.find("{")
     if brace < 0: return set()
-    keys, i = set(), brace + 1
+    keys, i = set(shared.get(base.group(1), ())) if base else set(), brace + 1
     while i < len(expression):
         entry = balanced(expression, i)
         word = entry.strip()
