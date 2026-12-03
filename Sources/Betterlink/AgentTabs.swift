@@ -608,6 +608,10 @@ extension AgentCommand {
             "findShortcut": (Shortcut.load(d, key: "sidebar.findShortcut") ?? .findTabDefault).display,
             // The first to the ninth Favorite's, "none" for one without.
             "favoriteShortcuts": FavoriteShortcuts.load(d).displays,
+            // None until picked: Add Tab to Favorites, Previous Tab, Next Tab.
+            "saveTabShortcut": PickedShortcut.saveTab.load(d)?.display ?? "none",
+            "recentBackShortcut": PickedShortcut.recentBack.load(d)?.display ?? "none",
+            "recentForwardShortcut": PickedShortcut.recentForward.load(d)?.display ?? "none",
             // False: this macOS no longer says which browser window is which, and no window gets a sidebar.
             "canTellWindowsApart": AXWindow.numbersWindows,
             // False: betterlink can't read a window's corner radius on this Mac (its macOS wasn't checked,
@@ -685,12 +689,32 @@ extension AgentCommand {
            let problem = (favorites ?? FavoriteShortcuts.load(d)).problem(toggle: finalToggle, find: finalFind) {
             return AgentResponseJSON.failure(problem)
         }
-        if enabled == nil, shown == nil, take == nil, peek == nil, reuse == nil, side == nil, width == nil, browsers == nil, toggle == nil, find == nil, favorites == nil {
-            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts.")
+        var picked = PickedShortcut.loadAll(d)
+        var pickedGiven = false
+        for p in PickedShortcut.all {
+            guard let v = input[p.name] else { continue }
+            guard let text = v as? String, let s = PickedShortcut.parse(text) else {
+                return AgentResponseJSON.failure("\(p.name) must be none, or Command or Control with a letter, digit or Space (\"cmd+d\" or \"⌃⌥D\"). Quit, close, copy, paste and undo can't be used.")
+            }
+            picked[p] = s
+            pickedGiven = true
+        }
+        if pickedGiven || toggle != nil || find != nil || favorites != nil {
+            for p in PickedShortcut.all {
+                if let problem = p.problem(picked[p], toggle: finalToggle, find: finalFind,
+                                           favorites: favorites ?? FavoriteShortcuts.load(d), picked: picked) {
+                    return AgentResponseJSON.failure("\(p.name): \(problem)")
+                }
+            }
+        }
+        if enabled == nil, shown == nil, take == nil, peek == nil, reuse == nil, side == nil, width == nil, browsers == nil, toggle == nil, find == nil, favorites == nil,
+           !pickedGiven {
+            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut.")
         }
         toggle?.save(d, key: "sidebar.shortcut")
         find?.save(d, key: "sidebar.findShortcut")
         favorites?.save(d)
+        if pickedGiven { for p in PickedShortcut.all { p.save(picked[p], d) } }
         if let enabled { d.set(enabled, forKey: "sidebar.enabled") }
         // For every window, also one hidden or shown on its own: the running
         // app (or the next launch) takes the marks as "apply to all".
