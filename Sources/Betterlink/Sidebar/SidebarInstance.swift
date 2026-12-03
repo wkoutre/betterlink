@@ -215,9 +215,21 @@ final class SidebarInstance: ObservableObject {
         for t in new.match?.window?.tabs ?? [] {
             guard let title = titles[t.id] else { continue }
             title.update(t.title, active: t.active)
+            title.rename(name(of: t))
             kept[t.id] = title
         }
         titles = kept
+    }
+
+    /// The name you gave `tab`, if you did (`TabNamesModel`).
+    func name(of tab: BrowserTab) -> String? {
+        guard let s = look.match?.session else { return nil }
+        return TabNamesModel.shared.name(tab.id, in: s)
+    }
+
+    /// A tab was renamed, here or by `betterlink tabs rename`: its row's title says so.
+    func namesChanged() {
+        for t in look.match?.window?.tabs ?? [] { titles[t.id]?.rename(name(of: t)) }
     }
 
     /// The title a row of this tab shows, kept up to date by `show`. Made
@@ -226,7 +238,7 @@ final class SidebarInstance: ObservableObject {
     /// to) is made from that list.
     func title(of tab: BrowserTab) -> TabTitle {
         if let title = titles[tab.id] { return title }
-        let title = TabTitle(current(tab).title)
+        let title = TabTitle(current(tab).title, name: name(of: tab))
         titles[tab.id] = title
         return title
     }
@@ -1656,8 +1668,16 @@ final class TabTitle: ObservableObject {
     @Published private(set) var text: String
     /// Its title changed while it was in the background (`TabMarks.unread`): a dot on its row until it is active.
     @Published private(set) var unread = false
-    init(_ text: String) { self.text = text }
+    /// The name you gave the tab (Rename Tab, `TabNames`): shown in place of `text`.
+    @Published private(set) var name: String?
+    init(_ text: String, name: String? = nil) {
+        self.text = text
+        self.name = name
+    }
+    /// What the row says: your name for the tab, else the page's title.
+    var shown: String { name ?? text }
     func set(_ new: String) { if new != text { text = new } }
+    func rename(_ new: String?) { if new != name { name = new } }
     func update(_ new: String, active: Bool) {
         let mark = TabMarks.unread(marked: unread, old: text, new: new, active: active)
         if mark != unread { unread = mark }

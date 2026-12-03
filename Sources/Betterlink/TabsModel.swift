@@ -151,6 +151,8 @@ final class TabsModel: ObservableObject {
         let now = CACurrentMediaTime()
         pacer.published(now: now)
         sessions = s
+        // Names of tabs that closed go with them.
+        TabNamesModel.shared.settle(s)
         for x in s { refreshPacer.connected(x.id, now: now) }
         refreshPacer.keep(Set(s.map(\.id)))
         lookUpProfiles(s)

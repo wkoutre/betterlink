@@ -190,6 +190,8 @@ final class SidebarController: ObservableObject {
         if favs != favoriteShortcuts { favoriteShortcuts = favs }
         let pickedNow = PickedShortcut.loadAll(defaults)
         if pickedNow != picked { picked = pickedNow }
+        // `betterlink tabs rename` names tabs from another process.
+        TabNamesModel.shared.reload()
         let on = defaults.bool(forKey: "sidebar.enabled")
         if on != enabled { enabled = on }
         applyForAll()
@@ -315,7 +317,7 @@ final class SidebarController: ObservableObject {
         guard enabled, let i = front, let f = favorites(of: i),
               let tab = f.match.window?.tabs.first(where: \.active), !tab.url.isEmpty,
               !f.match.links.claimed.contains(tab.id) else { return }
-        let link = SidebarView.saved(i.current(tab))
+        let link = SidebarView.saved(i.current(tab), name: i.name(of: tab))
         let lib = SidebarLibraryModel.shared
         lib.change(profile: f.profile.id) { $0.addFavorite(link) }
         if lib.library.allLinkIDs.contains(link.id) { SidebarHoldsModel.shared.hold(tab, for: link.id, in: f.match.session) }
@@ -417,6 +419,9 @@ final class SidebarController: ObservableObject {
     /// Gives every window the sidebar narrowed its space back. Called when
     /// the app quits or the sidebar is turned off.
     func giveSpaceBack() { giveSpaceBack(of: Array(instances.values)) }
+
+    /// A tab was renamed or lost its name: every sidebar's rows say so.
+    func tabNamesChanged() { instances.values.forEach { $0.namesChanged() } }
 
     /// Every window moved together (`AXWindow.placeNow`): the wait is the
     /// slowest window's, bounded however many there are and whatever their

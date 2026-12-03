@@ -10,7 +10,7 @@ import TabSyncCore
 extension AgentCommand {
     static let tabCommands = [
         "tabs.list", "tabs.open", "tabs.close", "tabs.activate", "tabs.move", "tabs.mute",
-        "tabs.duplicate", "tabs.reload", "tabs.navigate", "tabs.new-window", "tabs.close-others", "tabs.close-below", "tabs.clear", "tabs.send", "tabs.find",
+        "tabs.duplicate", "tabs.reload", "tabs.navigate", "tabs.new-window", "tabs.close-others", "tabs.close-below", "tabs.clear", "tabs.rename", "tabs.send", "tabs.find",
         "tabs.save", "sidebar.folders.open", "sidebar.folders.close-tabs",
         "tabs.group", "tabs.ungroup", "tabs.group-set", "tabs.group-close", "tabs.group-save",
         "tabs.extension", "tabs.helper.list", "tabs.helper.set",
@@ -202,7 +202,8 @@ extension AgentCommand {
     }
 
     static func describe(_ s: BrowserSession, label: String) -> [String: Any] {
-        [
+        let names = TabNamesModel.read(MenuBarIcon.defaults()), place = TabNamesModel.place(s)
+        return [
             "browser": s.browser,
             "label": label,
             "profile": TabsModel.profileName(of: s) ?? NSNull(),
@@ -211,7 +212,9 @@ extension AgentCommand {
                 [
                     "id": w.window.id, "focused": w.window.focused, "incognito": w.window.incognito ?? false,
                     "tabs": w.tabs.enumerated().map { i, t in
-                        ["id": t.id, "position": i + 1, "title": t.title, "url": t.url, "active": t.active, "audible": t.audible, "muted": t.muted,
+                        ["id": t.id, "position": i + 1, "title": t.title,
+                         // What the sidebar calls it: the name you gave it (tabs rename), else nothing.
+                         "name": names.name(t.id, profile: place.profile, pid: place.pid) ?? NSNull(), "url": t.url, "active": t.active, "audible": t.audible, "muted": t.muted,
                          "group": t.groupId == TabGroup.none ? NSNull() : t.groupId as Any] as [String: Any]
                     },
                     // Chrome's tab groups (extension 0.4 and later), in tab-strip order.
@@ -570,6 +573,16 @@ extension AgentCommand {
                 if s.can(.closeMany) { hub.send(.close(close), to: s.socketPath) } else { for c in close { hub.send(.close(c), to: s.socketPath) } }
             }
             return ["closed": close, "keptHeldBySavedLinks": candidates.map(\.id).filter { held.contains($0) }]
+        case "tabs.rename":
+            // A name the sidebar shows in place of the page's title until the
+            // tab closes. Empty takes it away. The browser never hears of it.
+            let (id, s, w) = try tab()
+            guard let n = input["name"] as? String else { throw TabError(message: "Give name: text, or \"\" to show the page's title again.") }
+            if s.store.windows[w]?.incognito == true { throw TabError(message: "Tabs in private windows can't be renamed.") }
+            let d = MenuBarIcon.defaults(), place = TabNamesModel.place(s)
+            var names = TabNamesModel.read(d)
+            if names.set(n, tab: id, profile: place.profile, pid: place.pid) { d.set(names.stored, forKey: TabNamesModel.defaultsKey) }
+            return ["tab": id, "name": names.name(id, profile: place.profile, pid: place.pid) ?? NSNull()]
         case "tabs.clear":
             // The sidebar's Clear: every tab of the window but the one you are on,
             // pinned tabs and saved links' tabs.

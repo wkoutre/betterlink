@@ -431,8 +431,8 @@
     },
     {
       "id": "sidebar-groups",
-      "title": "Tab groups",
-      "summary": "Chrome's tab groups, in the sidebar.",
+      "title": "Tab groups and names",
+      "summary": "Chrome's tab groups, and names of your own for tabs.",
       "symbol": "rectangle.stack",
       "tile": "accent",
       "tier": "more",
@@ -445,6 +445,13 @@
           "title": "Chrome's tab groups, in the sidebar",
           "body": "Tabs you group in Chrome or Brave show under their group's name and color in the sidebar. Click a group to collapse or expand it in the browser too, and right-click it to rename, recolor, ungroup, close or save it as a folder. Right-click a tab to add it to a group.",
           "cli": "betterlink tabs group --tabs 12,34 --title Trip --color green"
+        },
+        {
+          "id": "sidebar-tab-rename",
+          "revision": 1,
+          "title": "Name a tab yourself",
+          "body": "Right-click a tab and choose Rename Tab to give it a name of yours, handy when five tabs are all called Dashboard. The sidebar shows your name in place of the page's title until the tab closes, and saving the tab keeps the name. Show Page Title in the same menu takes it away.",
+          "cli": "betterlink tabs rename --tab 12 --name \"Prod dashboard\""
         }
       ]
     },

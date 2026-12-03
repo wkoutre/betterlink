@@ -622,6 +622,12 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
   })
   .command('mute', { description: 'Mute a tab, or several with --tabs', options: tabIds, run: (c) => core('tabs.mute', { ...severalTabs(c.options), muted: true }) })
   .command('unmute', { description: 'Unmute a tab, or several with --tabs', options: tabIds, run: (c) => core('tabs.mute', { ...severalTabs(c.options), muted: false }) })
+  .command('rename', {
+    description:
+      "Give a tab a name the sidebar shows in place of the page's title, until the tab closes (the tab menu's Rename Tab). The browser never hears of it; tabs list shows it as name",
+    options: tabId.extend({ name: z.string().describe('The name; "" shows the page\'s title again') }),
+    run: (c) => core('tabs.rename', c.options),
+  })
   .command('duplicate', { description: 'Open the same page in a second tab', options: tabId, run: (c) => core('tabs.duplicate', c.options) })
   .command('reload', { description: 'Reload a tab, or several with --tabs', options: tabIds, run: (c) => core('tabs.reload', severalTabs(c.options)) })
   .command('navigate', {
