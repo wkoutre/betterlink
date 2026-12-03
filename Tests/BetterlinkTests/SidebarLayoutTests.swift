@@ -316,10 +316,14 @@ private nonisolated(unsafe) var made: String?
         let watching = instance.objectWillChange.sink { told += 1 }
         let edgeWatching = instance.edge.objectWillChange.sink { edge += 1 }
         defer { watching.cancel(); edgeWatching.cancel() }
-        instance.setWidth(instance.width + 20)
+        let wider = Double(size.width) + 20
+        instance.setWidth(wider)
         #expect(told == 0)
         #expect(edge == 1)
-        #expect(instance.edge.width == size.width + 20)
+        // Double against Double: #expect with a CGFloat on one side reported
+        // 300.0 == 300.0 as a mismatch (Swift 6.3.3, Command Line Tools).
+        #expect(instance.width == wider)
+        #expect(instance.edge.width == wider)
     }
 
     /// Which tab each saved link stands for is worked out when the window's
