@@ -79,9 +79,13 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     expect(icon()).toEqual({ symbol: 'star.fill' })
     expect(run(d, 'sidebar', 'icon', 'clear', folder).code).toBe(0)
     expect(icon()).toBeUndefined()
-    // A saved link shows its site's icon, so it can't have one.
+    // A saved link takes one too, in place of its site's icon.
     const link = run(d, 'sidebar', 'add-link', '--url', 'https://example.com').json.id as string
-    expect(run(d, 'sidebar', 'icon', 'set', link, '--emoji', '🚀').code).not.toBe(0)
+    const linkIcon = () => run(d, 'sidebar', 'list').json[0].items.find((i: { id: string }) => i.id === link).icon
+    expect(run(d, 'sidebar', 'icon', 'set', link, '--emoji', '🧾').code).toBe(0)
+    expect(linkIcon()).toEqual({ emoji: '🧾' })
+    expect(run(d, 'sidebar', 'icon', 'clear', link).code).toBe(0)
+    expect(linkIcon()).toBeUndefined()
     const llms = spawnSync('bun', [bin, '--llms'], { encoding: 'utf8', env: { ...process.env, BETTERLINK_APP_BINARY: app } }).stdout
     for (const c of ['sidebar icon set', 'sidebar icon clear']) expect(llms).toContain(`betterlink ${c}`)
   })
