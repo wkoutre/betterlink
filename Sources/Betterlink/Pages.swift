@@ -614,6 +614,19 @@ struct GeneralPage: View {
                     Button("Preview") { model.previewLinkToast() }.disabled(!model.showsLinkToast)
                 }
             }
+            DSSection("Ask where") {
+                LabeledContent("Keys") {
+                    DSPicker(accessibility: "Keys that ask where a link goes", selection: $model.askWhereKeys,
+                             options: [ModifierKeys()] + AskWhere.presets) { $0.isEmpty ? "Off" : "Hold \($0.symbols)" }
+                        .frame(width: DS.scaled(200))
+                }
+                if let problem = AskWhere.problem(model.askWhereKeys, modifierRules: model.modifierRules) {
+                    Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
+                }
+                Text("Hold these keys while you click a link in another app, and a small panel asks where it goes: where it was going, another Sidebar Profile's browser, or a sidebar folder to save it in. Esc opens it as usual. This Mac only.")
+                    .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             DSSection("Log") {
                 Toggle("Show the Log page", isOn: $model.showLog)
                 Text("The Log page, under Advanced, lists every link and where it went. It is kept in memory only and cleared when betterlink quits.")

@@ -13,6 +13,7 @@ public enum TourControl: String, CaseIterable, Sendable {
     case firstRule
     case usageStats
     case editKeys
+    case askWhere
     case linkToast
     case showLog
     case menuBarIcon
@@ -138,6 +139,12 @@ public enum TourRegistry {
                      changed: nil, symbol: "command",
                      status: nil, control: .editKeys, requires: nil,
                      cli: "betterlink keys add --keys control,command --profile Work", cliWhy: nil),
+            TourStep(id: "ask-where", revision: 1,
+                     title: "Hold keys to choose where a link goes",
+                     body: "Pick keys here, then hold them while you click a link in another app. A small panel lists where the link was going, your other Sidebar Profiles and their folders; a folder saves the link there and opens it. Esc opens it as usual.",
+                     changed: nil, symbol: "command",
+                     status: nil, control: .askWhere, requires: nil,
+                     cli: "betterlink ask set --keys option,shift", cliWhy: nil),
         ]),
         TourTopic(id: "feedback", title: "See where links go",
                   summary: "A toast for each routed link, and a log of every one.",

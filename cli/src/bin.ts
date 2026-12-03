@@ -268,6 +268,24 @@ const toast = Cli.create('toast', {
     }),
   })
 
+const ask = Cli.create('ask', {
+  description:
+    'Ask where: hold these keys while clicking a link in another app to choose where it opens or which folder saves it (this Mac only; off by default)',
+})
+  .command('get', { description: 'Show the keys that ask, or that it is off', run: () => core('ask.get') })
+  .command('set', {
+    description: 'Set the keys that ask (two or more, exactly as held), or turn it off',
+    options: z.object({
+      keys: z
+        .string()
+        .describe('Comma-separated control, option, shift, command ("option,shift"), or "off"'),
+    }),
+    run: (c) =>
+      core('ask.set', {
+        keys: c.options.keys.trim().toLowerCase() === 'off' ? [] : c.options.keys.split(',').map((k) => k.trim()).filter(Boolean),
+      }),
+  })
+
 const textSize = Cli.create('text-size', {
   description: "How large betterlink draws its text, in its window and in the sidebar (this Mac only; 13 pt by default)",
 })
@@ -898,6 +916,7 @@ export const cli = Cli.create('betterlink', {
   .command(login)
   .command(menuBar)
   .command(toast)
+  .command(ask)
   .command(textSize)
   .command(updates)
   .command(analytics)
