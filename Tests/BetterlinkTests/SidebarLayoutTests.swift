@@ -279,6 +279,87 @@ private nonisolated(unsafe) var made: String?
         return view.subviews.flatMap { scrollViews(in: $0) }
     }
 
+    /// An edit to another Sidebar Profile (in another window's sidebar, from
+    /// the command or from another Mac) tells this sidebar nothing: before,
+    /// every sidebar watched the whole library and was worked out again for
+    /// it. An edit to its own profile does, and so does a new name for any
+    /// profile, which the header's menu lists (#50).
+    @Test func anEditToAnotherProfileRedrawsNothingHere() throws {
+        let shown = profile(favorites: 1)
+        var other = SidebarProfile(name: "Other")
+        other.addLink(SavedLink(title: "Elsewhere", url: "https://elsewhere.example/"))
+        let lib = SidebarLibraryModel.shared
+        lib.change { $0 = SidebarLibrary(profiles: [shown, other]) }
+        try #require(lib.problem == nil)
+        instance.show(look(tabs))
+        try #require(instance.shelf.profile?.id == shown.id)
+        var told = 0
+        let watching = instance.objectWillChange.sink { told += 1 }
+        defer { watching.cancel() }
+
+        lib.change(profile: other.id) { $0.addLink(SavedLink(title: "Added", url: "https://added.example/")) }
+        lib.setOpen(.all(profile: other.id, open: false))
+        #expect(told == 0, "an edit to another profile told this sidebar \(told) times")
+        lib.change(profile: other.id) { $0.name = "Renamed" }
+        #expect(told == 1)
+        #expect(instance.shelf.names.map(\.name) == [shown.name, "Renamed"])
+        lib.change(profile: shown.id) { $0.addLink(SavedLink(title: "Here", url: "https://here.example/")) }
+        #expect(told == 2)
+        #expect(instance.shelf.profile == lib.library.profiles.first)
+    }
+
+    /// A drag of the edge changes the sidebar's width many times a second:
+    /// only the edge's own view, which says the width to VoiceOver, is told.
+    @Test func aNewWidthRedrawsOnlyTheEdge() throws {
+        try show(profile(favorites: 0))
+        var told = 0, edge = 0
+        let watching = instance.objectWillChange.sink { told += 1 }
+        let edgeWatching = instance.edge.objectWillChange.sink { edge += 1 }
+        defer { watching.cancel(); edgeWatching.cancel() }
+        instance.setWidth(instance.width + 20)
+        #expect(told == 0)
+        #expect(edge == 1)
+        #expect(instance.edge.width == size.width + 20)
+    }
+
+    /// Which tab each saved link stands for is worked out when the window's
+    /// tabs or the profile's links change, not on every redraw: a folder
+    /// opening, a drag over the rows or a pick changes neither (#50).
+    @Test func savedLinksAreResolvedOnlyWhenTabsOrLinksChange() throws {
+        var p = SidebarProfile(name: "Resolve")
+        let folder = p.addFolder("Folder")
+        let saved = SavedLink(title: "Saved", url: "https://saved.example/")
+        p.addLink(saved, in: folder)
+        try show(p)
+        let host = hosted()
+        _ = try drawing(host)
+        let first = instance.resolutions
+        #expect(first >= 1)
+        #expect(instance.resolved()?.tab(for: saved) == nil)
+
+        // Drawn again, and a folder closed and opened: nothing resolved again.
+        host.frame.size.width -= 10
+        _ = try drawing(host)
+        SidebarLibraryModel.shared.setOpen(.folder(profile: p.id, id: folder, open: false))
+        _ = try drawing(host)
+        SidebarLibraryModel.shared.setOpen(.folder(profile: p.id, id: folder, open: true))
+        _ = try drawing(host)
+        #expect(instance.resolutions == first)
+
+        // A tab at the saved address: its link stands for it.
+        let open = BrowserTab(id: 150, windowId: 1, index: tabs.count, title: "Saved", url: saved.url)
+        instance.show(look(tabs + [open]))
+        _ = try drawing(host)
+        #expect(instance.resolutions == first + 1)
+        #expect(instance.resolved()?.tab(for: saved)?.id == 150)
+
+        // The link pointed elsewhere: resolved again, and the tab is free.
+        SidebarLibraryModel.shared.change(profile: p.id) { $0.repoint(saved.id, to: "https://moved.example/") }
+        _ = try drawing(host)
+        #expect(instance.resolutions == first + 2)
+        #expect(instance.resolved()?.tab(for: saved) == nil)
+    }
+
     private func look(_ tabs: [BrowserTab]) -> SidebarLook {
         var session = BrowserSession(socketPath: "/layout-test")
         var snapshot = Inbound(type: "snapshot")

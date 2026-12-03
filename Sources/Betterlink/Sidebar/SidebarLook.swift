@@ -107,3 +107,52 @@ enum SidebarLook: Equatable {
         }
     }
 }
+
+/// What one window's sidebar shows of the library (SidebarLibraryModel): the
+/// Sidebar Profile its window's browser profile shows, and every profile's
+/// name for the header's menu. Worked out per window when the library or the
+/// window's look changes, and handed to the view only when it differs, so an
+/// edit to another Sidebar Profile (in another window's sidebar, from the
+/// command or from another Mac) redraws nothing here (#50).
+struct SidebarShelf: Equatable {
+    struct Name: Equatable, Identifiable {
+        var id: UUID
+        var name: String
+    }
+
+    var profile: SidebarProfile?
+    var names: [Name] = []
+    /// Goes up when the profile changes apart from which folders are open,
+    /// or another profile is shown. A row is drawn again only when what it
+    /// shows changes, and its menus and drop places come from the rest of the
+    /// profile: comparing this stands for that.
+    var shape = 0
+    /// Goes up when the profile's saved links (which, and their addresses)
+    /// change, or another profile is shown: what the links are resolved
+    /// against the window's tabs with (`SidebarInstance.resolved()`).
+    var links = 0
+
+    /// This shelf after `library` changed or the window's browser profile is
+    /// now `ref`.
+    func next(_ library: SidebarLibrary, ref: ProfileRef?) -> SidebarShelf {
+        var s = self
+        let p = library.profile(for: ref)
+        let names = library.profiles.map { Name(id: $0.id, name: $0.name) }
+        if names != s.names { s.names = names }
+        guard p != profile else { return s }
+        if let p, let was = profile, p.id == was.id {
+            if !p.sameApartFromOpenFolders(as: was) { s.shape += 1 }
+            if Self.linkKeys(p) != Self.linkKeys(was) { s.links += 1 }
+        } else {
+            s.shape += 1
+            s.links += 1
+        }
+        s.profile = p
+        return s
+    }
+
+    private struct LinkKey: Equatable { var id: UUID; var url: String }
+    private static func linkKeys(_ p: SidebarProfile) -> [LinkKey] {
+        p.allLinks.map { LinkKey(id: $0.id, url: $0.url) }
+    }
+}
