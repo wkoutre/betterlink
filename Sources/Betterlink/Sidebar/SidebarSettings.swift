@@ -15,6 +15,8 @@ struct SidebarSettings: Equatable, Sendable {
     var side: SidebarSide
     var takeOverTabs: Bool
     var peekOnEdge: Bool
+    /// New tabs open at the top of the list, under the pinned ones (#39).
+    var newTabsFirst: Bool
     var switchToOpenTab: Bool
     var shortcut: Shortcut
     var findShortcut: Shortcut
@@ -29,6 +31,7 @@ struct SidebarSettings: Equatable, Sendable {
             side: SidebarSide(rawValue: d.string(forKey: "sidebar.side") ?? "") ?? .right,
             takeOverTabs: d.object(forKey: "sidebar.takeOverTabs") as? Bool ?? true,
             peekOnEdge: d.object(forKey: "sidebar.peek") as? Bool ?? true,
+            newTabsFirst: d.bool(forKey: "sidebar.newTabsFirst"),
             switchToOpenTab: RoutedTab.isOn(in: d),
             shortcut: Shortcut.load(d, key: "sidebar.shortcut") ?? .sidebarDefault,
             findShortcut: Shortcut.load(d, key: "sidebar.findShortcut") ?? .findTabDefault,

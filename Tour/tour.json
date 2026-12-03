@@ -431,8 +431,8 @@
     },
     {
       "id": "sidebar-groups",
-      "title": "Tab groups and names",
-      "summary": "Chrome's tab groups, and names of your own for tabs.",
+      "title": "Tab groups, names and order",
+      "summary": "Chrome's tab groups, names of your own for tabs, and where new tabs go.",
       "symbol": "rectangle.stack",
       "tile": "accent",
       "tier": "more",
@@ -452,6 +452,17 @@
           "title": "Name a tab yourself",
           "body": "Right-click a tab and choose Rename Tab to give it a name of yours, handy when five tabs are all called Dashboard. The sidebar shows your name in place of the page's title until the tab closes, and saving the tab keeps the name. Show Page Title in the same menu takes it away.",
           "cli": "betterlink tabs rename --tab 12 --name \"Prod dashboard\""
+        },
+        {
+          "id": "sidebar-new-first",
+          "revision": 1,
+          "title": "New tabs at the top",
+          "body": "Turn this on and a tab you open as a new tab, with Command T, the browser's plus button or the sidebar's New Tab row, goes to the top of the list under the pinned tabs, in the browser's own tab order too. A tab a link opens stays beside its page.",
+          "control": "newTabsFirst",
+          "cli": "betterlink sidebar settings set --newTabsFirst on",
+          "covers": {
+            "settings": ["SidebarPage.sidebar.newTabsFirst"]
+          }
         }
       ]
     },

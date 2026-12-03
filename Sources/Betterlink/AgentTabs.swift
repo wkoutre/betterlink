@@ -615,6 +615,8 @@ extension AgentCommand {
             "takeOverTabs": d.object(forKey: "sidebar.takeOverTabs") as? Bool ?? true,
             // A hidden or full-screen window's sidebar comes over the page at the screen's edge.
             "peekOnEdge": d.object(forKey: "sidebar.peek") as? Bool ?? true,
+            // A new tab (⌘T, the browser's +, the New Tab field) moves under the pinned tabs.
+            "newTabsFirst": d.bool(forKey: "sidebar.newTabsFirst"),
             // A routed link whose page is open in its profile switches to that tab.
             "switchToOpenTab": RoutedTab.isOn(in: d),
             "shortcut": (Shortcut.load(d, key: "sidebar.shortcut") ?? .sidebarDefault).display,
@@ -645,8 +647,8 @@ extension AgentCommand {
             return .some(n.boolValue)
         }
         guard let enabled = bool("enabled"), let shown = bool("shown"), let take = bool("takeOverTabs"),
-              let peek = bool("peekOnEdge"), let reuse = bool("switchToOpenTab") else {
-            return AgentResponseJSON.failure("enabled, shown, takeOverTabs, peekOnEdge and switchToOpenTab must be true or false.")
+              let peek = bool("peekOnEdge"), let first = bool("newTabsFirst"), let reuse = bool("switchToOpenTab") else {
+            return AgentResponseJSON.failure("enabled, shown, takeOverTabs, peekOnEdge, newTabsFirst and switchToOpenTab must be true or false.")
         }
         var side: String?
         if let s = input["side"] {
@@ -720,9 +722,9 @@ extension AgentCommand {
                 }
             }
         }
-        if enabled == nil, shown == nil, take == nil, peek == nil, reuse == nil, side == nil, width == nil, browsers == nil, toggle == nil, find == nil, favorites == nil,
+        if enabled == nil, shown == nil, take == nil, peek == nil, first == nil, reuse == nil, side == nil, width == nil, browsers == nil, toggle == nil, find == nil, favorites == nil,
            !pickedGiven {
-            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut.")
+            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut.")
         }
         toggle?.save(d, key: "sidebar.shortcut")
         find?.save(d, key: "sidebar.findShortcut")
@@ -734,6 +736,7 @@ extension AgentCommand {
         if let shown { d.set(!shown, forKey: "sidebar.collapsed"); d.set(true, forKey: "sidebar.shownForAll") }
         if let take { d.set(take, forKey: "sidebar.takeOverTabs") }
         if let peek { d.set(peek, forKey: "sidebar.peek") }
+        if let first { d.set(first, forKey: "sidebar.newTabsFirst") }
         if let reuse { d.set(reuse, forKey: RoutedTab.defaultsKey) }
         if let side { d.set(side, forKey: "sidebar.side") }
         if let width { d.set(width, forKey: "sidebar.width"); d.set(true, forKey: "sidebar.widthForAll") }

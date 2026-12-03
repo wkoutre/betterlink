@@ -391,6 +391,9 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         .describe("Points for every window's sidebar: 56 for icons only, or 200 to 440 (dragging an edge sets one window's)"),
       takeOverTabs: onOff("switch the browser's own tab strip to its collapsed vertical tabs").optional(),
       peekOnEdge: onOff("bring a hidden or full-screen window's sidebar over the page while the pointer rests against the screen's edge on its side").optional(),
+      newTabsFirst: onOff(
+        'a tab you open as a new tab (⌘T, the browser\'s +, the sidebar\'s New Tab field) moves to the top of the list, under the pinned tabs, in the browser\'s order too (off by default)',
+      ).optional(),
       switchToOpenTab: onOff(
         'a link from another app whose page is already open in the profile it goes to switches to that tab (needs the Tabs extension there; off by default)',
       ).optional(),
@@ -429,6 +432,7 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         width: o.width,
         takeOverTabs: o.takeOverTabs && isOn(o.takeOverTabs),
         peekOnEdge: o.peekOnEdge && isOn(o.peekOnEdge),
+        newTabsFirst: o.newTabsFirst && isOn(o.newTabsFirst),
         switchToOpenTab: o.switchToOpenTab && isOn(o.switchToOpenTab),
         browsers: o.browsers?.split(',').map((b) => b.trim()).filter(Boolean),
         shortcut: o.shortcut,

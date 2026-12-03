@@ -48,6 +48,10 @@ final class SidebarController: ObservableObject {
     /// A hidden sidebar, or a full-screen window's, comes over the page while
     /// the pointer rests against the screen's edge on its side (SidebarPeek).
     @Published var peekOnEdge: Bool { didSet { save(); updatePeek() } }
+    /// A tab you open as a new tab (⌘T, the browser's +, the New Tab field)
+    /// moves to the top of the list, under the pinned tabs, in the browser's
+    /// order too (`NewTabsFirst`). Off by default.
+    @Published var newTabsFirst: Bool { didSet { save() } }
     /// Add Tab to Favorites, Previous Tab and Next Tab: none until picked;
     /// registered only while an attached browser is in front.
     @Published var picked: [PickedShortcut: Shortcut] { didSet { save(); updateHotKey() } }
@@ -112,6 +116,7 @@ final class SidebarController: ObservableObject {
         picked = saved.picked
         takeOverTabs = saved.takeOverTabs
         peekOnEdge = saved.peekOnEdge
+        newTabsFirst = saved.newTabsFirst
         switchToOpenTab = saved.switchToOpenTab
         enabled = saved.enabled
         side = saved.side
@@ -181,6 +186,7 @@ final class SidebarController: ObservableObject {
         if saved.side != side { side = saved.side }
         if saved.takeOverTabs != takeOverTabs { takeOverTabs = saved.takeOverTabs }
         if saved.peekOnEdge != peekOnEdge { peekOnEdge = saved.peekOnEdge }
+        if saved.newTabsFirst != newTabsFirst { newTabsFirst = saved.newTabsFirst }
         if saved.switchToOpenTab != switchToOpenTab { switchToOpenTab = saved.switchToOpenTab }
         if saved.shortcut != shortcut { shortcut = saved.shortcut }
         if saved.findShortcut != findShortcut { findShortcut = saved.findShortcut }
@@ -477,6 +483,7 @@ final class SidebarController: ObservableObject {
         for p in PickedShortcut.all { p.save(picked[p], defaults) }
         defaults.set(takeOverTabs, forKey: "sidebar.takeOverTabs")
         defaults.set(peekOnEdge, forKey: "sidebar.peek")
+        defaults.set(newTabsFirst, forKey: "sidebar.newTabsFirst")
         defaults.set(switchToOpenTab, forKey: RoutedTab.defaultsKey)
     }
 

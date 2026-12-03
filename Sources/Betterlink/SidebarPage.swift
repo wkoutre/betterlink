@@ -198,6 +198,14 @@ struct SidebarPage: View {
                         .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                 }
             }
+            Toggle(isOn: $sidebar.newTabsFirst) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Open new tabs at the top")
+                    Text("A new tab goes under the pinned tabs, in the browser's tab order too. Links keep opening beside their page.")
+                        .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Toggle(isOn: $sidebar.switchToOpenTab) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Switch to a tab that has the link")
