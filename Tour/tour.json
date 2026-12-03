@@ -377,6 +377,17 @@
           }
         },
         {
+          "id": "sidebar-open-tab",
+          "revision": 1,
+          "title": "Links from other apps find their tab",
+          "body": "Turn this on and a link from another app whose page is already open in the profile it goes to brings that tab forward instead of opening a second copy. A saved link's tab counts too, even after its page moved on. It needs the Tabs extension in that profile; without it, links open as before.",
+          "control": "switchToOpenTab",
+          "cli": "betterlink sidebar settings set --switchToOpenTab on",
+          "covers": {
+            "settings": ["SidebarPage.sidebar.switchToOpenTab"]
+          }
+        },
+        {
           "id": "sidebar-send",
           "revision": 1,
           "title": "Send a tab to another profile",
@@ -389,6 +400,28 @@
           "title": "Act on several rows at once",
           "body": "Hold Command and click rows in the sidebar to pick several, or hold Shift and click to pick every row from the last one clicked to this one. Right-click one of them, or use Actions at the bottom of the sidebar, and what you choose happens to all of them, such as moving them into a new folder or closing their tabs.",
           "cli": "betterlink tabs save 12,34 --folder \"Read later\""
+        }
+      ]
+    },
+    {
+      "id": "sidebar-reach",
+      "title": "The sidebar out of the way",
+      "summary": "Keep it hidden and still reach it.",
+      "symbol": "sidebar.right",
+      "tile": "tileTeal",
+      "tier": "more",
+      "page": "tabs",
+      "requires": "sidebarBrowser",
+      "steps": [
+        {
+          "id": "sidebar-edge",
+          "revision": 1,
+          "title": "Bring a hidden sidebar back for a moment",
+          "body": "When the sidebar is hidden, or the window is in full screen, rest the pointer against the screen's edge on the sidebar's side and it slides in over the page. Move away and it slides out again; the window keeps its size. This works where the window reaches that edge of the screen.",
+          "cli": "betterlink sidebar settings set --peekOnEdge off",
+          "covers": {
+            "settings": ["SidebarPage.sidebar.peekOnEdge"]
+          }
         }
       ]
     },
