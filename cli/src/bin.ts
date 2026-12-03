@@ -462,6 +462,25 @@ const sidebarIcon = Cli.create('icon', {
     run: (c) => core('sidebar.folders.icon', { id: c.args.id, profile: c.options.profile, clear: true }),
   })
 
+// Chrome's tab group colors: a tab group's, and a sidebar folder's.
+const groupColor = z.enum(['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'])
+
+const sidebarColor = Cli.create('color', {
+  description: "A folder's color, one of Chrome's tab group colors, on its glyph (synced with the folder)",
+})
+  .command('set', {
+    description: "Color a folder's glyph; it is drawn as dark or light as reads on the sidebar",
+    args: z.object({ id: z.string().describe('Folder id from sidebar list') }),
+    options: z.object({ color: groupColor, ...sidebarProfileOption }),
+    run: (c) => core('sidebar.folders.color', { id: c.args.id, ...c.options }),
+  })
+  .command('clear', {
+    description: "Take a folder's color away",
+    args: z.object({ id: z.string().describe('Folder id from sidebar list') }),
+    options: z.object(sidebarProfileOption),
+    run: (c) => core('sidebar.folders.color', { id: c.args.id, profile: c.options.profile, clear: true }),
+  })
+
 const sidebar = Cli.create('sidebar', {
   description: "The sidebar's saved things: Sidebar Profiles, Favorites, folders and saved links, imports, and its settings",
 })
@@ -527,6 +546,7 @@ const sidebar = Cli.create('sidebar', {
     run: (c) => core('sidebar.items.expand', { id: c.args.id, all: c.options.all, profile: c.options.profile, expanded: isOn(c.options.open) }),
   })
   .command(sidebarIcon)
+  .command(sidebarColor)
   .command('import', {
     description: 'Import bookmarks (into one closed folder) or Arc\'s sidebar (each Space becomes a Sidebar Profile)',
     options: z.object({
@@ -562,7 +582,6 @@ const groupId = z.object({
   group: z.number().int().describe('Group id from tabs list'),
   browser: z.string().optional().describe('Only when two browsers have a group with this id'),
 })
-const groupColor = z.enum(['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'])
 const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the betterlink Tabs extension: list, open, close, move and more' })
   .command('list', { description: 'Every connected browser window and its tabs', run: () => core('tabs.list') })
   .command('extension', {

@@ -20,6 +20,8 @@ let package = Package(
         // Everything that decides where a link goes. No AppKit, so it is unit-testable.
         .target(
             name: "BetterlinkCore",
+            // Chrome's tab group colors, which folders take too (FolderColor).
+            dependencies: ["TabSyncCore"],
             linkerSettings: [.linkedFramework("JavaScriptCore")],
         ),
         // Tabs (preview): live two-way sync with the browser's tabs. Protocol,

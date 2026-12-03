@@ -17,7 +17,7 @@ extension Agent {
         "sidebar.list",
         "sidebar.profiles.add", "sidebar.profiles.rename", "sidebar.profiles.remove",
         "sidebar.profiles.assign", "sidebar.profiles.unassign", "sidebar.profiles.theme",
-        "sidebar.folders.add", "sidebar.folders.icon", "sidebar.links.add",
+        "sidebar.folders.add", "sidebar.folders.icon", "sidebar.folders.color", "sidebar.links.add",
         "sidebar.items.update", "sidebar.items.move", "sidebar.items.remove", "sidebar.items.expand",
         "sidebar.import",
     ]
@@ -45,6 +45,7 @@ extension Agent {
         case "sidebar.profiles.theme": return try profilesTheme(input, env)
         case "sidebar.folders.add": return try foldersAdd(input, env)
         case "sidebar.folders.icon": return try foldersIcon(input, env)
+        case "sidebar.folders.color": return try foldersColor(input, env)
         case "sidebar.links.add": return try linksAdd(input, env)
         case "sidebar.items.update": return try itemsUpdate(input, env)
         case "sidebar.items.move": return try itemsMove(input, env)
@@ -105,6 +106,7 @@ extension Agent {
             var out: [String: Any] = ["id": f.id.uuidString, "kind": "folder", "name": f.name, "expanded": f.expanded,
                                       "items": f.items.map(describeItem)]
             if let icon = f.icon { out["icon"] = describeIcon(icon) }
+            if let color = f.color { out["color"] = color }
             return out
         }
     }
@@ -380,6 +382,21 @@ extension Agent {
             guard let id = try itemID(input, "id", in: p) else { throw fail("Give id: a folder's, Favorite's or saved link's id (sidebar list).") }
             // A Favorite's or saved link's is drawn in place of its site's icon.
             lib.update(pid) { $0.setIcon(id, to: icon) }
+        }
+    }
+
+    /// A folder's glyph color: one of Chrome's tab group colors, or clear.
+    static func foldersColor(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
+        let color = try string(input, "color")
+        let clear = try bool(input, "clear") == true
+        let choices = FolderColor.names.joined(separator: ", ")
+        guard (color != nil) != clear else { throw fail("Give color (one of \(choices)) or clear: true, not both.") }
+        if let color, !FolderColor.isKnown(color) { throw fail("color must be one of \(choices).") }
+        return try edit(input, env) { lib, pid in
+            let p = lib.profiles.first { $0.id == pid }!
+            guard let id = try itemID(input, "id", in: p) else { throw fail("Give id: the folder's id (sidebar list).") }
+            guard isFolder(id, in: p) else { throw fail("Only a folder has a color.") }
+            lib.update(pid) { $0.setColor(id, to: color) }
         }
     }
 

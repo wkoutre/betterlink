@@ -200,6 +200,22 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
         return nil
     }
 
+    /// Gives a folder a color (a `FolderColor` name), or takes it away (nil).
+    /// False when `id` isn't a folder.
+    @discardableResult
+    public mutating func setColor(_ id: UUID, to color: String?) -> Bool {
+        guard folder(id) != nil else { return false }
+        items = Self.mapping(items) { item in
+            if case .folder(var f) = item, f.id == id {
+                f.color = color
+                f.colorRemoved = color == nil ? true : nil
+                return .folder(f)
+            }
+            return item
+        }
+        return true
+    }
+
     /// Gives a folder or a saved link an icon, or takes it away (nil). A
     /// link's is its `mark`, drawn in place of the site's icon. False when
     /// `id` is neither.
@@ -589,11 +605,17 @@ public struct SidebarFolder: Codable, Equatable, Identifiable, Sendable {
     /// icon" for those would undo icons set on other Macs. Left out of
     /// sidebar.json when not set.
     public var iconRemoved: Bool?
+    /// Its glyph's color: a Chrome tab group color's name (`FolderColor`).
+    /// Left out of sidebar.json when there is none.
+    public var color: String?
+    /// True once the color was removed on this Mac, until sync has sent
+    /// that, as `iconRemoved`. Left out of sidebar.json when not set.
+    public var colorRemoved: Bool?
 
     public init(id: UUID = UUID(), name: String, expanded: Bool = true, items: [SidebarItem] = [], icon: FolderIcon? = nil,
-                iconRemoved: Bool? = nil) {
+                iconRemoved: Bool? = nil, color: String? = nil, colorRemoved: Bool? = nil) {
         self.id = id; self.name = name; self.expanded = expanded; self.items = items; self.icon = icon
-        self.iconRemoved = iconRemoved
+        self.iconRemoved = iconRemoved; self.color = color; self.colorRemoved = colorRemoved
     }
 }
 

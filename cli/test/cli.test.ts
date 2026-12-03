@@ -90,6 +90,17 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     for (const c of ['sidebar icon set', 'sidebar icon clear']) expect(llms).toContain(`betterlink ${c}`)
   })
 
+  test("colors a folder's glyph and clears it", () => {
+    const d = home()
+    const folder = run(d, 'sidebar', 'add-folder', '--name', 'Docs').json.id as string
+    const color = () => run(d, 'sidebar', 'list').json[0].items[0].color
+    expect(run(d, 'sidebar', 'color', 'set', folder, '--color', 'green').code).toBe(0)
+    expect(color()).toBe('green')
+    expect(run(d, 'sidebar', 'color', 'set', folder, '--color', 'chartreuse').code).not.toBe(0)
+    expect(run(d, 'sidebar', 'color', 'clear', folder).code).toBe(0)
+    expect(color()).toBeUndefined()
+  })
+
   test('opens and closes one folder, or every folder with --all', () => {
     const d = home()
     const docs = run(d, 'sidebar', 'add-folder', '--name', 'Docs').json.id as string

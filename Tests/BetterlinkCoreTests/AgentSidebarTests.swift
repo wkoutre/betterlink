@@ -201,6 +201,21 @@ struct AgentSidebarTests {
         #expect(try lib(f).profiles[0].folder(UUID(uuidString: fid)!)?.icon == nil)
     }
 
+    @Test func aFolderTakesAColorAndRefusesOthers() throws {
+        let f = try folder()
+        let fid = try #require((call("sidebar.folders.add", ["name": "Docs"], in: f).data as? [String: Any])?["id"] as? String)
+        let lid = try #require((call("sidebar.links.add", ["url": "https://a.example"], in: f).data as? [String: Any])?["id"] as? String)
+        #expect(call("sidebar.folders.color", ["id": fid, "color": "green"], in: f).ok)
+        let items = try #require((call("sidebar.list", in: f).data as? [[String: Any]])?.first?["items"] as? [[String: Any]])
+        #expect(items.first { $0["id"] as? String == fid }?["color"] as? String == "green")
+        #expect(!call("sidebar.folders.color", ["id": fid, "color": "chartreuse"], in: f).ok)
+        #expect(!call("sidebar.folders.color", ["id": lid, "color": "green"], in: f).ok)
+        #expect(!call("sidebar.folders.color", ["id": fid], in: f).ok)
+        #expect(!call("sidebar.folders.color", ["id": fid, "color": "red", "clear": true], in: f).ok)
+        #expect(call("sidebar.folders.color", ["id": fid, "clear": true], in: f).ok)
+        #expect(try lib(f).profiles[0].folder(UUID(uuidString: fid)!)?.color == nil)
+    }
+
     /// A saved link takes an icon too, drawn in place of its site's, and the listing shows it.
     @Test func aSavedLinkTakesAnIcon() throws {
         let f = try folder()
