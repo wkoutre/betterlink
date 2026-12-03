@@ -1,3 +1,4 @@
+import BetterlinkCore
 import Foundation
 import TabSyncCore
 
