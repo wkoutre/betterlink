@@ -260,6 +260,16 @@ public enum TourRegistry {
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink tabs clear --tab 12", cliWhy: nil),
         ]),
+        TourTopic(id: "sidebar-drop", title: "Links dropped in",
+                  summary: "Save a link from any page or app by dropping it on the sidebar.",
+                  symbol: "tray.and.arrow.down", tile: .accent, tier: .more, page: "tabs", steps: [
+            TourStep(id: "sidebar-drop-links", revision: 1,
+                     title: "Drop in links from pages and apps",
+                     body: "Drag a link from a web page, the address bar, Notes or Mail onto the Favorites or a folder to save it there, named by its title or its site. Dropped on the tabs, it opens as a new tab. Only web addresses are taken, never files.",
+                     changed: nil, symbol: "tray.and.arrow.down",
+                     status: nil, control: nil, requires: .sidebarBrowser,
+                     cli: "betterlink sidebar add-link --url https://example.com --to favorites", cliWhy: nil),
+        ]),
         TourTopic(id: "sidebar-keys", title: "Sidebar keyboard shortcuts",
                   summary: "Keys for Favorites, saving a tab and recent tabs.",
                   symbol: "keyboard", tile: .tileTeal, tier: .more, page: "tabs", steps: [
