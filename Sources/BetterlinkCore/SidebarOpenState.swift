@@ -76,6 +76,18 @@ extension SidebarLibrary {
     }
 }
 
+extension SidebarProfile {
+    /// Whether the two differ in nothing but which folders are open: one
+    /// window's sidebar shows the same rows, menus and drop places for both,
+    /// bar the folders' contents coming and going.
+    public func sameApartFromOpenFolders(as other: SidebarProfile) -> Bool {
+        var a = self, b = other
+        a.setAllExpanded(true)
+        b.setAllExpanded(true)
+        return a == b
+    }
+}
+
 extension SidebarStore {
     /// What a save left: the library the file now holds, and the file as it
     /// was read and as it is now (`FileSignature`), for telling this save's

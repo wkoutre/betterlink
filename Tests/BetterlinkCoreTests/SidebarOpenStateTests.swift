@@ -146,4 +146,21 @@ struct SidebarOpenStateTests {
         renamed.update(p.id) { $0.rename(a, to: "B") }
         #expect(!renamed.sameApartFromOpenFolders(as: lib))
     }
+
+    /// The same for one profile: what a sidebar's rows key on (SidebarShelf).
+    @Test func profilesThatDifferOnlyInOpenFoldersAreTheSameApartFromThat() {
+        var p = SidebarProfile(name: "P")
+        let a = p.addFolder("A")
+        _ = p.addFolder("B", in: a)
+        var closed = p
+        closed.setAllExpanded(false)
+        #expect(closed != p)
+        #expect(closed.sameApartFromOpenFolders(as: p))
+        var renamed = p
+        renamed.rename(a, to: "C")
+        #expect(!renamed.sameApartFromOpenFolders(as: p))
+        var added = closed
+        added.addLink(SavedLink(title: "L", url: "https://l.example/"))
+        #expect(!added.sameApartFromOpenFolders(as: p))
+    }
 }
