@@ -283,9 +283,9 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     expect(run(d, 'settings', 'set', '--show-log', 'off').code).toBe(0)
     expect(run(d, 'settings', 'get').json.showLog).toBe(false)
     expect(run(d, 'settings', 'set', '--show-log', 'false').code).not.toBe(0)
-    // Refused before anything is saved: no side but left and right, no Safari.
+    // Refused before anything is saved: no side but left and right, no Firefox.
     expect(run(d, 'sidebar', 'settings', 'set', '--side', 'auto').code).not.toBe(0)
-    expect(run(d, 'sidebar', 'settings', 'set', '--browsers', 'Safari').code).not.toBe(0)
+    expect(run(d, 'sidebar', 'settings', 'set', '--browsers', 'Firefox').code).not.toBe(0)
   })
 
   test('login set off sends enabled: false', () => {
@@ -541,15 +541,18 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     const d = home()
     const list = run(d, 'tabs', 'helpers').json.browsers
     for (const b of list) {
-      expect(['setUp', 'notSetUp', 'pointsElsewhere']).toContain(b.helper)
+      // Safari has no helper file: whether its extension (inside the app) is on.
+      if (b.bundleId === 'com.apple.Safari') expect(['on', 'off', 'notFound', 'unsigned']).toContain(b.helper)
+      else expect(['setUp', 'notSetUp', 'pointsElsewhere']).toContain(b.helper)
       // Which profiles have the Tabs extension connected, as the Sidebar page shows under the row.
       expect(['notRunning', 'none', 'connected', 'outdated']).toContain(b.extension)
       expect(Array.isArray(b.profiles)).toBe(true)
     }
     expect(run(d, 'tabs', 'setup', '--browser', 'No Such Browser').code).not.toBe(0)
-    expect(run(d, 'tabs', 'setup', '--browser', 'Safari').code).not.toBe(0)
+    expect(run(d, 'tabs', 'setup', '--browser', 'Firefox').code).not.toBe(0)
     // With a temporary settings folder it refuses a real browser too, before writing anything.
-    for (const b of list) {
+    // Safari writes nothing (it opens Safari Settings), so it isn't run here.
+    for (const b of list.filter((b: { bundleId: string }) => b.bundleId !== 'com.apple.Safari')) {
       const r = run(d, 'tabs', 'setup', '--browser', b.browser)
       expect(r.code).not.toBe(0)
       expect(r.stdout + r.stderr).toContain('BETTERLINK_HOME')
