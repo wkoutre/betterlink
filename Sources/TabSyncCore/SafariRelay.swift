@@ -161,7 +161,9 @@ public final class SafariRelay: @unchecked Sendable {
         let fd = connectUnix(path)
         guard fd >= 0 else { return notRunning }
         defer { sysClose(fd) }
-        var tv = timeval(tv_sec: Int(timeout), tv_usec: Int32((timeout - Double(Int(timeout))) * 1_000_000))
+        var tv = timeval()
+        tv.tv_sec = .init(Int(timeout))
+        tv.tv_usec = .init((timeout - Double(Int(timeout))) * 1_000_000)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         guard writeAllBytes(fd, line), let reply = readLine(fd),
@@ -286,7 +288,7 @@ public final class SafariRelay: @unchecked Sendable {
             source?.cancel()
             source = nil
             // Wakes each reader, which then drops its client.
-            for c in all { shutdown(c, SHUT_RDWR) }
+            for c in all { shutdown(c, Int32(SHUT_RDWR)) }
         }
     }
 
