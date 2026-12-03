@@ -3,7 +3,7 @@
 // stream for as long as the browser runs. Nothing here polls: the only timer is
 // the reconnect backoff after the host goes away, and a browser event while
 // no host is connected tries again at once (reconnect.js).
-import { createBridge, OPS, PROTOCOL } from "./bridge.js";
+import { createBridge, opsFor, PROTOCOL } from "./bridge.js";
 import { createReconnector } from "./reconnect.js";
 
 const HOST = "com.wkoutre.betterlink.tabs";
@@ -81,7 +81,7 @@ function connect() {
       type: "hello",
       protocol: PROTOCOL,
       extension: chrome.runtime.getManifest().version,
-      ops: OPS,
+      ops: opsFor(chrome),
       userAgent: navigator.userAgent,
       brands: (navigator.userAgentData && navigator.userAgentData.brands || []).map((b) => b.brand),
       instance: id,

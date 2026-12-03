@@ -184,6 +184,13 @@ struct SidebarPage: View {
                         .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                 }
             }
+            Toggle(isOn: $sidebar.peekOnEdge) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Show a hidden sidebar at the screen's edge")
+                    Text("Rest the pointer against the edge on the sidebar's side, also in full screen.")
+                        .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                }
+            }
             Toggle(isOn: $sidebar.switchToOpenTab) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Switch to a tab that has the link")

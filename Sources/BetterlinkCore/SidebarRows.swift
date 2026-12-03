@@ -6,6 +6,8 @@ public enum SidebarRowID: Hashable, Sendable {
     case folder(UUID)
     case link(UUID)
     case tab(Int)
+    /// A browser tab group's header (Chrome's tab groups), by the browser's group id.
+    case group(Int)
 }
 
 /// The order the arrow keys move through the sidebar's rows. Pure, so it is
@@ -15,6 +17,12 @@ public enum SidebarRows {
     /// the window's own tabs. `active`: the saved links whose tab is the
     /// window's active tab, the only rows a closed folder still shows.
     public static func visible(_ p: SidebarProfile, active: Set<UUID>, tabs: [Int]) -> [SidebarRowID] {
+        visible(p, active: active, tabRows: tabs.map { .tab($0) })
+    }
+
+    /// The same, with the window's own rows given as they show: tabs, and
+    /// the headers of their tab groups (a collapsed group's tabs left out).
+    public static func visible(_ p: SidebarProfile, active: Set<UUID>, tabRows: [SidebarRowID]) -> [SidebarRowID] {
         func walk(_ items: [SidebarItem]) -> [SidebarRowID] {
             items.flatMap { item -> [SidebarRowID] in
                 switch item {
@@ -25,7 +33,7 @@ public enum SidebarRows {
                 }
             }
         }
-        return p.favorites.map { .favorite($0.id) } + walk(p.items) + tabs.map { .tab($0) }
+        return p.favorites.map { .favorite($0.id) } + walk(p.items) + tabRows
     }
 
     /// What a closed folder still shows, as Dia does: the link, at any depth

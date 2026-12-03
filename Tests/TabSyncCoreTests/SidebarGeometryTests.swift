@@ -72,7 +72,10 @@ struct SidebarGeometryTests {
         func width(_ wanted: CGFloat, window w: CGFloat) -> CGFloat {
             SidebarGeometry.resized(window: CGRect(x: 280, y: 0, width: w, height: 700), width: 280, to: wanted, side: .right).width
         }
-        #expect(width(50, window: 900) == 200)
+        #expect(width(150, window: 900) == 200)
+        // Past halfway to icons only, it snaps there (#51).
+        #expect(width(127, window: 900) == SidebarGeometry.compactWidth)
+        #expect(width(50, window: 900) == SidebarGeometry.compactWidth)
         #expect(width(900, window: 900) == 440)
         #expect(width(440, window: 100) == 379) // the browser is asked down to a point
     }

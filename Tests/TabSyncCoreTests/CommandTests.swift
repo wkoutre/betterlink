@@ -51,14 +51,19 @@ struct CommandTests {
         #expect(Command.open("https://a.example/").id != Command.open("https://a.example/").id)
     }
 
-    /// The Swift list and the extension's list (bridge.js OPS) are the same.
+    /// The Swift list and the extension's lists (bridge.js OPS and
+    /// GROUP_OPS) are the same.
     @Test func everyOpTheExtensionListsIsKnownHere() throws {
         let here = URL(fileURLWithPath: #filePath)
         let bridge = here.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("browser-extension/bridge.js")
         let source = try String(contentsOf: bridge, encoding: .utf8)
-        let line = try #require(source.split(separator: "\n").first { $0.hasPrefix("export const OPS = ") })
-        let listed = line.split(separator: "\"").enumerated().filter { $0.offset % 2 == 1 }.map { String($0.element) }
+        var listed: [String] = []
+        for name in ["OPS", "GROUP_OPS"] {
+            let line = try #require(source.split(separator: "\n").first { $0.hasPrefix("export const \(name) = ") })
+            listed += line.split(separator: "\"").enumerated().filter { $0.offset % 2 == 1 }.map { String($0.element) }
+        }
+        #expect(listed.count == Set(listed).count)
         #expect(Set(listed) == Set(Command.Op.allCases.map(\.rawValue)))
     }
 
@@ -77,6 +82,20 @@ struct CommandTests {
         #expect(!s.can(.duplicate))
     }
 
+    /// A middle-click on a saved link (#45): the extension's `open` makes the
+    /// tab with `active: false` and leaves the window alone without `focus`.
+    @Test func openInBackgroundAsksForAnInactiveTabAndNoFocus() throws {
+        let c = Command.openInBackground("https://a.example/", windowId: 3)
+        let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(c)) as! [String: Any]
+        #expect(json["op"] as? String == "open")
+        #expect(json["active"] as? Bool == false)
+        #expect(json["focus"] as? Bool != true)
+        #expect(json["windowId"] as? Int == 3)
+        // A plain open says nothing of `active`, so the tab comes to the front.
+        let plain = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Command.open("https://a.example/"))) as! [String: Any]
+        #expect(plain["active"] == nil)
+    }
+
     @Test func anAckNamesTheTabItsCommandMade() {
         let ack = decode(#"{"type":"ack","id":"c1","ok":true,"t":5,"tabId":99}"#)
         #expect(ack.id == "c1")
@@ -91,6 +110,20 @@ struct CommandTests {
         #expect(new.tab?.muted == true)
         // A tab with only its ids is still a tab.
         #expect(decode(#"{"type":"event","kind":"tabCreated","seq":3,"tab":{"id":5,"windowId":2}}"#).tab?.id == 5)
+    }
+
+    /// The sidebar shows a spinner while a tab loads (#38): the status rides
+    /// the normal update, loading then complete.
+    @Test func loadingReachesTheStoreThroughTheNormalUpdate() {
+        var store = TabStore()
+        store.apply(decode(#"{"type":"snapshot","seq":1,"windows":[{"id":2,"focused":true,"tabs":[{"id":1,"windowId":2,"index":0,"title":"T","url":"https://t/","status":"complete"}]}]}"#))
+        #expect(store.tabs[1]?.isLoading == false)
+        store.apply(decode(#"{"type":"event","kind":"tabUpdated","seq":2,"tab":{"id":1,"windowId":2,"index":0,"title":"T","url":"https://u/","status":"loading"},"changes":["status","url"]}"#))
+        #expect(store.tabs[1]?.isLoading == true)
+        store.apply(decode(#"{"type":"event","kind":"tabUpdated","seq":3,"tab":{"id":1,"windowId":2,"index":0,"title":"U","url":"https://u/","status":"complete"},"changes":["status","title"]}"#))
+        #expect(store.tabs[1]?.isLoading == false)
+        // An extension that never says reads as not loading.
+        #expect(decode(#"{"type":"event","kind":"tabCreated","seq":4,"tab":{"id":5,"windowId":2}}"#).tab?.isLoading == false)
     }
 
     @Test func muteReachesTheStoreThroughTheNormalUpdate() {

@@ -1,7 +1,7 @@
 // Node tests for bridge.js against a fake chrome API. Run: node --test extension/tests
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createBridge, OPS, serializeTab } from "../bridge.js";
+import { createBridge, GROUP_OPS, OPS, opsFor, serializeTab } from "../bridge.js";
 
 function ev() {
   const fns = new Set();
@@ -476,4 +476,95 @@ test("a check without icons sends the list and only icons not sent yet", async (
   await b.handle({ type: "cmd", id: "s2", op: "snapshot" });
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(asked, ["https://a.test/", "https://a.test/"]);
+});
+
+// Tab groups (0.4): chrome.tabGroups, where the browser has it.
+function groupChrome() {
+  const chrome = fakeChrome();
+  chrome.windows.getAll = async () => [{ id: 1, focused: true, incognito: false, tabs: [
+    { id: 10, windowId: 1, index: 0, title: "A", url: "https://a.test/", active: true, groupId: 7 },
+    { id: 11, windowId: 1, index: 1, title: "B", url: "https://b.test/", groupId: -1 },
+  ] }];
+  chrome.tabs.group = async (o) => { chrome.calls.push(["tabs.group", o]); return o.groupId ?? 8; };
+  chrome.tabs.ungroup = async (ids) => { chrome.calls.push(["tabs.ungroup", ids]); };
+  chrome.tabGroups = {
+    onCreated: ev(), onUpdated: ev(), onRemoved: ev(), onMoved: ev(),
+    query: async () => [{ id: 7, windowId: 1, title: "Work", color: "blue", collapsed: false }],
+    update: async (id, o) => { chrome.calls.push(["tabGroups.update", id, o]); },
+  };
+  return chrome;
+}
+
+function groupSetup() {
+  const chrome = groupChrome();
+  const out = [];
+  const b = createBridge(chrome, (m) => out.push(m), () => 1234);
+  b.attach();
+  return { chrome, out, b };
+}
+
+test("the snapshot carries each tab's group and the windows' groups", async () => {
+  const { out, b } = groupSetup();
+  await b.snapshot();
+  assert.deepEqual(out[0].windows[0].tabs.map((t) => t.groupId), [7, -1]);
+  assert.deepEqual(out[0].groups, [{ id: 7, windowId: 1, title: "Work", color: "blue", collapsed: false }]);
+});
+
+test("a browser without tab groups sends none and offers no group commands", async () => {
+  const { out, b } = setup();
+  await b.snapshot();
+  assert.deepEqual(out[0].groups, []);
+  assert.equal(serializeTab({ id: 1, windowId: 1, index: 0 }).groupId, -1);
+  assert.deepEqual(opsFor(fakeChrome()), OPS);
+  assert.deepEqual(opsFor(groupChrome()), [...OPS, ...GROUP_OPS]);
+});
+
+test("a group made, changed or gone is an event; a tab joining one is a tab update", () => {
+  const { chrome, out } = groupSetup();
+  chrome.tabGroups.onCreated.fire({ id: 9, windowId: 1, color: "red", collapsed: false });
+  chrome.tabGroups.onUpdated.fire({ id: 9, windowId: 1, title: "Read", color: "red", collapsed: true });
+  chrome.tabGroups.onRemoved.fire({ id: 9, windowId: 1 });
+  chrome.tabs.onUpdated.fire(11, { groupId: 9 }, { id: 11, windowId: 1, index: 1, title: "B", url: "https://b.test/", groupId: 9 });
+  assert.deepEqual(out.map((m) => m.kind), ["groupUpdated", "groupUpdated", "groupRemoved", "tabUpdated"]);
+  assert.deepEqual(out[0].group, { id: 9, windowId: 1, title: "", color: "red", collapsed: false });
+  assert.equal(out[1].group.collapsed, true);
+  assert.equal(out[2].groupId, 9);
+  assert.equal(out[3].tab.groupId, 9);
+});
+
+test("group puts tabs in a new group with a title and color, and names it in the ack", async () => {
+  const { chrome, out, b } = groupSetup();
+  await b.handle({ type: "cmd", id: "g1", op: "group", tabIds: [10, 11], title: "Trip", color: "green" });
+  assert.deepEqual(chrome.calls, [["tabs.group", { tabIds: [10, 11] }], ["tabGroups.update", 8, { title: "Trip", color: "green" }]]);
+  assert.deepEqual(out.at(-1), { type: "ack", id: "g1", ok: true, t: 1234, groupId: 8 });
+});
+
+test("group adds tabs to a group that exists, leaving its name alone", async () => {
+  const { chrome, out, b } = groupSetup();
+  await b.handle({ type: "cmd", id: "g2", op: "group", tabIds: [11], groupId: 7 });
+  assert.deepEqual(chrome.calls, [["tabs.group", { tabIds: [11], groupId: 7 }]]);
+  assert.equal(out.at(-1).groupId, 7);
+});
+
+test("ungroup and updateGroup run the browser's calls; bad ones are refused", async () => {
+  const { chrome, out, b } = groupSetup();
+  await b.handle({ type: "cmd", id: "u", op: "ungroup", tabIds: [10] });
+  await b.handle({ type: "cmd", id: "c", op: "updateGroup", groupId: 7, collapsed: true });
+  await b.handle({ type: "cmd", id: "r", op: "updateGroup", groupId: 7, title: "Renamed" });
+  assert.deepEqual(chrome.calls, [["tabs.ungroup", [10]], ["tabGroups.update", 7, { collapsed: true }], ["tabGroups.update", 7, { title: "Renamed" }]]);
+  await b.handle({ type: "cmd", id: "x", op: "updateGroup", groupId: 7, color: "magenta" });
+  assert.match(out.at(-1).error, /unknown color/);
+  await b.handle({ type: "cmd", id: "y", op: "updateGroup", groupId: 7 });
+  assert.match(out.at(-1).error, /nothing to change/);
+  await b.handle({ type: "cmd", id: "z", op: "group", tabIds: [] });
+  assert.match(out.at(-1).error, /no tab ids/);
+  assert.equal(chrome.calls.length, 3);
+});
+
+test("every group command is handled", async () => {
+  const { out, b } = groupSetup();
+  for (const op of GROUP_OPS) {
+    await b.handle({ type: "cmd", id: op, op, tabIds: [10], groupId: 7, collapsed: false });
+    assert.equal(out.at(-1).ok, true, op);
+  }
 });

@@ -94,11 +94,34 @@ jobs:
       # and commit the result.
       - run: git diff --exit-code -- Package.resolved
 
+  # The real Tabs extension in a real Chromium (#37, e2e/browser): the
+  # browser starts the real betterlink-tabhost over native messaging and the
+  # real SyncHub reads it. On Linux, where the host and SyncHub build too
+  # (Foundation only) and a minute costs a tenth of a macOS one.
+  browser-e2e:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.swift != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift --version && node --version
+      - run: swift build --product betterlink-tabhost && swift build --product betterlink-tabs
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: e2e/browser
+      - run: node --test e2e/browser/browser.e2e.test.mjs
+        env:
+          BETTERLINK_BROWSER_E2E: required
+
   # The required check: passes when every part did, or when changes said
   # nothing here needs testing (the parts skipped). One name for the main
   # rulesets and the dependabot job, whatever the parts are.
   swift-test:
-    needs: [changes, swift-test-part]
+    needs: [changes, swift-test-part, browser-e2e]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -106,14 +129,15 @@ jobs:
     steps:
       - env:
           PARTS: ${{ needs.swift-test-part.result }}
+          BROWSER: ${{ needs.browser-e2e.result }}
           SWIFT: ${{ needs.changes.outputs.swift }}
         run: |
-          if [ "$PARTS" = success ]; then exit 0; fi
-          if [ "$PARTS" = skipped ] && [ "$SWIFT" = false ]; then
+          if [ "$PARTS" = success ] && [ "$BROWSER" = success ]; then exit 0; fi
+          if [ "$PARTS" = skipped ] && [ "$BROWSER" = skipped ] && [ "$SWIFT" = false ]; then
             echo "::notice::Only docs, other workflows or setup helpers changed; nothing to test."
             exit 0
           fi
-          echo "::error::The swift-test parts ended $PARTS."
+          echo "::error::The swift-test parts ended $PARTS, the browser test $BROWSER."
           exit 1
 
   # Dependabot intake. Runs only on Dependabot's own PRs, after swift-test
