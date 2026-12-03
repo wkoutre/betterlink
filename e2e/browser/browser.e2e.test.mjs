@@ -149,9 +149,13 @@ test("the real extension in a real Chromium: both directions through the real ho
 
   // Chrome's tab groups (#34).
   cmd(`group ${b} ${c}`);
-  s = await until((s) => { const g = tabs(s).find((x) => x.id === b)?.groupId; return g > 0 && tabs(s).find((x) => x.id === c)?.groupId === g; }, "grouped");
+  // The tabs' new groupId and the group itself come in separate events, in
+  // either order (tabs.onUpdated, tabGroups.onCreated): wait for both.
+  s = await until((s) => {
+    const g = tabs(s).find((x) => x.id === b)?.groupId;
+    return g > 0 && tabs(s).find((x) => x.id === c)?.groupId === g && win(s).groups.some((w) => w.id === g);
+  }, "grouped, and the window lists the group");
   const group = tabs(s).find((x) => x.id === b).groupId;
-  assert.ok(win(s).groups.some((g) => g.id === group), "the window lists the group");
   cmd(`collapse ${group}`);
   s = await until((s) => win(s).groups.find((g) => g.id === group)?.collapsed === true, "collapsed");
   assert.equal(await worker.evaluate((id) => chrome.tabGroups.get(id).then((g) => g.collapsed), group), true, "the browser really collapsed it");
