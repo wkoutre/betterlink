@@ -461,7 +461,8 @@ struct SidebarView: View {
     }
 
     private func favoritesGrid(_ p: SidebarProfile, _ m: Match, _ open: [BrowserTab], _ several: Picked?) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: DS.scaled(44), maximum: DS.scaled(64)), spacing: 6)], spacing: 6) {
+        // Not lazy: the list must be able to scroll to any tile (#122, TileGrid).
+        TileGridLayout(minimum: DS.scaled(44), maximum: DS.scaled(64), spacing: 6) {
             ForEach(p.favorites) { link in
                 let tab = m.tab(for: link)
                 let isOpen = tab != nil
@@ -2112,5 +2113,48 @@ extension EnvironmentValues {
     var sidebarColors: SidebarColors {
         get { self[SidebarColorsKey.self] }
         set { self[SidebarColorsKey.self] = newValue }
+    }
+}
+
+/// The Favorites' grid: every tile built with the list, placed as SwiftUI's
+/// adaptive grid columns would place it (`TileGrid`). A `LazyVGrid` built a
+/// tile only near the visible part of the list, so the list could not scroll
+/// the keyboard's cursor to a Favorite scrolled out of view (#122).
+private struct TileGridLayout: Layout {
+    var minimum: CGFloat
+    var maximum: CGFloat
+    var spacing: CGFloat
+
+    private func grid(_ width: CGFloat) -> TileGrid {
+        TileGrid(width: Double(width), minimum: Double(minimum), maximum: Double(maximum), spacing: Double(spacing))
+    }
+
+    /// Each row's height: its tallest tile at the grid's tile width.
+    private func rowHeights(_ g: TileGrid, _ subviews: Subviews) -> [CGFloat] {
+        var heights = Array(repeating: CGFloat(0), count: g.rows(subviews.count))
+        for (i, view) in subviews.enumerated() {
+            let h = view.sizeThatFits(ProposedViewSize(width: CGFloat(g.tileWidth), height: nil)).height
+            heights[g.cell(i).row] = max(heights[g.cell(i).row], h)
+        }
+        return heights
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? maximum * 4 + spacing * 3
+        let heights = rowHeights(grid(width), subviews)
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(0, heights.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let g = grid(bounds.width)
+        let heights = rowHeights(g, subviews)
+        var tops: [CGFloat] = []
+        var y = bounds.minY
+        for h in heights { tops.append(y); y += h + spacing }
+        for (i, view) in subviews.enumerated() {
+            let cell = g.cell(i)
+            view.place(at: CGPoint(x: bounds.minX + CGFloat(g.x(column: cell.column)), y: tops[cell.row]),
+                       proposal: ProposedViewSize(width: CGFloat(g.tileWidth), height: heights[cell.row]))
+        }
     }
 }
