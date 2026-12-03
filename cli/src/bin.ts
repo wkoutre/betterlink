@@ -442,11 +442,12 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
   })
 
 const sidebarIcon = Cli.create('icon', {
-  description: "A folder's icon, shown in place of the folder glyph: an emoji, or a built-in symbol (synced with the folder)",
+  description:
+    "An icon of your choosing for a folder (in place of the folder glyph) or a Favorite or saved link (in place of its site's icon): an emoji, or a built-in symbol (synced with it)",
 })
   .command('set', {
-    description: 'Give a folder an emoji or a built-in symbol (give one of --emoji and --symbol)',
-    args: z.object({ id: z.string().describe('Folder id from sidebar list') }),
+    description: 'Give a folder, Favorite or saved link an emoji or a built-in symbol (give one of --emoji and --symbol)',
+    args: z.object({ id: z.string().describe('Folder, Favorite or saved link id from sidebar list') }),
     options: z.object({
       emoji: z.string().optional().describe('One emoji, such as 📚'),
       symbol: z.string().optional().describe('A built-in symbol\'s name, such as star.fill or folder.badge.person.crop (the SF Symbols app lists them)'),
@@ -455,8 +456,8 @@ const sidebarIcon = Cli.create('icon', {
     run: (c) => core('sidebar.folders.icon', { id: c.args.id, ...c.options }),
   })
   .command('clear', {
-    description: "Take a folder's icon away, so it shows the folder glyph again",
-    args: z.object({ id: z.string().describe('Folder id from sidebar list') }),
+    description: "Take the icon away: a folder shows the folder glyph again, a link its site's icon",
+    args: z.object({ id: z.string().describe('Folder, Favorite or saved link id from sidebar list') }),
     options: z.object(sidebarProfileOption),
     run: (c) => core('sidebar.folders.icon', { id: c.args.id, profile: c.options.profile, clear: true }),
   })

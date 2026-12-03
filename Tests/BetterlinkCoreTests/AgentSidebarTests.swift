@@ -191,7 +191,6 @@ struct AgentSidebarTests {
             let r = call("sidebar.folders.icon", input, in: f)
             #expect(!r.ok && r.error?.contains(says) == true, "\(input): \(r.error ?? "accepted")")
         }
-        refused(["id": lid, "emoji": "🚀"], "folder")                       // a saved link shows its site's icon
         refused(["id": fid], "Give emoji")                                  // nothing to set
         refused(["id": fid, "emoji": "🚀", "symbol": "star.fill"], "one of") // two at once
         refused(["id": fid, "emoji": "🚀", "clear": true], "one of")
@@ -200,6 +199,18 @@ struct AgentSidebarTests {
         refused(["id": fid, "symbol": "star fill"], "isn't a symbol name")
         refused(["id": fid, "clear": "yes"], "true or false")
         #expect(try lib(f).profiles[0].folder(UUID(uuidString: fid)!)?.icon == nil)
+    }
+
+    /// A saved link takes an icon too, drawn in place of its site's, and the listing shows it.
+    @Test func aSavedLinkTakesAnIcon() throws {
+        let f = try folder()
+        let lid = try #require((call("sidebar.links.add", ["url": "https://a.example"], in: f).data as? [String: Any])?["id"] as? String)
+        #expect(call("sidebar.folders.icon", ["id": lid, "emoji": "🧾"], in: f).ok)
+        #expect(try lib(f).profiles[0].savedLink(UUID(uuidString: lid)!)?.mark == .emoji("🧾"))
+        let items = try #require((call("sidebar.list", in: f).data as? [[String: Any]])?.first?["items"] as? [[String: Any]])
+        #expect(items.first { $0["id"] as? String == lid }?["icon"] as? [String: String] == ["emoji": "🧾"])
+        #expect(call("sidebar.folders.icon", ["id": lid, "clear": true], in: f).ok)
+        #expect(try lib(f).profiles[0].savedLink(UUID(uuidString: lid)!)?.mark == nil)
     }
 
     /// In the app the symbol is checked against the Mac's own symbols.

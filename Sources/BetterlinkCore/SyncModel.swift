@@ -114,7 +114,7 @@ public enum SyncModel {
             if parts.favorites {
                 let ids = p.favorites.map { nodeID($0.id) }
                 let pos = FractionalIndex.positions(for: ids, existing: existing(ids))
-                for l in p.favorites { out[nodeID(l.id)] = linkFields(l, profile: p.id, container: "fav", parent: nil, position: pos[nodeID(l.id)]!) }
+                for l in p.favorites { out[nodeID(l.id)] = linkFields(l, profile: p.id, container: "fav", parent: nil, position: pos[nodeID(l.id)]!, state: state) }
             }
             if parts.folders {
                 func walk(_ items: [SidebarItem], parent: UUID?) {
@@ -123,7 +123,7 @@ public enum SyncModel {
                     for item in items {
                         switch item {
                         case .link(let l):
-                            out[nodeID(l.id)] = linkFields(l, profile: p.id, container: "items", parent: parent, position: pos[nodeID(l.id)]!)
+                            out[nodeID(l.id)] = linkFields(l, profile: p.id, container: "items", parent: parent, position: pos[nodeID(l.id)]!, state: state)
                         case .folder(let f):
                             let id = nodeID(f.id)
                             out[id] = ["kind": .string("folder"), "profile": .string(p.id.uuidString), "container": .string("items"),
@@ -194,10 +194,20 @@ public enum SyncModel {
         static let fallback = TargetKeys(browser: "fallbackBrowser", directory: "fallbackProfile", name: "fallbackName", account: "fallbackAccount")
     }
 
-    static func linkFields(_ l: SavedLink, profile: UUID, container: String, parent: UUID?, position: String) -> [String: SyncValue] {
-        ["kind": .string("link"), "profile": .string(profile.uuidString), "container": .string(container),
-         "parent": .of(parent?.uuidString), "position": .string(position), "title": .string(l.title), "url": .string(l.url), "icon": .of(l.icon)]
+    static func linkFields(_ l: SavedLink, profile: UUID, container: String, parent: UUID?, position: String,
+                           state: SyncState) -> [String: SyncValue] {
+        var out: [String: SyncValue] = [
+            "kind": .string("link"), "profile": .string(profile.uuidString), "container": .string(container),
+            "parent": .of(parent?.uuidString), "position": .string(position), "title": .string(l.title), "url": .string(l.url), "icon": .of(l.icon)]
+        // An icon you chose: "none" goes out only for one removed on this Mac,
+        // as a folder's icon (a Mac from before link icons has none on every link).
+        if let mark = l.mark { out[markField] = .string(mark.raw) }
+        else if l.markRemoved == true, let had = state.value(nodeID(l.id), markField), had != .null { out[markField] = .null }
+        return out
     }
+
+    /// A saved link's icon of your choosing (`SavedLink.mark`), as a folder's icon syncs.
+    static let markField = "mark"
 
     /// Which entities this Mac speaks for, so an entity it doesn't have is
     /// marked deleted only when it is in this Mac's selection.
@@ -333,25 +343,30 @@ public enum SyncModel {
                 k.hasPrefix("node:") && state.isLive(k)
                     && f["profile"]?.value.string.flatMap(UUID.init(uuidString:)).map { mergeTarget($0, in: state) } == pid
             }
+            // A link whose synced fields have no mark at all (written before
+            // link icons) keeps this Mac's, which goes out with the next push.
+            let marks = Dictionary(p.allLinks.compactMap { l in l.mark.map { (l.id, $0) } }, uniquingKeysWith: { a, _ in a })
             if parts.favorites {
                 p.favorites = nodes.filter { $0.value["container"]?.value.string == "fav" && $0.value["kind"]?.value.string == "link" }
                     .sorted { ($0.value["position"]?.value.string ?? "", $0.key) < ($1.value["position"]?.value.string ?? "", $1.key) }
-                    .compactMap { k, f in link(k, f) }
+                    .compactMap { k, f in link(k, f, marks: marks) }
             }
             if parts.folders {
                 let local = SidebarProfile.allFolders(in: p.items)
                 let expanded = Dictionary(local.map { ($0.id, $0.expanded) }, uniquingKeysWith: { a, _ in a })
                 let icons = Dictionary(local.compactMap { f in f.icon.map { (f.id, $0) } }, uniquingKeysWith: { a, _ in a })
-                p.items = tree(nodes.filter { $0.value["container"]?.value.string == "items" }, expanded: expanded, icons: icons, notes: &notes)
+                p.items = tree(nodes.filter { $0.value["container"]?.value.string == "items" }, expanded: expanded, icons: icons, marks: marks,
+                               notes: &notes)
             }
             if let i = lib.profiles.firstIndex(where: { $0.id == pid }) { lib.profiles[i] = p } else { lib.profiles.append(p) }
         }
         return (rules, lib, notes, applied)
     }
 
-    static func link(_ key: String, _ f: [String: Stamped]) -> SavedLink? {
+    static func link(_ key: String, _ f: [String: Stamped], marks: [UUID: FolderIcon] = [:]) -> SavedLink? {
         guard let u = uuid(key), let url = f["url"]?.value.string else { return nil }
-        return SavedLink(id: u, title: f["title"]?.value.string ?? url, url: url, icon: f["icon"]?.value.string)
+        let mark: FolderIcon? = f[markField].map { $0.value.string.map(FolderIcon.init(raw:)) } ?? marks[u]
+        return SavedLink(id: u, title: f["title"]?.value.string ?? url, url: url, icon: f["icon"]?.value.string, mark: mark)
     }
 
     /// Folders and links from flat nodes: a missing or deleted parent puts a
@@ -364,7 +379,7 @@ public enum SyncModel {
     /// removal this Mac made was pushed before this runs, so its mark
     /// (`iconRemoved`) is not carried over.
     static func tree(_ nodes: [String: [String: Stamped]], expanded: [UUID: Bool], icons: [UUID: FolderIcon] = [:],
-                     notes: inout Notes) -> [SidebarItem] {
+                     marks: [UUID: FolderIcon] = [:], notes: inout Notes) -> [SidebarItem] {
         var parent: [UUID: UUID?] = [:]
         var fields: [UUID: [String: Stamped]] = [:]
         for (k, f) in nodes { if let u = uuid(k) { fields[u] = f } }
@@ -395,7 +410,7 @@ public enum SyncModel {
                         return .folder(SidebarFolder(id: u, name: f["title"]?.value.string ?? "Folder", expanded: expanded[u] ?? true,
                                                      items: children(of: u), icon: icon))
                     }
-                    return link(nodeID(u), f).map { .link($0) }
+                    return link(nodeID(u), f, marks: marks).map { .link($0) }
                 }
         }
         return children(of: nil)
