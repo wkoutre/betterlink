@@ -40,6 +40,9 @@ final class SidebarController: ObservableObject {
     /// Favorite or switches to its tab, and so on to the ninth. Registered
     /// only for Favorites that exist, while an attached browser is in front.
     @Published var favoriteShortcuts: FavoriteShortcuts { didSet { save(); updateHotKey() } }
+    /// A hidden sidebar, or a full-screen window's, comes over the page while
+    /// the pointer rests against the screen's edge on its side (SidebarPeek).
+    @Published var peekOnEdge: Bool { didSet { save(); updatePeek() } }
 
     @Published private(set) var trusted = WindowTracker.isTrusted
     /// False when this macOS no longer says which window is which
@@ -78,6 +81,7 @@ final class SidebarController: ObservableObject {
     private let findHotKey = SidebarHotKey(number: 2, shortcut: .findTabDefault)
     /// One for each of the first nine Favorites, numbered 3 to 11.
     private let favoriteHotKeys = (0..<FavoriteShortcuts.count).map { SidebarHotKey(number: UInt32(3 + $0)) }
+    private let peek = SidebarPeekWatcher()
     /// A separate domain while `BETTERLINK_HOME` is set, like the menu bar icon.
     private let defaults = MenuBarIcon.defaults()
 
@@ -90,6 +94,7 @@ final class SidebarController: ObservableObject {
         findShortcut = Shortcut.load(defaults, key: "sidebar.findShortcut") ?? .findTabDefault
         favoriteShortcuts = FavoriteShortcuts.load(defaults)
         takeOverTabs = defaults.object(forKey: "sidebar.takeOverTabs") as? Bool ?? true
+        peekOnEdge = defaults.object(forKey: "sidebar.peek") as? Bool ?? true
         enabled = defaults.bool(forKey: "sidebar.enabled")
         side = SidebarSide(rawValue: defaults.string(forKey: "sidebar.side") ?? "") ?? .right
         let w = defaults.double(forKey: "sidebar.width")
@@ -151,6 +156,8 @@ final class SidebarController: ObservableObject {
         if let s = SidebarSide(rawValue: defaults.string(forKey: "sidebar.side") ?? ""), s != side { side = s }
         let take = defaults.object(forKey: "sidebar.takeOverTabs") as? Bool ?? true
         if take != takeOverTabs { takeOverTabs = take }
+        let peekOn = defaults.object(forKey: "sidebar.peek") as? Bool ?? true
+        if peekOn != peekOnEdge { peekOnEdge = peekOn }
         let toggle = Shortcut.load(defaults, key: "sidebar.shortcut") ?? .sidebarDefault
         if toggle != shortcut { shortcut = toggle }
         let find = Shortcut.load(defaults, key: "sidebar.findShortcut") ?? .findTabDefault
@@ -207,6 +214,8 @@ final class SidebarController: ObservableObject {
 
     /// Hides or shows one window's sidebar, and keeps that choice for the window.
     func toggle(_ i: SidebarInstance) {
+        // Over the page no longer: it slides in beside the window, or away.
+        peek.watch(nil)
         i.toggle()
         chosen.set(hidden: i.hidden, window: i.window.number, pid: i.window.target.pid)
         saveChosen()
@@ -388,6 +397,7 @@ final class SidebarController: ObservableObject {
         findShortcut.save(defaults, key: "sidebar.findShortcut")
         favoriteShortcuts.save(defaults)
         defaults.set(takeOverTabs, forKey: "sidebar.takeOverTabs")
+        defaults.set(peekOnEdge, forKey: "sidebar.peek")
     }
 
     private func saveMemory() {
@@ -487,6 +497,7 @@ final class SidebarController: ObservableObject {
         pair(countingWindows: true)
         takeOverFront()
         updateHotKey()
+        updatePeek()
     }
 
     /// Records a window whose sidebar is open: where it is, and the pair's frame.
@@ -724,6 +735,14 @@ final class SidebarController: ObservableObject {
         if TabsModel.shared.interval != interval { TabsModel.shared.interval = interval }
         refreshLooks()
         updateHotKey()
+        updatePeek()
+    }
+
+    /// Watches the pointer for the window in front while its sidebar can come
+    /// over the page, and for nothing otherwise (SidebarPeekWatcher).
+    private func updatePeek() {
+        let i = enabled && peekOnEdge ? front : nil
+        peek.watch(i.flatMap { $0.peekPlaces() != nil ? $0 : nil })
     }
 
     // MARK: - Taking over the tabs

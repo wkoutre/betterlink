@@ -136,6 +136,8 @@ final class SidebarInstance: ObservableObject {
         panelTokens = []
         panel?.orderOut(nil)
         panel = nil
+        peekPanel?.orderOut(nil)
+        peekPanel = nil
         isShown = false
     }
 
@@ -1415,6 +1417,56 @@ final class SidebarInstance: ObservableObject {
         return panel
     }
 
+    // MARK: - Over the page
+
+    /// The sidebar over the page, while it is hidden or its window is in full
+    /// screen (SidebarPeek, SidebarPeekWatcher): a panel of its own, so the
+    /// one beside the window keeps its place and its motion.
+    private(set) var peekPanel: SidebarPanel?
+
+    /// The panel the sidebar is in now: over the page while it is there, else beside its window.
+    var shownPanel: SidebarPanel? { peekPanel?.isVisible == true ? peekPanel : panel }
+
+    /// Where the pointer rests to bring the sidebar over the page (nil: its
+    /// edge isn't the screen's), and where it goes then. Nil while it can't
+    /// come: shown beside its window, on its way there, minimized or hidden with its app.
+    func peekPlaces() -> (zone: CGRect?, frame: CGRect)? {
+        let t = window.target
+        guard hidden || t.fullScreen, !t.minimized, !t.appHidden, slideRun == nil, opening == nil,
+              let d = display(for: t.frame) else { return nil }
+        let side = sidebar.side
+        return (SidebarPeek.zone(window: t.frame, display: d.frame, side: side),
+                SidebarPeek.frame(window: t.frame, width: CGFloat(chosenWidth), side: side))
+    }
+
+    /// Slides the sidebar in over the page at `frame`, in front of its window.
+    func showPeek(at frame: CGRect) {
+        let side = sidebar.side
+        let p = peekPanel ?? makePeekPanel()
+        let t = window.target
+        // A full-screen window has square corners.
+        p.attach(to: side, reach: 0, radius: t.fullScreen ? 0 : cornerRadius, scale: display(for: frame)?.scale ?? 2)
+        p.setStyle(style)
+        p.peekRest = (frame, side)
+        if !p.isVisible { p.setFrame(SidebarPeek.slid(frame, side: side, by: SidebarPeek.slide), display: false) }
+        p.fadeIn(at: .init(relation: .above, window: window.number))
+    }
+
+    /// Slides it out again; `now`: gone at once (the sidebar is shown beside
+    /// its window, or another window or app came in front).
+    func endPeek(now: Bool = false) {
+        guard let p = peekPanel, p.isVisible else { return }
+        if now { p.hideNow() } else { p.fadeOut() }
+    }
+
+    private func makePeekPanel() -> SidebarPanel {
+        let host = SidebarHostingView(rootView: SidebarView().environmentObject(self))
+        host.sizingOptions = []
+        let p = SidebarPanel(contentView: host, peek: true)
+        peekPanel = p
+        return p
+    }
+
     // MARK: - Moved from outside
 
     /// The frame the panel was last given here. Any other frame came from
@@ -1465,6 +1517,7 @@ final class SidebarInstance: ObservableObject {
         if palette != new.palette { palette = new.palette }
         style = new
         panel?.setStyle(new)
+        peekPanel?.setStyle(new)
     }
     private struct StyleInputs: Equatable { var browserColor: UInt32?; var theme: SidebarTheme }
     private var styledFrom: StyleInputs?
@@ -1496,6 +1549,7 @@ final class SidebarInstance: ObservableObject {
         // The browser is usually the active app already, so activating it takes
         // nothing from this non-activating panel: let the keyboard go by hand.
         if let panel, panel.isKeyWindow { panel.reenter(at: place(panel)) }
+        if let p = peekPanel, p.isVisible, p.isKeyWindow { p.reenter(at: .init(relation: .above, window: window.number)) }
     }
 
     /// Switches to the saved link's tab when it has one in this window (or in
