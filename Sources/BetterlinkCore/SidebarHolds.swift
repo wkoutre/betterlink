@@ -186,11 +186,31 @@ public struct HoldLedger: Equatable, Sendable {
     /// When each session was first seen, and the links it inherited without a tab.
     private var started: [String: Date] = [:]
     private var carried: [String: Set<String>] = [:]
+    /// Each session's newest tab id so far, and when a tab newer than the one
+    /// before it last came. Chromium numbers tabs upward within a session, so
+    /// a higher id is a tab that wasn't there before.
+    private var newest: [String: Int] = [:]
+    private var arrived: [String: Date] = [:]
+    /// Links whose tab went with its window (not closed on its own), by
+    /// session: when, and the newest tab id then. History › Recently Closed
+    /// brings such a window back with new ids (#48).
+    private var lost: [String: [UUID: Lost]] = [:]
+    private struct Lost: Equatable, Sendable {
+        var at: Date
+        var after: Int
+    }
 
     /// After a restart the browser brings its tabs back a few at a time, so
-    /// links keep looking for theirs this long. A link still without its tab
-    /// then is forgotten: that tab did not come back.
+    /// links keep looking for theirs this long after the last tab came back
+    /// (a slow restart keeps the wait going, #48). A link still without its
+    /// tab then is forgotten: that tab did not come back.
     public static let grace: TimeInterval = 60
+    /// However long tabs keep coming, links stop looking this long after the
+    /// restart: new tabs keep coming in an ordinary session too.
+    public static let longestRestore: TimeInterval = 600
+    /// A link whose window closed looks for its tab in a window that comes
+    /// back (reopened from History) for this long.
+    public static let reopenWait: TimeInterval = 300
 
     public init(remembered: [String: [String: [String]]] = [:]) { self.remembered = remembered }
 
@@ -230,6 +250,25 @@ public struct HoldLedger: Equatable, Sendable {
                 started[b.session] = now
                 carried[b.session] = Set(mem.keys)
             }
+            let before = newest[b.session] ?? Int.min
+            if let top = b.allTabs.max(), top > before {
+                newest[b.session] = top
+                arrived[b.session] = now
+            }
+            // A window reopened from History: its tabs are new ones, at the addresses its links' tabs had.
+            if var gone = lost[b.session] {
+                for (link, l) in gone where now.timeIntervalSince(l.at) > Self.reopenWait || !links.contains(link)
+                    || !h.tabs(heldBy: link).isEmpty { gone[link] = nil }
+                if !gone.isEmpty {
+                    let newer = b.tabs.filter { t in gone.values.contains { t.id > $0.after } }
+                    for (link, l) in gone {
+                        guard let urls = mem[link.uuidString] else { gone[link] = nil; continue }
+                        h.restore([link: urls], tabs: newer.filter { $0.id > l.after }, links: links)
+                        if !h.tabs(heldBy: link).isEmpty { gone[link] = nil }
+                    }
+                }
+                lost[b.session] = gone.isEmpty ? nil : gone
+            }
             if let since = started[b.session], let inherited = carried[b.session] {
                 func waiting() -> [UUID: [String]] {
                     var out: [UUID: [String]] = [:]
@@ -238,7 +277,8 @@ public struct HoldLedger: Equatable, Sendable {
                     }
                     return out
                 }
-                if now.timeIntervalSince(since) <= Self.grace {
+                let waitingFrom = max(since, arrived[b.session] ?? since)
+                if now.timeIntervalSince(waitingFrom) <= Self.grace, now.timeIntervalSince(since) <= Self.longestRestore {
                     let w = waiting()
                     if !w.isEmpty { h.restore(w, tabs: b.tabs, links: links) }
                 } else {
@@ -246,7 +286,12 @@ public struct HoldLedger: Equatable, Sendable {
                     carried[b.session] = nil
                 }
             }
+            // Held a moment ago, gone now, and not closed on its own (`closed(tab:)` lets go first): its window went.
+            let heldBefore = Set(h.links.values)
             h.prune(tabs: b.allTabs, links: links)
+            for link in heldBefore where links.contains(link) && h.tabs(heldBy: link).isEmpty {
+                lost[b.session, default: [:]][link] = Lost(at: now, after: max(before, newest[b.session] ?? before))
+            }
             for (link, urls) in h.addresses(of: b.tabs) { mem[link.uuidString] = urls }
             if h != holds(for: b.key) { holds[b.key] = h.isEmpty ? nil : h }
             if mem != was { remembered[b.key] = mem.isEmpty ? nil : mem; changed = true }
@@ -257,6 +302,9 @@ public struct HoldLedger: Equatable, Sendable {
         let sessions = Set(browsers.map(\.session))
         started = started.filter { sessions.contains($0.key) }
         carried = carried.filter { sessions.contains($0.key) }
+        newest = newest.filter { sessions.contains($0.key) }
+        arrived = arrived.filter { sessions.contains($0.key) }
+        lost = lost.filter { sessions.contains($0.key) }
         return changed
     }
 }
