@@ -217,6 +217,24 @@ extension Agent {
         return .success(describeProfile(p))
     }
 
+    /// The saved links in a folder and the folders inside it, for the
+    /// commands that open or close them (`sidebar open-folder`,
+    /// `sidebar close-folder-tabs`, the folder menu's Open All and Close All
+    /// Tabs, #41). `id`: the folder; `profile`: as everywhere here.
+    public static func folderLinks(_ input: [String: Any], folder: SettingsFolder) -> (links: [SavedLink], error: String?) {
+        do {
+            let lib = try SidebarStore(folder: folder).load()
+            let p = try sidebarProfile(input, lib)
+            guard let id = try itemID(input, "id", in: p) else { throw fail("Give id: a folder's id (sidebar list).") }
+            guard let f = p.folder(id) else { throw fail("\(id.uuidString.prefix(8)) is not a folder.") }
+            return (SidebarProfile.links(in: f.items), nil)
+        } catch let e as AgentError {
+            return ([], e.message)
+        } catch {
+            return ([], "\(error)")
+        }
+    }
+
     // MARK: Sidebar Profiles
 
     static func profilesAddSidebar(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
