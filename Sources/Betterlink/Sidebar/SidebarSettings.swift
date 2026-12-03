@@ -1,3 +1,4 @@
+import BetterlinkCore
 import Foundation
 import TabSyncCore
 
@@ -7,19 +8,19 @@ import TabSyncCore
 /// applying one saves every setting the app holds, so a setting read after
 /// another was applied came back as the app's old value (`--enabled on`
 /// given with `--browsers` was lost).
-public struct SidebarSettings: Equatable, Sendable {
+struct SidebarSettings: Equatable, Sendable {
     /// The browsers it attaches to, or nil when never chosen (every one installed).
-    public var browsers: Set<String>?
-    public var enabled: Bool
-    public var side: SidebarSide
-    public var takeOverTabs: Bool
-    public var peekOnEdge: Bool
-    public var switchToOpenTab: Bool
-    public var shortcut: Shortcut
-    public var findShortcut: Shortcut
-    public var favoriteShortcuts: FavoriteShortcuts
+    var browsers: Set<String>?
+    var enabled: Bool
+    var side: SidebarSide
+    var takeOverTabs: Bool
+    var peekOnEdge: Bool
+    var switchToOpenTab: Bool
+    var shortcut: Shortcut
+    var findShortcut: Shortcut
+    var favoriteShortcuts: FavoriteShortcuts
 
-    public static func load(_ d: UserDefaults) -> SidebarSettings {
+    static func load(_ d: UserDefaults) -> SidebarSettings {
         SidebarSettings(
             browsers: (d.array(forKey: "sidebar.browsers") as? [String]).map(Browser.sidebarHosts),
             enabled: d.bool(forKey: "sidebar.enabled"),

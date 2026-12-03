@@ -1,7 +1,8 @@
+import BetterlinkCore
 import Foundation
 import TabSyncCore
 import Testing
-@testable import BetterlinkCore
+@testable import Betterlink
 
 struct SidebarSettingsTests {
     private func suite() -> UserDefaults {
