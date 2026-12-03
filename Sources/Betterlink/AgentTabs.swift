@@ -10,7 +10,7 @@ import TabSyncCore
 extension AgentCommand {
     static let tabCommands = [
         "tabs.list", "tabs.open", "tabs.close", "tabs.activate", "tabs.move", "tabs.mute",
-        "tabs.duplicate", "tabs.reload", "tabs.navigate", "tabs.new-window", "tabs.close-others", "tabs.close-below", "tabs.send", "tabs.find",
+        "tabs.duplicate", "tabs.reload", "tabs.navigate", "tabs.new-window", "tabs.close-others", "tabs.close-below", "tabs.clear", "tabs.send", "tabs.find",
         "tabs.save", "sidebar.folders.open", "sidebar.folders.close-tabs",
         "tabs.group", "tabs.ungroup", "tabs.group-set", "tabs.group-close", "tabs.group-save",
         "tabs.extension", "tabs.helper.list", "tabs.helper.set",
@@ -570,6 +570,16 @@ extension AgentCommand {
                 if s.can(.closeMany) { hub.send(.close(close), to: s.socketPath) } else { for c in close { hub.send(.close(c), to: s.socketPath) } }
             }
             return ["closed": close, "keptHeldBySavedLinks": candidates.map(\.id).filter { held.contains($0) }]
+        case "tabs.clear":
+            // The sidebar's Clear: every tab of the window but the one you are on,
+            // pinned tabs and saved links' tabs.
+            let (_, s, w) = try tab()
+            guard let window = s.store.orderedWindows.first(where: { $0.window.id == w }) else { return ["closed": []] }
+            let close = TabClear.closing(window.tabs, claimed: try spared(window.tabs)).map(\.id)
+            if !close.isEmpty {
+                if s.can(.closeMany) { hub.send(.close(close), to: s.socketPath) } else { for c in close { hub.send(.close(c), to: s.socketPath) } }
+            }
+            return ["closed": close]
         default:
             throw TabError(message: "Unknown command \(command).")
         }
