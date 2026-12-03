@@ -562,14 +562,13 @@ extension Agent {
             guard let d = FileManager.default.contents(atPath: url.path) else { throw fail("Can't read \(url.path).") }
             return d
         }
-        func arc(_ url: URL) throws -> AgentResponse {
-            let spaces = try SidebarImport.arc(try read(url))
+        func arc(_ data: Data) throws -> AgentResponse {
+            let spaces = try SidebarImport.arc(data)
             var made: [UUID] = []
             let lib = try SidebarStore(folder: env.folder).update { made = $0.addProfiles(spaces) }
             return .success(["imported": lib.profiles.filter { made.contains($0.id) }.map(describeProfile)])
         }
-        func bookmarks(_ url: URL, named name: String) throws -> AgentResponse {
-            let data = try read(url)
+        func bookmarks(_ data: Data, from url: URL, named name: String) throws -> AgentResponse {
             let imported: ImportedSidebar
             if let c = try? SidebarImport.chromiumBookmarks(data) { imported = c }
             else if let text = String(data: data, encoding: .utf8), text.lowercased().contains("<dl") { imported = SidebarImport.bookmarksHTML(text) }
@@ -582,11 +581,12 @@ extension Agent {
         case "arc":
             let file = home.appendingPathComponent("Arc/StorableSidebar.json")
             guard FileManager.default.fileExists(atPath: file.path) else { throw fail("Arc's sidebar file isn't on this Mac.") }
-            return try arc(file)
+            return try arc(try read(file))
         case "file":
             guard let path = try nonEmpty(input, "path") else { throw fail("Give path: the file to import.") }
             let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
-            return url.lastPathComponent.hasPrefix("StorableSidebar") ? try arc(url) : try bookmarks(url, named: "Bookmarks")
+            let data = try read(url)
+            return SidebarImport.isArc(data) ? try arc(data) : try bookmarks(data, from: url, named: "Bookmarks")
         case "browser":
             let ref = try browserProfile(input, env)
             guard let b = Browser.known(bundleId: ref.browser), b.family == .chromium, let folder = b.dataFolder else {
@@ -594,7 +594,7 @@ extension Agent {
             }
             let file = home.appendingPathComponent(folder).appendingPathComponent(ref.directory).appendingPathComponent("Bookmarks")
             guard FileManager.default.fileExists(atPath: file.path) else { throw fail("\(b.name) profile \(ref.directory) has no bookmarks.") }
-            return try bookmarks(file, named: "\(b.name) Bookmarks")
+            return try bookmarks(try read(file), from: file, named: "\(b.name) Bookmarks")
         default:
             throw fail("Give from: \"browser\" (with browser and browserProfile), \"file\" (with path) or \"arc\".")
         }

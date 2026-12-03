@@ -265,6 +265,17 @@ struct AgentSidebarTests {
         #expect(!call("sidebar.import", ["from": "nowhere"], in: f).ok)
     }
 
+    /// A copy of Arc's file under another name is still read as Arc's.
+    @Test func anArcFileImportsWhateverItIsCalled() throws {
+        let f = try folder()
+        let fixture = try #require(Bundle.module.url(forResource: "arc-sidebar", withExtension: "json", subdirectory: "Fixtures"))
+        let file = f.directory.appendingPathComponent("my arc backup.json")
+        try FileManager.default.copyItem(at: fixture, to: file)
+        let r = call("sidebar.import", ["from": "file", "path": file.path], in: f)
+        #expect(r.ok, "\(r.error ?? "")")
+        #expect(try lib(f).profiles.map(\.name) == ["Space A", "Space B"])
+    }
+
     // MARK: Review round 1
 
     @Test func closeOthersSparesSavedLinksTabsAndHeldTabs() {
