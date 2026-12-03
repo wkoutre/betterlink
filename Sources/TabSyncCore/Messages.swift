@@ -15,6 +15,9 @@ public struct Tab: Codable, Equatable, Identifiable, Sendable {
     public var muted: Bool
     public var status: String
 
+    /// Loading a page (Chrome's `status` "loading"; "complete" when done).
+    public var isLoading: Bool { status == "loading" }
+
     public init(id: Int, windowId: Int, index: Int = 0, title: String = "", url: String = "",
                 favIconUrl: String = "", active: Bool = false, pinned: Bool = false,
                 audible: Bool = false, muted: Bool = false, status: String = "") {

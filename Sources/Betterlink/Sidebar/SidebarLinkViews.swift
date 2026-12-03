@@ -8,6 +8,8 @@ import SwiftUI
 struct SavedIcon: View {
     let icons: [String?]
     let title: String
+    /// Its tab is loading a page: a small spinner shows in the icon's place (#38).
+    var loading = false
     @Environment(\.sidebarColors) private var pal
 
     private var shown: String? {
@@ -16,7 +18,13 @@ struct SavedIcon: View {
     }
 
     var body: some View {
-        if let shown {
+        if loading {
+            ProgressView()
+                .controlSize(.small)
+                .scaleEffect(DS.scaled(16) / 16 * 0.8)
+                .frame(width: DS.scaled(16), height: DS.scaled(16))
+                .accessibilityLabel("Loading")
+        } else if let shown {
             Favicon(url: shown)
         } else {
             Text(Self.letter(title))
