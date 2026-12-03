@@ -14,13 +14,16 @@ public struct Tab: Codable, Equatable, Identifiable, Sendable {
     /// Silenced by the person or the app (an extension older than 0.2 never says so).
     public var muted: Bool
     public var status: String
+    /// The tab group it is in, or `TabGroup.none` (extension 0.4 and later;
+    /// an older one never says, and its tabs are in none).
+    public var groupId: Int
 
     public init(id: Int, windowId: Int, index: Int = 0, title: String = "", url: String = "",
                 favIconUrl: String = "", active: Bool = false, pinned: Bool = false,
-                audible: Bool = false, muted: Bool = false, status: String = "") {
+                audible: Bool = false, muted: Bool = false, status: String = "", groupId: Int = TabGroup.none) {
         self.id = id; self.windowId = windowId; self.index = index; self.title = title
         self.url = url; self.favIconUrl = favIconUrl; self.active = active; self.pinned = pinned
-        self.audible = audible; self.muted = muted; self.status = status
+        self.audible = audible; self.muted = muted; self.status = status; self.groupId = groupId
     }
 
     /// Only the ids are required: a field an older or newer extension leaves
@@ -38,6 +41,53 @@ public struct Tab: Codable, Equatable, Identifiable, Sendable {
         audible = try c.decodeIfPresent(Bool.self, forKey: .audible) ?? false
         muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false
         status = try c.decodeIfPresent(String.self, forKey: .status) ?? ""
+        groupId = try c.decodeIfPresent(Int.self, forKey: .groupId) ?? TabGroup.none
+    }
+}
+
+/// One of a window's tab groups (`chrome.tabGroups`, extension 0.4 and
+/// later): its name, its color and whether it is collapsed. Which tabs are
+/// in it is each tab's `groupId`.
+public struct TabGroup: Codable, Equatable, Identifiable, Sendable {
+    /// Chrome's id for "in no group" (`chrome.tabGroups.TAB_GROUP_ID_NONE`).
+    public static let none = -1
+    /// The colors Chrome gives a group, in the order its menu lists them.
+    public static let colors = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"]
+
+    /// The color Chrome paints a group of `color` in, as 0xRRGGBB (its light
+    /// theme's). An unknown name is grey.
+    public static func rgb(_ color: String) -> UInt32 {
+        switch color {
+        case "blue": return 0x1A73E8
+        case "red": return 0xD93025
+        case "yellow": return 0xF9AB00
+        case "green": return 0x1E8E3E
+        case "pink": return 0xD01884
+        case "purple": return 0x9334E6
+        case "cyan": return 0x007B83
+        case "orange": return 0xFA903E
+        default: return 0x5F6368
+        }
+    }
+
+    public var id: Int
+    public var windowId: Int
+    public var title: String
+    /// One of `colors`.
+    public var color: String
+    public var collapsed: Bool
+
+    public init(id: Int, windowId: Int, title: String = "", color: String = "grey", collapsed: Bool = false) {
+        self.id = id; self.windowId = windowId; self.title = title; self.color = color; self.collapsed = collapsed
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        windowId = try c.decode(Int.self, forKey: .windowId)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        color = try c.decodeIfPresent(String.self, forKey: .color) ?? "grey"
+        collapsed = try c.decodeIfPresent(Bool.self, forKey: .collapsed) ?? false
     }
 }
 
@@ -101,6 +151,12 @@ public struct Inbound: Codable, Sendable {
     /// windowCreated: "normal", "popup" or "app" (`type` is the message's own).
     public var windowType: String?
     public var windows: [SnapshotWindow]?
+    /// snapshot: every window's tab groups (extension 0.4 and later).
+    public var groups: [TabGroup]?
+    /// groupUpdated: the group as it is now.
+    public var group: TabGroup?
+    /// groupRemoved: the group gone; ack of `group`: the group the tabs went into.
+    public var groupId: Int?
     // windowCreated / windowBounds
     public var left: Double?
     public var top: Double?
@@ -130,7 +186,7 @@ public struct Inbound: Codable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case type, kind, seq, t, tab, tabId, removedTabId, windowId, fromIndex, toIndex,
-             isWindowClosing, focused, incognito, windowType, windows, left, top, width, height, instance, changes, favicon, ops, userAgent, brands, id, ok, error, browser, pid, browserPid
+             isWindowClosing, focused, incognito, windowType, windows, groups, group, groupId, left, top, width, height, instance, changes, favicon, ops, userAgent, brands, id, ok, error, browser, pid, browserPid
         case protocolVersion = "protocol"
         case extensionVersion = "extension"
     }
@@ -155,15 +211,23 @@ public struct Command: Codable, Equatable, Sendable {
     /// snapshot: false leaves the icons out (`refresh()`). An extension
     /// before 0.3.4 sends them anyway.
     public var icons: Bool?
+    /// group, updateGroup: the tab group.
+    public var groupId: Int?
+    /// group (a new one), updateGroup: its name, color (`TabGroup.colors`) and whether it is collapsed.
+    public var title: String?
+    public var color: String?
+    public var collapsed: Bool?
     public var t: Double
 
     /// Every command. The first four are the ones every extension runs; the
     /// rest arrived with extension 0.2, which lists what it runs in its hello.
-    /// `reloadSelf` arrived with 0.3.
+    /// `reloadSelf` arrived with 0.3, the group commands with 0.4 (only in a
+    /// browser that has tab groups).
     public enum Op: String, CaseIterable, Sendable {
         case snapshot, open, close, activate
         case move, mute, duplicate, reload, navigate, closeMany, newWindow
         case reloadSelf
+        case group, ungroup, updateGroup
 
         /// What an extension that sends no list (0.1) runs.
         public static let original: Set<String> = [Op.snapshot, .open, .close, .activate].reduce(into: []) { $0.insert($1.rawValue) }
@@ -206,6 +270,21 @@ public struct Command: Codable, Equatable, Sendable {
     /// Asks the extension to restart from its files on disk. It does only when
     /// they are another version than the one running (see `ExtensionCopy`).
     public static func reloadSelf() -> Command { Command(.reloadSelf) }
+    /// Puts tabs in tab group `groupId`, or in a new group (named `title`, in
+    /// `color`, when given). The ack names the group.
+    public static func group(_ tabIds: [Int], into groupId: Int? = nil, title: String? = nil, color: String? = nil) -> Command {
+        var c = Command(.group, tabIds: tabIds)
+        c.groupId = groupId; c.title = title; c.color = color
+        return c
+    }
+    /// Takes tabs out of their groups. A group left empty goes away.
+    public static func ungroup(_ tabIds: [Int]) -> Command { Command(.ungroup, tabIds: tabIds) }
+    /// Renames, recolors, collapses or expands a tab group: only what is given changes.
+    public static func updateGroup(_ groupId: Int, title: String? = nil, color: String? = nil, collapsed: Bool? = nil) -> Command {
+        var c = Command(.updateGroup)
+        c.groupId = groupId; c.title = title; c.color = color; c.collapsed = collapsed
+        return c
+    }
 }
 
 public func nowMs() -> Double { Date().timeIntervalSince1970 * 1000 }

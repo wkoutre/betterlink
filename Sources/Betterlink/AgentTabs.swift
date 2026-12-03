@@ -12,6 +12,7 @@ extension AgentCommand {
         "tabs.list", "tabs.open", "tabs.close", "tabs.activate", "tabs.move", "tabs.mute",
         "tabs.duplicate", "tabs.reload", "tabs.navigate", "tabs.new-window", "tabs.close-others", "tabs.close-below", "tabs.send", "tabs.find",
         "tabs.save",
+        "tabs.group", "tabs.ungroup", "tabs.group-set", "tabs.group-close", "tabs.group-save",
         "tabs.extension", "tabs.helper.list", "tabs.helper.set",
         "sidebar.settings.get", "sidebar.settings.set",
     ]
@@ -33,7 +34,7 @@ extension AgentCommand {
         do {
             let out = try tabCommand(command, input, hub, sessions, acks)
             // Give the host a moment to take the command before this process exits.
-            if !["tabs.list", "tabs.find", "tabs.save"].contains(command) { Thread.sleep(forTimeInterval: 0.3) }
+            if !["tabs.list", "tabs.find", "tabs.save", "tabs.group-save", "tabs.group"].contains(command) { Thread.sleep(forTimeInterval: 0.3) }
             return AgentResponseJSON.success(out)
         } catch let e as TabError {
             return AgentResponseJSON.failure(e.message)
@@ -210,7 +211,13 @@ extension AgentCommand {
                 [
                     "id": w.window.id, "focused": w.window.focused, "incognito": w.window.incognito ?? false,
                     "tabs": w.tabs.enumerated().map { i, t in
-                        ["id": t.id, "position": i + 1, "title": t.title, "url": t.url, "active": t.active, "audible": t.audible, "muted": t.muted] as [String: Any]
+                        ["id": t.id, "position": i + 1, "title": t.title, "url": t.url, "active": t.active, "audible": t.audible, "muted": t.muted,
+                         "group": t.groupId == TabGroup.none ? NSNull() : t.groupId as Any] as [String: Any]
+                    },
+                    // Chrome's tab groups (extension 0.4 and later), in tab-strip order.
+                    "groups": TabGroupRuns.rows(w.tabs, groups: w.groups).compactMap { row -> [String: Any]? in
+                        guard case .group(let g, let tabs) = row else { return nil }
+                        return ["id": g.id, "title": g.title, "color": g.color, "collapsed": g.collapsed, "tabs": tabs.map(\.id)]
                     },
                 ] as [String: Any]
             },
@@ -293,6 +300,23 @@ extension AgentCommand {
         }
         func several() throws -> [(Int, BrowserSession)] {
             try tabIDs().map { id in (id, try find(id, in: sessions, browser: input["browser"] as? String).0) }
+        }
+        // A tab group, by id (tabs list), with the tabs in it in tab-strip order.
+        func group(_ id: Int) throws -> (BrowserSession, [BrowserTab]) {
+            let browser = input["browser"] as? String
+            let hits = sessions.filter { s in
+                s.store.groups[id] != nil
+                    && (browser == nil || s.browser.lowercased() == browser!.lowercased()
+                        || Browser.known.first(where: { $0.name == s.browser })?.bundleId.lowercased() == browser!.lowercased())
+            }
+            if hits.count > 1 { throw TabError(message: "Group \(id) is open in more than one browser; give browser.") }
+            guard let s = hits.first else { throw TabError(message: "No tab group \(id) (tabs list).") }
+            return (s, s.store.orderedWindows.flatMap(\.tabs).filter { $0.groupId == id })
+        }
+        func groupColor() throws -> String? {
+            guard let c = input["color"] as? String else { return nil }
+            guard TabGroup.colors.contains(c) else { throw TabError(message: "color must be one of \(TabGroup.colors.joined(separator: ", ")).") }
+            return c
         }
         switch command {
         case "tabs.list":
@@ -448,6 +472,68 @@ extension AgentCommand {
             hub.send(.close(id), to: s.socketPath)
             NSRunningApplication(processIdentifier: pid_t(target.browserPid))?.activate()
             return ["sent": id, "url": page.url, "to": label]
+        case "tabs.group":
+            // The tab menu's Add to Group: into `group`, or a new group
+            // (named `title`, in `color`, when given).
+            let tabs = try several()
+            guard let s = tabs.first?.1, tabs.allSatisfy({ $0.1.socketPath == s.socketPath }) else {
+                throw TabError(message: "Give tabs from one browser profile: a group is in one window.")
+            }
+            try need(s, .group)
+            let into = try int(input, "group")
+            if let into { _ = try group(into) }
+            let title = input["title"] as? String
+            let color = try groupColor()
+            if into != nil, title != nil || color != nil { throw TabError(message: "title and color name a new group; use tabs group-set to change one.") }
+            let cmd = Command.group(tabs.map(\.0), into: into, title: title, color: color)
+            hub.send(cmd, to: s.socketPath)
+            guard let answer = acks.wait(cmd.id, seconds: 5) else { throw TabError(message: "The browser didn't answer.") }
+            guard answer.ok else { throw TabError(message: "The browser couldn't group them: \(answer.error ?? "no reason given").") }
+            var out: [String: Any] = ["grouped": tabs.map(\.0)]
+            if let into { out["group"] = into }
+            return out
+        case "tabs.ungroup":
+            let tabs = try several()
+            for (_, s) in tabs { try need(s, .ungroup) }
+            var bySession: [String: (BrowserSession, [Int])] = [:]
+            for (id, s) in tabs { bySession[s.socketPath, default: (s, [])].1.append(id) }
+            for (s, list) in bySession.values { hub.send(.ungroup(list), to: s.socketPath) }
+            return ["ungrouped": tabs.map(\.0)]
+        case "tabs.group-set":
+            // The group header's Rename Group, Color and Collapse/Expand Group.
+            guard let id = try int(input, "group") else { throw TabError(message: "Give group: a group id (tabs list).") }
+            let (s, _) = try group(id)
+            try need(s, .updateGroup)
+            let title = input["title"] as? String
+            let color = try groupColor()
+            var collapsed: Bool?
+            if let n = input["collapsed"] as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() { collapsed = n.boolValue }
+            guard title != nil || color != nil || collapsed != nil else { throw TabError(message: "Give title, color or collapsed.") }
+            hub.send(.updateGroup(id, title: title?.trimmingCharacters(in: .whitespacesAndNewlines), color: color, collapsed: collapsed), to: s.socketPath)
+            var out: [String: Any] = ["group": id]
+            if let title { out["title"] = title }
+            if let color { out["color"] = color }
+            if let collapsed { out["collapsed"] = collapsed }
+            return out
+        case "tabs.group-close":
+            guard let id = try int(input, "group") else { throw TabError(message: "Give group: a group id (tabs list).") }
+            let (s, tabs) = try group(id)
+            let ids = tabs.map(\.id)
+            if s.can(.closeMany) { hub.send(.close(ids), to: s.socketPath) } else { for t in ids { hub.send(.close(t), to: s.socketPath) } }
+            return ["closed": ids]
+        case "tabs.group-save":
+            // The group header's Save Group as Folder: tabs save, with the
+            // group's tabs and a folder named after it.
+            guard let id = try int(input, "group") else { throw TabError(message: "Give group: a group id (tabs list).") }
+            let (s, tabs) = try group(id)
+            var forward = input
+            forward["tabs"] = tabs.map(\.id)
+            forward["tab"] = nil
+            forward["group"] = nil
+            forward["browser"] = s.browser
+            if forward["to"] == nil { forward["to"] = "top" }
+            forward["folder"] = TabGroupRuns.label(s.store.groups[id] ?? TabGroup(id: id, windowId: -1), count: tabs.count)
+            return try tabCommand("tabs.save", forward, hub, sessions, acks)
         case "tabs.close-others", "tabs.close-below":
             let (id, s, w) = try tab()
             guard let window = s.store.orderedWindows.first(where: { $0.window.id == w }) else { return ["closed": []] }

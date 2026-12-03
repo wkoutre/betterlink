@@ -86,6 +86,8 @@ public struct SidebarSelection: Equatable, Sendable {
             switch row {
             case .tab(let id): out.tabs.append(id)
             case .favorite(let id), .folder(let id), .link(let id): ids.append(id)
+            // A group's header stands for nothing here: its tabs are rows of their own.
+            case .group: break
             }
         }
         out.saved = p.roots(of: ids)
@@ -112,7 +114,7 @@ extension SidebarRows {
             switch row {
             case .tab(let id): return id == activeTab
             case .favorite(let id), .link(let id): return activeLinks.contains(id)
-            case .folder: return false
+            case .folder, .group: return false
             }
         }
     }
