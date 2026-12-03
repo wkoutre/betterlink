@@ -1621,6 +1621,14 @@ final class SidebarInstance: ObservableObject {
         returnFocusToBrowser()
     }
 
+    /// A middle-click on a saved link (#45): opens it behind the tab you are
+    /// on, like a middle-clicked link in a page. Already open (here or in
+    /// another window of the profile), there is nothing to open.
+    func openBehind(_ link: SavedLink, _ m: SidebarLook.Match) {
+        guard m.tab(for: link) == nil, Self.elsewhere(link, m) == nil else { return }
+        TabsModel.shared.openInBackground(link, in: m.session, windowId: m.window?.id)
+    }
+
     /// The link's tab in another window of this browser profile: one it holds
     /// there, else one at its address.
     private static func elsewhere(_ link: SavedLink, _ m: SidebarLook.Match) -> BrowserTab? {
