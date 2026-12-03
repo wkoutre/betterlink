@@ -1,5 +1,6 @@
 APP        = dist/betterlink.app
 CONTENTS   = $(APP)/Contents
+APPEX      = $(CONTENTS)/PlugIns/betterlink-tabs.appex
 LSREGISTER = /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister
 
 # Caps how much SwiftPM compiles at once: -j limits build tasks, and
@@ -144,9 +145,22 @@ build: fetch icon cli
 	cp browser-extension/icons/*.png $(CONTENTS)/Resources/browser-extension/icons/
 	cp .build/betterlink-cli $(CONTENTS)/Helpers/betterlink
 	cp .build/release/betterlink-tabhost $(CONTENTS)/Helpers/betterlink-tabhost
-	# Sign the nested helpers first, then the app around them.
+	# Safari's Tabs extension is an app extension inside the app. Its
+	# resources lay out as browser-extension/ does, so the shared bridge.js
+	# and reconnect.js are the very files the Chromium extension runs.
+	mkdir -p $(APPEX)/Contents/MacOS $(APPEX)/Contents/Resources/safari $(APPEX)/Contents/Resources/icons
+	cp .build/release/SafariExtension $(APPEX)/Contents/MacOS/SafariExtension
+	cp browser-extension/safari/Info.plist $(APPEX)/Contents/Info.plist
+	V=$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist) && \
+	  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $$V" -c "Set :CFBundleVersion $$V" $(APPEX)/Contents/Info.plist
+	cp browser-extension/safari/manifest.json browser-extension/safari/background.html browser-extension/safari/safari-background.js \
+	  browser-extension/bridge.js browser-extension/reconnect.js $(APPEX)/Contents/Resources/
+	cp browser-extension/safari/link.js $(APPEX)/Contents/Resources/safari/
+	cp browser-extension/icons/*.png $(APPEX)/Contents/Resources/icons/
+	# Sign the nested parts first, then the app around them.
 	codesign --force --sign - $(CONTENTS)/Helpers/betterlink
 	codesign --force --sign - $(CONTENTS)/Helpers/betterlink-tabhost
+	codesign --force --sign - --entitlements scripts/safari-extension.entitlements $(APPEX)
 	codesign --force --sign - $(APP)
 	# A local build with a certificate is signed with it too; release.sh
 	# (UPDATES=1) signs releases itself.

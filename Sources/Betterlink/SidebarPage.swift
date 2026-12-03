@@ -74,7 +74,11 @@ struct SidebarPage: View {
         DSSection {
             ExtensionRow()
             ForEach(model.browsers.filter(\.hostsSidebar)) { b in
-                SidebarBrowserRow(browser: b, version: tabs.registrationVersion)
+                if b.tabRoute == .safariExtension {
+                    SafariBrowserRow(browser: b)
+                } else {
+                    SidebarBrowserRow(browser: b, version: tabs.registrationVersion)
+                }
             }
         } header: {
             Text("Browsers")
@@ -84,6 +88,9 @@ struct SidebarPage: View {
                     Text(err).foregroundStyle(DS.Palette.danger)
                 }
                 Text("Set Up writes one file into the browser's NativeMessagingHosts folder (for Brave and Dia, which read Chrome's, into Chrome's too) so it can start betterlink's tab helper. Then add the Tabs extension, once per Browser Profile: open chrome://extensions, turn on Developer mode, and drag the extension's folder from Finder onto the page. Leave Developer mode on, or the browser turns the extension off. For Incognito windows, also turn on Allow in Incognito for it.")
+                    .foregroundStyle(DS.Palette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Safari's Tabs extension comes with betterlink. In Safari Settings, Extensions, turn on betterlink Tabs and set it to Always Allow on Every Website, so it can read your tabs' addresses and titles.")
                     .foregroundStyle(DS.Palette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -256,6 +263,45 @@ private struct SidebarBrowserRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+/// Safari's row: its extension comes with the app, so there is no helper to
+/// set up, only the extension to turn on in Safari Settings (a person's step:
+/// macOS lets no app do it).
+private struct SafariBrowserRow: View {
+    @ObservedObject private var tabs = TabsModel.shared
+    @ObservedObject private var sidebar = SidebarController.shared
+    @ObservedObject private var safari = SafariBridge.shared
+    let browser: Browser
+
+    var body: some View {
+        let connections = tabs.connections(browser)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: DS.Space.space3) {
+                Text(browser.name)
+                switch safari.state {
+                case .on: StatusBadge(text: "On", kind: .success, symbol: "checkmark")
+                case .off, .unknown: StatusBadge(text: "Off", kind: .neutral)
+                case .notFound: StatusBadge(text: "Not found", kind: .warning)
+                case .unsigned: StatusBadge(text: "Needs a signed betterlink", kind: .warning)
+                }
+                Spacer(minLength: 0)
+                Button("Open Safari Settings…") { safari.openSettings() }
+                    .disabled(safari.state == .unsigned)
+                Toggle("Attach to \(browser.name)", isOn: Binding(
+                    get: { sidebar.attachTo.contains(browser.bundleId) },
+                    set: { on in if on { sidebar.attachTo.insert(browser.bundleId) } else { sidebar.attachTo.remove(browser.bundleId) } }))
+                    .labelsHidden()
+                    .help("The sidebar attaches to \(browser.name)")
+                    .accessibilityLabel("Attach to \(browser.name)")
+            }
+            Text(safari.problem ?? safari.line(connected: connections.profiles.count, version: connections.profiles.first?.version))
+                .font(DS.TextStyle.caption)
+                .foregroundStyle(safari.problem != nil ? DS.Palette.warning : DS.Palette.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear { safari.refreshState() }
     }
 }
 

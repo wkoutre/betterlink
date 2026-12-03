@@ -39,11 +39,20 @@ public struct WindowKinds: Equatable, Sendable {
 
         /// Whether an element of this role is where a browser keeps a
         /// window's tabs: a tab group (Chrome, Brave: across the top, in a
-        /// column or the column collapsed), or a list (Dia 1.58 keeps its
+        /// column or the column collapsed), a list (Dia 1.58 keeps its
         /// tabs, AXRadioButton/AXTabButton, in an AXList/AXCollectionList in
-        /// its sidebar, with no tab group anywhere). Only a list with a tab in
-        /// it counts: a list can hold anything.
-        public static func holdsTabs(role: String) -> Bool { role == "AXTabGroup" || role == "AXList" }
+        /// its sidebar, with no tab group anywhere), or an opaque provider
+        /// group (Safari 27's tab bar: AXOpaqueProviderGroup, subrole
+        /// AXOpaqueProviderList, role description "tab group", holding its
+        /// tabs as AXRadioButton/AXTabButton; its AXTabGroup is the page
+        /// area and holds no tabs). Only a list or a provider group with a
+        /// tab in it counts: either can hold anything.
+        public static func holdsTabs(role: String) -> Bool {
+            role == "AXTabGroup" || role == "AXList" || role == opaqueProviderGroup
+        }
+
+        /// Safari's tab bar (`holdsTabs(role:)`). Not a constant AppKit names.
+        public static let opaqueProviderGroup = "AXOpaqueProviderGroup"
     }
 
     public enum Kind: Equatable, Sendable {

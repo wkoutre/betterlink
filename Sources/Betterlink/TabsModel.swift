@@ -80,6 +80,9 @@ final class TabsModel: ObservableObject {
         })
         self.hub = hub
         hub.start()
+        // Safari's extension reaches the app itself, not through the tab
+        // helper: its relay puts Safari's sockets beside the helpers'.
+        SafariBridge.shared.start()
         // A browser coming to the front has its lists checked, at most once a
         // minute each (`RefreshPacer`): a list that went wrong without a
         // sequence gap is put right before anyone looks at it for long.

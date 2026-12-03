@@ -21,6 +21,7 @@ public enum TourControl: String, CaseIterable, Sendable {
     case showExtension
     case allowAccessibility
     case showSidebar
+    case safariExtension
     case sidebarTheme
     case chooseSyncFolder
     case installCommand
@@ -38,6 +39,7 @@ public enum TourProbe: String, CaseIterable, Sendable {
     case tabsExtension
     case accessibility
     case sidebar
+    case safariExtension
     case syncFolder
     case command
     case automationDia
@@ -169,15 +171,15 @@ public enum TourRegistry {
         TourTopic(id: "sidebar", title: "Sidebar",
                   summary: "Favorites, folders and live tabs beside your browser window. A preview.",
                   symbol: "sidebar.left", tile: .tileTeal, tier: .more, page: "tabs", steps: [
-            TourStep(id: "sidebar", revision: 1,
+            TourStep(id: "sidebar", revision: 2,
                      title: "A sidebar for your browser",
-                     body: "betterlink can sit beside a Chromium browser window, Arc style, with Favorites, folders and that window's tabs, in step with the browser both ways. It is a preview, and takes four short steps to set up. Nothing is installed until you do them.",
-                     changed: nil, symbol: "sidebar.left",
+                     body: "betterlink can sit beside a Chromium browser or Safari window, Arc style, with Favorites, folders and that window's tabs, in step with the browser both ways. It is a preview, and takes a few short steps to set up. Nothing is installed until you do them.",
+                     changed: "The sidebar now works in Safari too, with a Tabs extension that comes with betterlink.", symbol: "sidebar.left",
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: nil, cliWhy: nil),
             TourStep(id: "sidebar-helper", revision: 2,
                      title: "Set up the tab helper",
-                     body: "Set Up writes one small file where the browser looks for it, so the browser can start betterlink's tab helper, and Uninstall removes it. Do it for each browser the sidebar should attach to. Once the Tabs extension is added, the browser's row names each profile it is connected in.",
+                     body: "For a Chromium browser, Set Up writes one small file where the browser looks for it, so the browser can start betterlink's tab helper, and Uninstall removes it. Do it for each one the sidebar should attach to. Once the Tabs extension is added, the browser's row names each profile it is connected in.",
                      changed: "Each browser's row now names the profiles that have the Tabs extension connected, and says when one runs an older copy that needs reloading.", symbol: "sidebar.left",
                      status: .tabsHelper, control: .sidebarBrowsers, requires: .sidebarBrowser,
                      cli: "betterlink tabs setup --browser \"Google Chrome\"", cliWhy: nil),
@@ -205,6 +207,16 @@ public enum TourRegistry {
                      changed: "A closed folder now shows only the tab you are on, not all its open tabs, and Option-click on a folder opens or closes every folder.", symbol: "sidebar.left",
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink sidebar icon set <folder id> --emoji 📚", cliWhy: nil),
+        ]),
+        TourTopic(id: "sidebar-safari", title: "Sidebar in Safari",
+                  summary: "The sidebar's tabs in Safari, through an extension that comes with betterlink.",
+                  symbol: "safari", tile: .tileTeal, tier: .more, page: "tabs", steps: [
+            TourStep(id: "sidebar-safari", revision: 1,
+                     title: "Turn on the Tabs extension in Safari",
+                     body: "Safari's Tabs extension comes with betterlink, and only you can turn it on. Open Safari Settings opens Safari at Extensions: turn on betterlink Tabs, then set it to Always Allow on Every Website, which lets it read each tab's address and title for the sidebar.",
+                     changed: nil, symbol: "safari",
+                     status: .safariExtension, control: .safariExtension, requires: .sidebarBrowser,
+                     cli: "betterlink tabs setup --browser Safari", cliWhy: nil),
         ]),
         TourTopic(id: "sidebar-tabs", title: "Tabs across browsers",
                   summary: "Find any open tab, and move tabs between browser profiles.",

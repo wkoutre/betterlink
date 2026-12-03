@@ -256,9 +256,10 @@
       "steps": [
         {
           "id": "sidebar",
-          "revision": 1,
+          "revision": 2,
           "title": "A sidebar for your browser",
-          "body": "betterlink can sit beside a Chromium browser window, Arc style, with Favorites, folders and that window's tabs, in step with the browser both ways. It is a preview, and takes four short steps to set up. Nothing is installed until you do them.",
+          "body": "betterlink can sit beside a Chromium browser or Safari window, Arc style, with Favorites, folders and that window's tabs, in step with the browser both ways. It is a preview, and takes a few short steps to set up. Nothing is installed until you do them.",
+          "changed": "The sidebar now works in Safari too, with a Tabs extension that comes with betterlink.",
           "covers": {
             "pages": ["tabs"],
             "commands": ["tabs"]
@@ -268,7 +269,7 @@
           "id": "sidebar-helper",
           "revision": 2,
           "title": "Set up the tab helper",
-          "body": "Set Up writes one small file where the browser looks for it, so the browser can start betterlink's tab helper, and Uninstall removes it. Do it for each browser the sidebar should attach to. Once the Tabs extension is added, the browser's row names each profile it is connected in.",
+          "body": "For a Chromium browser, Set Up writes one small file where the browser looks for it, so the browser can start betterlink's tab helper, and Uninstall removes it. Do it for each one the sidebar should attach to. Once the Tabs extension is added, the browser's row names each profile it is connected in.",
           "changed": "Each browser's row now names the profiles that have the Tabs extension connected, and says when one runs an older copy that needs reloading.",
           "status": "tabsHelper",
           "control": "sidebarBrowsers",
@@ -332,6 +333,31 @@
           "covers": {
             "commands": ["sidebar", "sidebar.profiles", "sidebar.folders", "sidebar.links", "sidebar.items"],
             "settings": ["SidebarImportSection.target?.id"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sidebar-safari",
+      "title": "Sidebar in Safari",
+      "summary": "The sidebar's tabs in Safari, through an extension that comes with betterlink.",
+      "symbol": "safari",
+      "tile": "tileTeal",
+      "tier": "more",
+      "page": "tabs",
+      "requires": "sidebarBrowser",
+      "steps": [
+        {
+          "id": "sidebar-safari",
+          "revision": 1,
+          "title": "Turn on the Tabs extension in Safari",
+          "body": "Safari's Tabs extension comes with betterlink, and only you can turn it on. Open Safari Settings opens Safari at Extensions: turn on betterlink Tabs, then set it to Always Allow on Every Website, which lets it read each tab's address and title for the sidebar.",
+          "status": "safariExtension",
+          "control": "safariExtension",
+          "cli": "betterlink tabs setup --browser Safari",
+          "covers": {
+            "permissions": ["safari-extension"],
+            "settings": ["SidebarPage.sidebar.attachTo.contains#2"]
           }
         }
       ]

@@ -30,10 +30,22 @@ let package = Package(
         .executableTarget(name: "betterlink-tabhost", dependencies: ["TabSyncCore"]),
         // Terminal view of the same sync (debugging, and the e2e test's app side).
         .executableTarget(name: "betterlink-tabs", dependencies: ["TabSyncCore"]),
+        // The app extension Safari runs for the Tabs extension's native
+        // messages (betterlink.app/Contents/PlugIns, `make build` bundles it):
+        // an app extension's entry point is NSExtensionMain, not main.
+        .executableTarget(
+            name: "SafariExtension",
+            dependencies: ["TabSyncCore"],
+            swiftSettings: [.unsafeFlags(["-application-extension"])],
+            linkerSettings: [
+                .linkedFramework("SafariServices"),
+                .unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain", "-Xlinker", "-application_extension"]),
+            ],
+        ),
         .executableTarget(
             name: "Betterlink",
             dependencies: ["BetterlinkCore", "TabSyncCore", .product(name: "Sparkle", package: "Sparkle")],
-            linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("SwiftUI")],
+            linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("SwiftUI"), .linkedFramework("SafariServices")],
         ),
         .testTarget(
             name: "BetterlinkCoreTests",

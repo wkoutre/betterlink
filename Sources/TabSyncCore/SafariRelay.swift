@@ -145,6 +145,30 @@ public final class SafariRelay: @unchecked Sendable {
         !s.isEmpty && s.count <= 100 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
     }
 
+    // MARK: - The app extension's side
+
+    /// What the app extension does with one native message from Safari:
+    /// sends it to the relay at `path` as one line and returns the answer.
+    /// Nobody listening (betterlink isn't running), or no answer within
+    /// `timeout` seconds, answers `{ok: false}` so the extension backs off.
+    public static func ask(_ message: Any?, at path: String, timeout: Double = 2) -> [String: Any] {
+        let notRunning: [String: Any] = ["ok": false, "error": "betterlink isn't running"]
+        guard let message, JSONSerialization.isValidJSONObject(message),
+              var line = try? JSONSerialization.data(withJSONObject: message) else {
+            return ["ok": false, "error": "not a betterlink Tabs request"]
+        }
+        line.append(0x0A)
+        let fd = connectUnix(path)
+        guard fd >= 0 else { return notRunning }
+        defer { sysClose(fd) }
+        var tv = timeval(tv_sec: Int(timeout), tv_usec: Int32((timeout - Double(Int(timeout))) * 1_000_000))
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        guard writeAllBytes(fd, line), let reply = readLine(fd),
+              let obj = try? JSONSerialization.jsonObject(with: reply) as? [String: Any] else { return notRunning }
+        return obj
+    }
+
     // MARK: - Group socket (the app extension's requests)
 
     /// One request a connection: its line, then the answer. On a thread of

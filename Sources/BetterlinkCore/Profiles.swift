@@ -115,6 +115,12 @@ public struct Browser: Equatable, Hashable, Sendable, Identifiable {
     /// that reaches betterlink (`tabRoute`).
     public var hostsSidebar: Bool { tabRoute != nil }
 
+    /// Whether the sidebar attaches to this browser before anyone picks: the
+    /// Chromium browsers. Safari is on every Mac and its extension is off
+    /// until a person turns it on, so it waits for its Attach switch:
+    /// otherwise every Safari window would get an empty sidebar.
+    public var attachesByDefault: Bool { hostFolder != nil }
+
     /// Of `bundleIds`, the browsers the sidebar can attach to. A saved list
     /// may name one that can't (Firefox, an unknown id).
     public static func sidebarHosts(_ bundleIds: some Sequence<String>) -> Set<String> {

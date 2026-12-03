@@ -1,4 +1,5 @@
 import ApplicationServices
+import BetterlinkCore
 
 /// One walk over a browser window's own chrome for its tab groups and
 /// toolbars (and, when asked, its lists): a few dozen elements, pages
@@ -36,8 +37,9 @@ final class ChromeWalk {
     ///
     /// `lists`: each list (AXList) is handed over too, where a browser can keep
     /// its tabs (Dia 1.58: its sidebar's tabs are AXTabButtons in an AXList,
-    /// with no tab group anywhere). A list is looked inside as well, since
-    /// one need not hold tabs.
+    /// with no tab group anywhere), and each opaque provider group (Safari
+    /// 27's tab bar). Each is looked inside as well when `found` goes on,
+    /// since one need not hold tabs.
     func run(_ window: AXUIElement, lists: Bool = false,
              found: (_ role: String, _ element: AXUIElement, _ children: [AXUIElement]) -> Bool) -> Bool {
         var readWindow = false, stopped = false
@@ -50,7 +52,8 @@ final class ChromeWalk {
                 if !found(p.role, e, p.children) { stopped = true }
                 return
             }
-            if lists, p.role == kAXListRole as String, !found(p.role, e, p.children) {
+            if lists, p.role == kAXListRole as String || p.role == WindowKinds.Reading.opaqueProviderGroup,
+               !found(p.role, e, p.children) {
                 stopped = true
                 return
             }

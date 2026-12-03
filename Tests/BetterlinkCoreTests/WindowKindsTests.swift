@@ -349,12 +349,13 @@ import Testing
         #expect(k.kind(of: 2) == .unknown)
     }
 
-    /// Where tabs are kept: a tab group, or a list (Dia). Nothing else of a
-    /// window's chrome counts, a toolbar with an address field included (a
-    /// popup has one).
-    @Test func tabsAreKeptInATabGroupOrAList() {
+    /// Where tabs are kept: a tab group, a list (Dia), or an opaque provider
+    /// group (Safari 27's tab bar). Nothing else of a window's chrome counts,
+    /// a toolbar with an address field included (a popup has one).
+    @Test func tabsAreKeptInATabGroupAListOrSafarisTabBar() {
         #expect(R.holdsTabs(role: "AXTabGroup"))
         #expect(R.holdsTabs(role: "AXList"))
+        #expect(R.holdsTabs(role: "AXOpaqueProviderGroup"))
         for role in ["AXToolbar", "AXGroup", "AXScrollArea", "AXWebArea", "AXUnknown", "AXWindow"] {
             #expect(!R.holdsTabs(role: role))
         }

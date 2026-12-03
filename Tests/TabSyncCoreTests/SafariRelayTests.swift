@@ -168,6 +168,21 @@ struct SafariRelayTests {
         #expect(r.instances == ["betterlink-instance-aaa"])
     }
 
+    /// The app extension's side: one message out, the relay's answer back;
+    /// nobody there answers "betterlink isn't running", so the extension backs off.
+    @Test func theAppExtensionsAskReachesTheRelayOrSaysItIsntRunning() {
+        let p = Place(), c = Commands(), r = relay(p, c)
+        defer { r.stop() }
+        let message: [String: Any] = ["instance": "betterlink-instance-aaa", "messages": [["type": "event", "kind": "tabActivated", "seq": 1]]]
+        let down = SafariRelay.ask(message, at: p.group, timeout: 0.5)
+        #expect(down["ok"] as? Bool == false)
+        #expect(down["error"] as? String == "betterlink isn't running")
+        #expect(r.start() == .listening)
+        #expect(SafariRelay.ask(message, at: p.group)["ok"] as? Bool == true)
+        #expect(r.instances == ["betterlink-instance-aaa"])
+        #expect(SafariRelay.ask(nil, at: p.group)["ok"] as? Bool == false)
+    }
+
     @Test func anotherLiveRelayKeepsTheGroupSocket() {
         let p = Place(), c = Commands()
         let first = relay(p, c), second = relay(p, c)

@@ -85,4 +85,12 @@ import Testing
         #expect(Browser.sidebarHosts(["com.apple.Safari", "com.google.Chrome", "org.mozilla.firefox", "unknown.app"])
                 == ["com.apple.Safari", "com.google.Chrome"])
     }
+
+    /// Safari is on every Mac with its extension off, so the sidebar waits
+    /// for its Attach switch instead of giving every Safari window an empty one.
+    @Test func onlyChromiumBrowsersAttachBeforeAnyonePicks() {
+        #expect(!Browser.known(bundleId: "com.apple.Safari")!.attachesByDefault)
+        #expect(Browser.known(bundleId: "com.google.Chrome")!.attachesByDefault)
+        #expect(!Browser.known(bundleId: "org.mozilla.firefox")!.attachesByDefault)
+    }
 }
