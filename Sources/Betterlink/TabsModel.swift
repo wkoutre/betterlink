@@ -208,6 +208,42 @@ final class TabsModel: ObservableObject {
         return title
     }
 
+    // MARK: A routed link that is already open
+
+    /// Switches waiting for the browser's answer: command id -> how to open
+    /// the link the usual way, should the tab be gone by then.
+    private var routedSwitches: [String: () -> Void] = [:]
+    /// How long a switch waits for the browser to answer before the link
+    /// opens the usual way, so a browser that stopped answering never loses it.
+    static let switchAnswerWait: TimeInterval = 3
+
+    /// When the browser profile `ref` has a tab at `link`'s page (or a saved
+    /// link of that page holds one), switches to it, brings that browser
+    /// forward and returns true. `otherwise` runs if the browser then says
+    /// the tab is gone, or doesn't answer. False, with nothing done, when the
+    /// profile's Tabs extension isn't connected or no tab has the page: the
+    /// link opens the usual way (`RoutedTab`).
+    func switchToOpenTab(_ link: String, in ref: ProfileRef, otherwise: @escaping () -> Void) -> Bool {
+        guard let s = sessions.first(where: { s in
+            s.store.hasSnapshot && s.can(.activate) && s.instance.flatMap { profiles[$0]?.ref } == ref
+        }) else { return false }
+        let windows = s.store.orderedWindows.map { e in
+            RoutedTab.Window(id: e.id, focused: e.window.focused, isPrivate: e.window.incognito, isNormal: e.window.isNormal,
+                             tabs: e.tabs.map { RoutedTab.Tab(id: $0.id, url: $0.url, active: $0.active) })
+        }
+        guard let tab = RoutedTab.pick(link: link, windows: windows,
+                                       savedLinks: SidebarLibraryModel.shared.library.profiles.flatMap(\.allLinks),
+                                       holds: SidebarHoldsModel.shared.holds(in: s)) else { return false }
+        let id = send(.activate(tab), to: s)
+        routedSwitches[id] = otherwise
+        // The extension focuses the tab's window; the browser comes with it.
+        NSRunningApplication(processIdentifier: pid_t(s.browserPid))?.activate()
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.switchAnswerWait) { [weak self] in
+            self?.routedSwitches.removeValue(forKey: id)?()
+        }
+        return true
+    }
+
     // MARK: Sending a tab to another profile or browser
 
     private var transfers = TabTransfer()
@@ -235,6 +271,10 @@ final class TabsModel: ObservableObject {
     }
 
     private func answered(command: String, ok: Bool) {
+        if let otherwise = routedSwitches.removeValue(forKey: command) {
+            if !ok { otherwise() }
+            return
+        }
         guard let source = transfers.answered(command: command, ok: ok) else { return }
         hub?.send(.close(source.tabId), to: source.socketPath)
     }
