@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         model.listenForCLIChanges()
         setupMainMenu()
         _ = Updater.shared  // starts Sparkle's hourly check when it is on
+        UsageStatsSender.shared.start(model: model)  // the daily anonymous note, unless turned off
         SidebarController.shared.restore()  // the Tabs sidebar, if it was on
         // Adds the menu bar icon now (unless it is turned off) and whenever
         // the setting changes, from the window or the CLI.

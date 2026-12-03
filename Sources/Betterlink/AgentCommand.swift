@@ -19,6 +19,7 @@ enum AgentCommand {
         "folder.get", "folder.set",
         "menu-bar.get", "menu-bar.set",
         "updates.get", "updates.set",
+        "analytics.get", "analytics.set",
         "toast.get", "toast.set",
         "text-size.get", "text-size.set",
         "sync.get", "sync.set", "sync.add", "sync.merge",
@@ -101,6 +102,20 @@ enum AgentCommand {
     static func notifyApp() {
         DistributedNotificationCenter.default().postNotificationName(reloadNotice, object: nil, userInfo: nil,
                                                                     deliverImmediately: true)
+    }
+
+    /// What `analytics get` and `set` report: the switch, whether this build
+    /// sends at all and why not, and the fields the note carries.
+    private static func analyticsState(_ d: UserDefaults) -> [String: Any] {
+        let blocker = UsageStats.blocker(info: Bundle.main.infoDictionary ?? [:], defaults: d)
+        var out: [String: Any] = [
+            "enabled": UsageStats.isEnabled(in: d),
+            "sending": blocker == nil,
+            "fields": UsageStats.Snapshot.keys,
+            "lastSentDay": d.string(forKey: UsageStats.lastSentDayKey) ?? NSNull(),
+        ]
+        if let blocker { out["why"] = blocker.explanation }
+        return out
     }
 
     private static func runAppCommand(_ command: String, _ input: [String: Any], folder: SettingsFolder) -> Data {
@@ -186,6 +201,19 @@ enum AgentCommand {
                 "automatic": UpdateChecks.isAutomatic(in: d),
                 "install": UpdateChecks.installsAutomatically(in: d),
             ])
+        case "analytics.get":
+            return AgentResponseJSON.success(analyticsState(UsageStats.defaults()))
+        case "analytics.set":
+            guard let n = input["enabled"] as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else {
+                return AgentResponseJSON.failure("Give enabled: true or false.")
+            }
+            let d = UsageStats.defaults()
+            UsageStats.setEnabled(n.boolValue, in: d)
+            d.synchronize()  // the running app reads it as soon as it is notified
+            var out = analyticsState(d)
+            out["note"] = n.boolValue ? "This Mac only. One anonymous note a day; docs/analytics.md lists every field."
+                                      : "This Mac only. Nothing more is sent, and this Mac's random id is forgotten."
+            return AgentResponseJSON.success(out)
         case "toast.get":
             let d = MenuBarIcon.defaults()
             return AgentResponseJSON.success(["shown": LinkToast.isShown(in: d), "position": LinkToast.position(in: d).rawValue])

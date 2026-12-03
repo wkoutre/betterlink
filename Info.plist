@@ -54,6 +54,8 @@
 	<string>https://github.com/wkoutre/betterlink/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>BEZ1No4VLDV2s/9l+WAD2/ySua6vCPjasEXPsMCnj20=</string>
+	<key>BetterlinkTelemetryDeckAppID</key>
+	<string></string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUAutomaticallyUpdate</key>

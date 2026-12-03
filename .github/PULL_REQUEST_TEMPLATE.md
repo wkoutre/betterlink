@@ -22,6 +22,6 @@ Tour:
 ## Checklist
 
 - [ ] Routing changes are not mixed with visual changes
-- [ ] No network code added (the Sparkle update check is the only one)
+- [ ] No network code added (the Sparkle update check and the daily usage note are the only ones)
 - [ ] README updated if behavior changed
 - [ ] A changed tour step that people should see again has its `revision` raised and a `changed` sentence
