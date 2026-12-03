@@ -154,9 +154,24 @@ final class AppModel: ObservableObject {
             switch LaunchPlan.make(profile: profile, argument: argument, catalog: catalog,
                                    fallback: fallback, ownBundleId: Bundle.main.bundleIdentifier ?? "") {
             case .success(let plan):
-                record(raw, opener, profile.name, decision.reason)
-                launch(plan, ifSwitchFails: plan.afterFailedSwitch(fallback: fallback, catalog: catalog,
-                                                                    ownBundleId: Bundle.main.bundleIdentifier ?? ""))
+                let launchIt = { [weak self] in
+                    guard let self else { return }
+                    self.launch(plan, ifSwitchFails: plan.afterFailedSwitch(fallback: self.fallback, catalog: self.catalog,
+                                                                             ownBundleId: Bundle.main.bundleIdentifier ?? ""))
+                }
+                // Sidebar page › Options: a page already open in the chosen
+                // profile gets its tab back instead of a second one. Where the
+                // link goes is decided above either way.
+                if RoutedTab.isOn(in: MenuBarIcon.defaults()),
+                   TabsModel.shared.switchToOpenTab(argument, in: profile.ref, otherwise: { [weak self] in
+                       self?.note("The tab that had \(argument) didn't come forward, so the link opened in a new tab.")
+                       launchIt()
+                   }) {
+                    record(raw, opener, profile.name, decision.reason + " Switched to the tab that has it.")
+                } else {
+                    record(raw, opener, profile.name, decision.reason)
+                    launchIt()
+                }
                 if showsLinkToast, let m = LinkToast.message(for: decision) {
                     LinkToastWindow.shared.show(profile: m.profile, detail: m.detail, position: linkToastPosition)
                 }

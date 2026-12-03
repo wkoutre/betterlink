@@ -133,6 +133,10 @@ struct TourControlView: View {
             }
         case .showSidebar:
             row("Show a sidebar beside every window of an attached browser.") { toggle("Show the sidebar", $sidebar.enabled) }
+        case .switchToOpenTab:
+            row("Bring an open tab forward for a link from another app.") {
+                toggle("Switch to a tab that has the link", $sidebar.switchToOpenTab)
+            }
         case .chooseSyncFolder: chooseSyncFolder
         case .installCommand: installCommand
         case .askDiaAutomation: askDiaAutomation

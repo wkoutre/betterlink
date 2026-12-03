@@ -184,6 +184,14 @@ struct SidebarPage: View {
                         .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                 }
             }
+            Toggle(isOn: $sidebar.switchToOpenTab) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Switch to a tab that has the link")
+                    Text("A link from another app whose page is already open in the profile it goes to brings that tab forward instead of opening it again. Needs the Tabs extension in that profile.")
+                        .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 }
