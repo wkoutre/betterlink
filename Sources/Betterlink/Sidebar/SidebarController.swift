@@ -101,19 +101,20 @@ final class SidebarController: ObservableObject {
     private let defaults = MenuBarIcon.defaults()
 
     private init() {
-        let attach = (defaults.array(forKey: "sidebar.browsers") as? [String]).map(Browser.sidebarHosts) ?? Self.defaultBrowsers()
+        let saved = SidebarSettings.load(defaults)
+        let attach = saved.browsers ?? Self.defaultBrowsers()
         tracker = WindowTracker(browserBundleIds: attach)
         attachTo = attach
         collapsed = defaults.bool(forKey: "sidebar.collapsed")
-        shortcut = Shortcut.load(defaults, key: "sidebar.shortcut") ?? .sidebarDefault
-        findShortcut = Shortcut.load(defaults, key: "sidebar.findShortcut") ?? .findTabDefault
-        favoriteShortcuts = FavoriteShortcuts.load(defaults)
-        picked = PickedShortcut.loadAll(defaults)
-        takeOverTabs = defaults.object(forKey: "sidebar.takeOverTabs") as? Bool ?? true
-        peekOnEdge = defaults.object(forKey: "sidebar.peek") as? Bool ?? true
-        switchToOpenTab = RoutedTab.isOn(in: defaults)
-        enabled = defaults.bool(forKey: "sidebar.enabled")
-        side = SidebarSide(rawValue: defaults.string(forKey: "sidebar.side") ?? "") ?? .right
+        shortcut = saved.shortcut
+        findShortcut = saved.findShortcut
+        favoriteShortcuts = saved.favoriteShortcuts
+        picked = saved.picked
+        takeOverTabs = saved.takeOverTabs
+        peekOnEdge = saved.peekOnEdge
+        switchToOpenTab = saved.switchToOpenTab
+        enabled = saved.enabled
+        side = saved.side
         let w = defaults.double(forKey: "sidebar.width")
         width = SidebarGeometry.allows(w) ? w : 280
         memory = defaults.data(forKey: "sidebar.fitMemory").flatMap { try? JSONDecoder().decode(FitMemory.self, from: $0) } ?? FitMemory()
@@ -174,24 +175,18 @@ final class SidebarController: ObservableObject {
     /// set`, through AgentCommand): only what differs is set, so each change
     /// takes effect as it does from the Sidebar page.
     func reloadSettings() {
-        if let a = (defaults.array(forKey: "sidebar.browsers") as? [String]).map(Browser.sidebarHosts), a != attachTo { attachTo = a }
-        if let s = SidebarSide(rawValue: defaults.string(forKey: "sidebar.side") ?? ""), s != side { side = s }
-        let take = defaults.object(forKey: "sidebar.takeOverTabs") as? Bool ?? true
-        if take != takeOverTabs { takeOverTabs = take }
-        let peekOn = defaults.object(forKey: "sidebar.peek") as? Bool ?? true
-        if peekOn != peekOnEdge { peekOnEdge = peekOn }
-        let reuse = RoutedTab.isOn(in: defaults)
-        if reuse != switchToOpenTab { switchToOpenTab = reuse }
-        let toggle = Shortcut.load(defaults, key: "sidebar.shortcut") ?? .sidebarDefault
-        if toggle != shortcut { shortcut = toggle }
-        let find = Shortcut.load(defaults, key: "sidebar.findShortcut") ?? .findTabDefault
-        if find != findShortcut { findShortcut = find }
-        let favs = FavoriteShortcuts.load(defaults)
-        if favs != favoriteShortcuts { favoriteShortcuts = favs }
-        let pickedNow = PickedShortcut.loadAll(defaults)
-        if pickedNow != picked { picked = pickedNow }
-        let on = defaults.bool(forKey: "sidebar.enabled")
-        if on != enabled { enabled = on }
+        // Every value read before any is applied: applying one saves them all.
+        let saved = SidebarSettings.load(defaults)
+        if let a = saved.browsers, a != attachTo { attachTo = a }
+        if saved.side != side { side = saved.side }
+        if saved.takeOverTabs != takeOverTabs { takeOverTabs = saved.takeOverTabs }
+        if saved.peekOnEdge != peekOnEdge { peekOnEdge = saved.peekOnEdge }
+        if saved.switchToOpenTab != switchToOpenTab { switchToOpenTab = saved.switchToOpenTab }
+        if saved.shortcut != shortcut { shortcut = saved.shortcut }
+        if saved.findShortcut != findShortcut { findShortcut = saved.findShortcut }
+        if saved.favoriteShortcuts != favoriteShortcuts { favoriteShortcuts = saved.favoriteShortcuts }
+        if saved.picked != picked { picked = saved.picked }
+        if saved.enabled != enabled { enabled = saved.enabled }
         applyForAll()
     }
 
