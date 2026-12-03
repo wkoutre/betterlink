@@ -16,7 +16,8 @@ struct TabMarksTests {
     @Test func theHoverShowsTheFullTitleAndTheSite() {
         #expect(TabMarks.hover(title: "A very long title", url: "https://mail.example/inbox") == "A very long title\nmail.example")
         #expect(TabMarks.hover(title: "", url: "https://mail.example/") == "https://mail.example/")
-        #expect(TabMarks.hover(title: "New Tab", url: "chrome://newtab/") == "New Tab\nnewtab")
+        #expect(TabMarks.hover(title: "New Tab", url: "chrome://newtab/") == "New Tab")
+        #expect(TabMarks.hover(title: "Dia chat", url: "chrome-extension://cnmkapobonpnoikggfbonmdkknnglejo/chat.html") == "Dia chat")
         #expect(TabMarks.hover(title: "Blank", url: "about:blank") == "Blank")
     }
 

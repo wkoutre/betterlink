@@ -373,11 +373,12 @@ struct SidebarView: View {
     private func compactTab(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ open: [BrowserTab]) -> some View {
         let name = sidebar.title(of: tab).text
         let shown = name.isEmpty ? tab.url : name
-        return compactTile(selected: tab.active, open: false, help: shown) {
+        return compactTile(selected: tab.active, open: false, help: TabMarks.hover(title: name, url: tab.url)) {
             tabs.activate(tab, in: m.session)
             sidebar.returnFocusToBrowser()
         } label: {
             SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? shown)
+                .overlay(alignment: .topLeading) { UnreadDot(title: sidebar.title(of: tab), active: tab.active) }
         }
         .overlay(alignment: .topTrailing) {
             TabSpeaker(tab: tab, name: shown, canMute: m.session.can(.mute), onTile: true) {
@@ -1903,14 +1904,7 @@ private struct SidebarTabRow: View {
         let shown = name.isEmpty ? tab.url : name
         SidebarRow(selected: tab.active, focused: focused, picked: picked, label: shown, action: activate) {
             SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? shown, loading: tab.isLoading)
-                // Its title changed in the background, like Arc's: a dot until it is the tab you are on.
-                .overlay(alignment: .topLeading) {
-                    if title.unread, !tab.active {
-                        Circle().fill(pal.text).frame(width: DS.scaled(6), height: DS.scaled(6)).offset(x: -3, y: -2)
-                            .transition(Motion.pop(reduceMotion))
-                            .accessibilityHidden(true)
-                    }
-                }
+                .overlay(alignment: .topLeading) { UnreadDot(title: title, active: tab.active) }
             Text(shown)
                 .font(DS.TextStyle.body)
                 .lineLimit(1)
@@ -2410,4 +2404,22 @@ private struct MiddleClickCatcher: NSViewRepresentable {
         return v
     }
     func updateNSView(_ v: Catcher, context: Context) { v.action = action }
+}
+
+/// A tab whose title changed while it was in the background, like Arc's: a dot
+/// on its icon until it is the tab you are on (#54). Its own view, so only it
+/// redraws when the mark comes or goes, in a row or in icons only.
+private struct UnreadDot: View {
+    @ObservedObject var title: TabTitle
+    let active: Bool
+    @Environment(\.sidebarColors) private var pal
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if title.unread, !active {
+            Circle().fill(pal.text).frame(width: DS.scaled(6), height: DS.scaled(6)).offset(x: -3, y: -2)
+                .transition(Motion.pop(reduceMotion))
+                .accessibilityHidden(true)
+        }
+    }
 }

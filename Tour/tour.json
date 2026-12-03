@@ -390,7 +390,7 @@
           "id": "sidebar-marks",
           "revision": 1,
           "title": "What your tabs are doing",
-          "body": "A tab in the background that changes its title, such as a new message, gets a dot until you go to it. Rest the pointer on a tab for its whole title and site. While a tab in the window plays sound, a row at the bottom of the sidebar names it: click it to go there, or the speaker to mute it.",
+          "body": "A tab in the background that changes its title, such as a new message, gets a dot until you go to it. While a tab in the window plays sound, a row at the bottom of the sidebar names it: click it to go there, or the speaker to mute it.",
           "cli": "betterlink tabs mute --tab 12"
         },
         {

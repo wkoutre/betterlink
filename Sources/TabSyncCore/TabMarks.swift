@@ -11,9 +11,14 @@ public enum TabMarks {
         return marked || (!old.isEmpty && old != new)
     }
 
-    /// What a tab's name shows on hover: its full title, and the site it is on.
+    /// A tab's full title, and the site it is on: its help text (a tooltip
+    /// while betterlink is the active app, and what VoiceOver reads). A site
+    /// only for web pages: a browser page's or an extension's "host" is a name
+    /// or an id nobody reads.
     public static func hover(title: String, url: String) -> String {
-        let host = URL(string: url)?.host ?? ""
+        let u = URL(string: url)
+        let web = u?.scheme == "http" || u?.scheme == "https"
+        let host = web ? (u?.host ?? "") : ""
         let shown = title.isEmpty ? url : title
         return host.isEmpty || shown == url ? shown : "\(shown)\n\(host)"
     }
