@@ -403,6 +403,22 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         .describe(
           'Shortcuts that visit the first nine Favorites while a browser window with a sidebar is in front: "cmd" (⌘1 to ⌘9, the default), other keys to hold with the digits ("ctrl+opt"), "off", or up to nine comma-separated shortcuts ("cmd+1,none,ctrl+opt+k")',
         ),
+      saveTabShortcut: z
+        .string()
+        .optional()
+        .describe(
+          'Adds the tab you are on to the Favorites while a browser window with a sidebar is in front: Command or Control with a key ("cmd+d"), or "none" (the default)',
+        ),
+      recentBackShortcut: z
+        .string()
+        .optional()
+        .describe(
+          'Previous Tab: back to the tab the browser profile in front had before. Command or Control with a key ("ctrl+j"), or "none" (the default)',
+        ),
+      recentForwardShortcut: z
+        .string()
+        .optional()
+        .describe('Next Tab: forward again after Previous Tab. Command or Control with a key, or "none" (the default)'),
     }),
     run: (c) => {
       const o = c.options
@@ -418,6 +434,9 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         shortcut: o.shortcut,
         findShortcut: o.findShortcut,
         favoriteShortcuts: o.favoriteShortcuts,
+        saveTabShortcut: o.saveTabShortcut,
+        recentBackShortcut: o.recentBackShortcut,
+        recentForwardShortcut: o.recentForwardShortcut,
       })
     },
   })
@@ -664,6 +683,12 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
     description: 'Close the tabs below this one (saved links\' tabs stay open)',
     options: tabId,
     run: (c) => core('tabs.close-below', c.options),
+  })
+  .command('clear', {
+    description:
+      "Close the tab's window's tabs, as the sidebar's Clear does: the tab you are on, pinned tabs and saved links' tabs stay open",
+    options: tabId,
+    run: (c) => core('tabs.clear', c.options),
   })
 
 const sync = Cli.create('sync', {

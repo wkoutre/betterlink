@@ -19,6 +19,8 @@ struct SidebarSettings: Equatable, Sendable {
     var shortcut: Shortcut
     var findShortcut: Shortcut
     var favoriteShortcuts: FavoriteShortcuts
+    /// Add Tab to Favorites, Previous Tab and Next Tab, where picked.
+    var picked: [PickedShortcut: Shortcut]
 
     static func load(_ d: UserDefaults) -> SidebarSettings {
         SidebarSettings(
@@ -30,6 +32,7 @@ struct SidebarSettings: Equatable, Sendable {
             switchToOpenTab: RoutedTab.isOn(in: d),
             shortcut: Shortcut.load(d, key: "sidebar.shortcut") ?? .sidebarDefault,
             findShortcut: Shortcut.load(d, key: "sidebar.findShortcut") ?? .findTabDefault,
-            favoriteShortcuts: FavoriteShortcuts.load(d))
+            favoriteShortcuts: FavoriteShortcuts.load(d),
+            picked: PickedShortcut.loadAll(d))
     }
 }

@@ -9,7 +9,7 @@ import TabSyncCore
 struct SidebarPagePlan: Equatable {
     enum Section: Hashable { case sidebar, browsers, options, theme, imports }
     /// A row of the Sidebar section.
-    enum Row: Hashable { case show, windowsWarning, cornersNote, accessibility, side, shortcut, findShortcut, favoriteShortcuts }
+    enum Row: Hashable { case show, windowsWarning, cornersNote, accessibility, side, shortcut, findShortcut, favoriteShortcuts, pickedShortcuts }
 
     let sections: [Section]
     let rows: [Row]
@@ -25,7 +25,7 @@ struct SidebarPagePlan: Equatable {
         if !canTellWindowsApart { rows.append(.windowsWarning) }
         if !readsWindowCorners { rows.append(.cornersNote) }
         if !trusted { rows.append(.accessibility) }
-        self.rows = rows + [.side, .shortcut, .findShortcut, .favoriteShortcuts]
+        self.rows = rows + [.side, .shortcut, .findShortcut, .favoriteShortcuts, .pickedShortcuts]
     }
 }
 
@@ -156,6 +156,13 @@ struct SidebarPage: View {
                     }
                 case .favoriteShortcuts:
                     FavoriteShortcutsRow(sidebar: sidebar)
+                case .pickedShortcuts:
+                    PickedShortcutRow(sidebar: sidebar, which: .saveTab, label: "Add Tab to Favorites",
+                                      note: "Adds the tab you are on to the Favorites.")
+                    PickedShortcutRow(sidebar: sidebar, which: .recentBack, label: "Previous Tab",
+                                      note: "Goes back to the tab you had in front before, in the same browser profile.")
+                    PickedShortcutRow(sidebar: sidebar, which: .recentForward, label: "Next Tab",
+                                      note: "Goes forward again after Previous Tab.")
                 }
             }
         } header: {
@@ -276,6 +283,48 @@ private struct SidebarBrowserRow: View {
 
 /// The shortcuts that visit the first nine Favorites: ⌘1 to ⌘9, the digits
 /// with other keys, off, or one picked for each Favorite.
+/// A shortcut that is none until picked (`PickedShortcut`): Command or
+/// Control with a key, working while a browser window with a sidebar is in front.
+private struct PickedShortcutRow: View {
+    @ObservedObject var sidebar: SidebarController
+    let which: PickedShortcut
+    let label: String
+    let note: String
+
+    var body: some View {
+        LabeledContent(label) {
+            VStack(alignment: .trailing, spacing: DS.Space.space1) {
+                HStack {
+                    KeyRecorder(current: sidebar.picked[which], prompt: "Use Command or Control with a key. Esc cancels.",
+                                check: check) { sidebar.picked[which] = $0 }
+                    if sidebar.picked[which] != nil {
+                        Button("Clear") { sidebar.picked[which] = nil }
+                            .accessibilityLabel("Clear the \(label) shortcut")
+                    }
+                }
+                Text(note + " None until you pick one.")
+                    .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let problem = sidebar.pickedProblems[which] {
+                    Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
+                }
+            }
+        }
+    }
+
+    /// Why `s` can't be the shortcut, or nil.
+    private func check(_ s: Shortcut) -> String? {
+        if !s.canVisitFavorite {
+            return s.modifiers & (Shortcut.command | Shortcut.control) == 0
+                ? "Add Command or Control: without one, the shortcut would type a character."
+                : "Every app needs that one. Pick another."
+        }
+        return which.problem(s, toggle: sidebar.shortcut, find: sidebar.findShortcut, favorites: sidebar.favoriteShortcuts,
+                             picked: sidebar.picked)
+    }
+}
+
 private struct FavoriteShortcutsRow: View {
     @ObservedObject var sidebar: SidebarController
     @State private var each = false
