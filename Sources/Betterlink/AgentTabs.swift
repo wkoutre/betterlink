@@ -22,7 +22,7 @@ extension AgentCommand {
     static func runTabCommand(_ command: String, _ input: [String: Any]) -> Data {
         if command == "sidebar.settings.get" { return AgentResponseJSON.success(sidebarSettings()) }
         if command == "sidebar.settings.set" { return setSidebarSettings(input) }
-        if command == "tabs.extension" { return tabsExtension() }
+        if command == "tabs.extension" { return tabsExtension(input) }
         if command == "tabs.helper.list" { return AgentResponseJSON.success(["browsers": tabHelpers()]) }
         if command == "tabs.helper.set" { return setTabHelper(input) }
         let acks = Acks()
@@ -75,7 +75,21 @@ extension AgentCommand {
 
     /// Where browsers load the Tabs extension from on this Mac, after making
     /// sure this app's copy is there (the Sidebar page's Show in Finder).
-    static func tabsExtension() -> Data {
+    /// With `open` (a browser), also opens its chrome://extensions and shows
+    /// the folder in Finder: the setup guide's Open Extensions Page.
+    static func tabsExtension(_ input: [String: Any] = [:]) -> Data {
+        var openIn: Browser?
+        if let v = input["open"] {
+            guard let wanted = v as? String, !wanted.isEmpty else { return AgentResponseJSON.failure("open must be a browser's name or bundle id (tabs helpers).") }
+            guard let b = Browser.known.first(where: { $0.bundleId.lowercased() == wanted.lowercased() || $0.name.lowercased() == wanted.lowercased() }) else {
+                return AgentResponseJSON.failure("No browser \"\(wanted)\" betterlink knows (browsers list).")
+            }
+            guard b.hostsSidebar else { return AgentResponseJSON.failure("The sidebar can't attach to \(b.name): it works with Chromium browsers and Safari.") }
+            guard b.hostFolder != nil else {
+                return AgentResponseJSON.failure("\(b.name)'s Tabs extension comes with betterlink, so there is nothing to load: tabs setup --browser \"\(b.name)\" opens Safari Settings, where you turn it on.")
+            }
+            openIn = b
+        }
         let folder = ExtensionCopy.folder
         if let bundled = ExtensionCopy.bundled() {
             do { try ExtensionCopy.refresh(from: bundled, to: folder) }
@@ -84,12 +98,22 @@ extension AgentCommand {
         guard let version = ExtensionCopy.version(of: folder) else {
             return AgentResponseJSON.failure("This build of betterlink has no Tabs extension in it. Load browser-extension from the source folder.")
         }
-        return AgentResponseJSON.success([
+        var out: [String: Any] = [
             "path": folder.path,
             "version": version,
             "id": HostRegistration.extensionId,
             "load": "Once per browser profile: open chrome://extensions, turn on Developer mode, click Load unpacked and choose this folder. Leave Developer mode on. The extension then updates with betterlink.",
-        ])
+        ]
+        if let b = openIn {
+            let done = DispatchSemaphore(value: 0)
+            let problem = OSAllocatedUnfairLock<String?>(initialState: nil)
+            TabsModel.openExtensionsPage(in: b) { p in problem.withLock { $0 = p }; done.signal() }
+            guard done.wait(timeout: .now() + 10) == .success else { return AgentResponseJSON.failure("\(b.name) didn't open chrome://extensions in time.") }
+            if let p = problem.withLock({ $0 }) { return AgentResponseJSON.failure(p) }
+            NSWorkspace.shared.activateFileViewerSelecting([folder])
+            out["opened"] = b.name
+        }
+        return AgentResponseJSON.success(out)
     }
 
     // MARK: The tab helper (the Sidebar page's Set Up)

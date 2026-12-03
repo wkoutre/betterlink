@@ -172,6 +172,11 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     expect(existsSync(join(d, 'tabs-extension', 'package.json'))).toBe(false)
     // A second call changes nothing and says the same.
     expect(run(d, 'tabs', 'extension').json).toEqual(r.json)
+    // --open names a browser to open chrome://extensions in. Safari has nothing to load.
+    expect(run(d, 'tabs', 'extension', '--open', 'Netscape').code).not.toBe(0)
+    const safari = run(d, 'tabs', 'extension', '--open', 'Safari')
+    expect(safari.code).not.toBe(0)
+    expect(safari.stdout + safari.stderr).toContain('Safari Settings')
   })
 
   test('adds, lists, tests, moves and removes rules', () => {

@@ -57,6 +57,7 @@ struct SidebarPage: View {
         // Turning the sidebar on or off brings the rest of the page in or out.
         .animation(Motion.quick(reduceMotion), value: plan)
         .onAppear { tabs.start() }
+        .sheet(item: $tabs.setupGuide) { TabsSetupSheet(browser: $0) }
     }
 
     @ViewBuilder
@@ -87,7 +88,7 @@ struct SidebarPage: View {
                 if let err = tabs.registrationError ?? tabs.extensionError {
                     Text(err).foregroundStyle(DS.Palette.danger)
                 }
-                Text("Set Up writes one file into the browser's NativeMessagingHosts folder (for Brave and Dia, which read Chrome's, into Chrome's too) so it can start betterlink's tab helper. Then add the Tabs extension, once per Browser Profile: open chrome://extensions, turn on Developer mode, and drag the extension's folder from Finder onto the page. Leave Developer mode on, or the browser turns the extension off. For Incognito windows, also turn on Allow in Incognito for it.")
+                Text("Set Up writes one file into the browser's NativeMessagingHosts folder (for Brave and Dia, which read Chrome's, into Chrome's too) so it can start betterlink's tab helper, then walks you through adding the Tabs extension, once per Browser Profile: it opens chrome://extensions with the extension's folder beside it, you turn on Developer mode and drag the folder onto the page. Leave Developer mode on, or the browser turns the extension off. For Incognito windows, also turn on Allow in Incognito for it.")
                     .foregroundStyle(DS.Palette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Safari's Tabs extension comes with betterlink. In Safari Settings, Extensions, turn on betterlink Tabs and set it to Always Allow on Every Website, so it can read your tabs' addresses and titles.")
@@ -272,10 +273,14 @@ private struct SidebarBrowserRow: View {
                 case .stale: StatusBadge(text: "Points elsewhere", kind: .warning)
                 }
                 Spacer(minLength: 0)
+                // Set Up writes the helper file, then walks through the rest
+                // (TabsSetupSheet); a browser left half set up gets the walk.
                 switch state {
-                case .installed: Button("Uninstall") { tabs.setRegistered(false, browser) }.buttonStyle(.dsGhost)
-                case .notInstalled: Button("Set Up") { tabs.setRegistered(true, browser) }
-                case .stale: Button("Set Up Again") { tabs.setRegistered(true, browser) }
+                case .installed:
+                    if connections.state == .none { Button("Finish Setup…") { tabs.setupGuide = browser } }
+                    Button("Uninstall") { tabs.setRegistered(false, browser) }.buttonStyle(.dsGhost)
+                case .notInstalled: Button("Set Up…") { tabs.setRegistered(true, browser); tabs.setupGuide = browser }
+                case .stale: Button("Set Up Again…") { tabs.setRegistered(true, browser); tabs.setupGuide = browser }
                 }
                 Toggle("Attach to \(browser.name)", isOn: Binding(
                     get: { sidebar.attachTo.contains(browser.bundleId) },

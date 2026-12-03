@@ -265,10 +265,24 @@ struct TourControlView: View {
         let text = connected.isEmpty
             ? (tabs.extensionVersion == nil ? "This build has no Tabs extension in it." : "No browser has the extension running yet.")
             : "Running in \(connected.joined(separator: ", "))."
+        // Open Extensions Page in a browser the helper is set up for (the
+        // step before), or any Chromium browser when none is yet.
+        let chromium = model.browsers.filter { $0.hostsSidebar && $0.hostFolder != nil }
+        let ready = chromium.filter { tabs.state($0) == .installed }
+        let choices = ready.isEmpty ? chromium : ready
         return row(text) {
-            copyButton("Copy chrome://extensions", "chrome://extensions")
+            if choices.count == 1, let b = choices.first {
+                Button("Open Extensions Page") { tabs.openExtensionsPage(in: b) }
+                    .buttonStyle(.dsPrimary)
+                    .disabled(tabs.extensionVersion == nil)
+            } else if !choices.isEmpty {
+                Menu("Open Extensions Page") {
+                    ForEach(choices) { b in Button(b.name) { tabs.openExtensionsPage(in: b) } }
+                }
+                .fixedSize()
+                .disabled(tabs.extensionVersion == nil)
+            }
             Button("Show in Finder") { tabs.showExtensionFolder() }
-                .buttonStyle(.dsPrimary)
                 .disabled(tabs.extensionVersion == nil)
         }
     }

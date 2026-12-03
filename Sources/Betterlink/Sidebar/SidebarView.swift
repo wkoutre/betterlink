@@ -2132,8 +2132,16 @@ struct SidebarView: View {
                     .font(DS.TextStyle.caption)
                     .foregroundStyle(pal.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Open betterlink") { BetterlinkWindow.open(.sidebar) }
-                    .buttonStyle(.dsSecondary)
+                // A Chromium browser gets the guided setup; Safari's is its row
+                // on the Sidebar page.
+                let target = sidebar.window.target
+                if Browser.known.contains(where: { $0.bundleId == target.bundleId && $0.hostFolder != nil }) {
+                    Button("Set Up Tabs…") { TabsModel.shared.showSetupGuide(bundleId: target.bundleId) }
+                        .buttonStyle(.dsSecondary)
+                } else {
+                    Button("Open betterlink") { BetterlinkWindow.open(.sidebar) }
+                        .buttonStyle(.dsSecondary)
+                }
             }
             .padding(DS.Space.space4)
         }

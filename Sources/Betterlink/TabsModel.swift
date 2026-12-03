@@ -29,6 +29,8 @@ final class TabsModel: ObservableObject {
     /// (`ExtensionCopy.folder`), or nil when nothing is there.
     @Published private(set) var extensionVersion: String?
     @Published private(set) var extensionError: String?
+    /// The browser whose setup guide is open on the Sidebar page, if any.
+    @Published var setupGuide: Browser?
     /// Sessions already asked to reload their extension: each is asked once.
     private var askedToReload: Set<String> = []
     private var hub: SyncHub?
@@ -468,5 +470,46 @@ struct Favicon: View {
         if decoded.count >= 800 { decoded.removeAll(keepingCapacity: true) }
         decoded[url] = .some(image)
         return image
+    }
+}
+
+// MARK: Guided setup
+
+extension TabsModel {
+    /// The Extensions page every Chromium browser answers to (Brave and Dia
+    /// take it to their own).
+    nonisolated static let extensionsPage = URL(string: "chrome://extensions")!
+
+    /// Opens chrome://extensions in `b` and calls `done` with nil, or with
+    /// why it couldn't. Not for Safari, whose extension comes with the app.
+    nonisolated static func openExtensionsPage(in b: Browser, done: @escaping @Sendable (String?) -> Void) {
+        guard b.hostFolder != nil else { return done("\(b.name)'s Tabs extension comes with betterlink: turn it on in Safari Settings, Extensions.") }
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: b.bundleId) else { return done("\(b.name) isn't installed.") }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        NSWorkspace.shared.open([extensionsPage], withApplicationAt: app, configuration: config) { _, error in
+            done(error.map { "Couldn't open chrome://extensions in \(b.name): \($0.localizedDescription)" })
+        }
+    }
+
+    /// The guide's Open Extensions Page: the browser's Extensions page, then
+    /// the extension's folder in Finder in front of it, ready to drag.
+    func openExtensionsPage(in b: Browser) {
+        Self.openExtensionsPage(in: b) { problem in
+            DispatchQueue.main.async {
+                let model = TabsModel.shared
+                model.extensionError = problem
+                if problem == nil { model.showExtensionFolder() }
+            }
+        }
+    }
+
+    /// Opens the setup guide for the browser with this bundle id, on the
+    /// Sidebar page (the sidebar's "Set Up Tabs…"). Safari has no guide: its
+    /// row on that page is the whole setup.
+    func showSetupGuide(bundleId: String) {
+        BetterlinkWindow.open(.sidebar)
+        guard let b = Browser.known.first(where: { $0.bundleId == bundleId }), b.hostFolder != nil else { return }
+        setupGuide = b
     }
 }
