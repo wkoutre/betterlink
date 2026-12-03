@@ -146,37 +146,41 @@ struct SidebarView: View {
                             // which comes and goes with tabs: animate it in place too (review F1).
                             .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0] })
                             let end = SidebarProfile.Spot.items(parent: nil, index: profile.items.count)
-                            DropSwap(showing: allowed(end, profile), height: DS.Size.sizeRow) {
-                                dropZone("Drag here to save", at: end, profile, windowTabs)
-                            } line: {
-                                newTabField(m, clearing: TabClear.closing(windowTabs, claimed: m.links.claimed))
-                            }
-                            // Not lazy either, for the same reason: closing a folder brings tab rows up from below.
-                            VStack(alignment: .leading, spacing: 1) {
-                                // Tabs that are open saved links show in their folder instead.
-                                ForEach(runs) { run in
-                                    switch run {
-                                    case .tab(let tab):
-                                        looseTabRow(tab, indented: false, profile, m, windowTabs, order, several)
-                                    case .group(let g, let inside):
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            groupRow(g, inside, profile, m)
-                                                .id(SidebarRowID.group(g.id))
-                                            if !g.collapsed {
-                                                ForEach(inside) { tab in
-                                                    looseTabRow(tab, indented: true, profile, m, windowTabs, order, several)
+                            // The New Tab row stays at the top once scrolled to it (#39).
+                            StickyRowStack(space: Self.listSpace, spacing: DS.Space.space2) {
+                                DropSwap(showing: allowed(end, profile), height: DS.Size.sizeRow) {
+                                    dropZone("Drag here to save", at: end, profile, windowTabs)
+                                } line: {
+                                    newTabField(m, clearing: TabClear.closing(windowTabs, claimed: m.links.claimed))
+                                }
+                            } below: {
+                                // Not lazy either, for the same reason: closing a folder brings tab rows up from below.
+                                VStack(alignment: .leading, spacing: 1) {
+                                    // Tabs that are open saved links show in their folder instead.
+                                    ForEach(runs) { run in
+                                        switch run {
+                                        case .tab(let tab):
+                                            looseTabRow(tab, indented: false, profile, m, windowTabs, order, several)
+                                        case .group(let g, let inside):
+                                            VStack(alignment: .leading, spacing: 1) {
+                                                groupRow(g, inside, profile, m)
+                                                    .scrollID(SidebarRowID.group(g.id), clearance: Self.newTabClearance)
+                                                if !g.collapsed {
+                                                    ForEach(inside) { tab in
+                                                        looseTabRow(tab, indented: true, profile, m, windowTabs, order, several)
+                                                    }
                                                 }
                                             }
+                                            .clipped()
+                                            .transition(Motion.reveal(reduceMotion))
                                         }
-                                        .clipped()
-                                        .transition(Motion.reveal(reduceMotion))
                                     }
                                 }
+                                // Tabs opening, closing, moving and switching animate in place,
+                                // and so does a group opening or closing.
+                                .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0, $0.groupId] })
+                                .animation(Motion.quick(reduceMotion), value: Self.runKeys(runs))
                             }
-                            // Tabs opening, closing, moving and switching animate in place,
-                            // and so does a group opening or closing.
-                            .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0, $0.groupId] })
-                            .animation(Motion.quick(reduceMotion), value: Self.runKeys(runs))
                         }
                         .padding(.horizontal, DS.Space.space2)
                         // Room for the bar that says what is picked, so it never covers the last rows.
@@ -204,6 +208,8 @@ struct SidebarView: View {
                     // and the Favorites went from five in a row to four.
                     // .never, not .hidden, which a mouse overrides.
                     .scrollIndicators(.never)
+                    // Where the New Tab row measures how far it scrolled (StickyRowStack).
+                    .coordinateSpace(.named(Self.listSpace))
                     // One stop for the keyboard: the arrows move the cursor
                     // through the rows, Return opens, Delete closes or removes.
                     // Beside the rows, not around them: a container's focus is
@@ -710,7 +716,7 @@ struct SidebarView: View {
                 }
                 .onExitCommand { renamingTab = nil }
         }
-        .id(SidebarRowID.tab(tab.id))
+        .scrollID(SidebarRowID.tab(tab.id), clearance: Self.newTabClearance)
     }
 
     private func startTabRename(_ tab: BrowserTab) {
@@ -747,7 +753,7 @@ struct SidebarView: View {
         }
         .equatable()
         .onHover { hovered.set(.tab(tab.id), $0) }
-        .id(SidebarRowID.tab(tab.id))
+        .scrollID(SidebarRowID.tab(tab.id), clearance: Self.newTabClearance)
         .transition(Motion.reveal(reduceMotion))
     }
 
@@ -1453,6 +1459,10 @@ struct SidebarView: View {
 
     /// The bar's height with its margins: the list leaves this much room below its last row.
     private static let selectionBarRoom: CGFloat = 44
+    /// The list's scroll view, for the New Tab row that stays at its top (#39).
+    private static let listSpace = "sidebar.list"
+    /// Room left above a tab or group row scrolled into view, for the New Tab row held over it.
+    private static var newTabClearance: CGFloat { DS.Size.sizeRow + DS.Space.space2 }
 
     private static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
 
