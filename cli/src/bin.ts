@@ -665,6 +665,12 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
     options: tabId,
     run: (c) => core('tabs.close-below', c.options),
   })
+  .command('clear', {
+    description:
+      "Close the tab's window's tabs, as the sidebar's Clear does: the tab you are on, pinned tabs and saved links' tabs stay open",
+    options: tabId,
+    run: (c) => core('tabs.clear', c.options),
+  })
 
 const sync = Cli.create('sync', {
   description: 'Sync between Macs through a folder your cloud drive keeps in sync (this Mac only: each Mac picks its own folder)',

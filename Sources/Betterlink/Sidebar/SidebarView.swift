@@ -64,6 +64,8 @@ struct SidebarView: View {
     @State private var dragFocus = DragFocus()
     @State private var downKeyMonitor: Any?
     @State private var confirmProfileDelete: SidebarProfile?
+    /// The tabs Clear would close, while it asks.
+    @State private var confirmClear: [BrowserTab]?
     @State private var draftName = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -145,7 +147,7 @@ struct SidebarView: View {
                             DropSwap(showing: allowed(end, profile), height: DS.Size.sizeRow) {
                                 dropZone("Drag here to save", at: end, profile, windowTabs)
                             } line: {
-                                newTabField(m)
+                                newTabField(m, clearing: TabClear.closing(windowTabs, claimed: m.links.claimed))
                             }
                             // Not lazy either, for the same reason: closing a folder brings tab rows up from below.
                             VStack(alignment: .leading, spacing: 1) {
@@ -1767,7 +1769,7 @@ struct SidebarView: View {
 
     // MARK: - Tabs
 
-    private func newTabField(_ m: Match) -> some View {
+    private func newTabField(_ m: Match, clearing: [BrowserTab]) -> some View {
         HStack(spacing: DS.Space.space2) {
             Image(systemName: "plus").foregroundStyle(pal.textTertiary)
             TextField("New Tab", text: $newURL)
@@ -1801,9 +1803,27 @@ struct SidebarView: View {
                     newURL = ""
                     sidebar.returnFocusToBrowser()
                 }
+            // Clear: closes the tabs below, after asking (`betterlink tabs clear`).
+            if !clearing.isEmpty {
+                Button("Clear") { confirmClear = clearing }
+                    .buttonStyle(.plain)
+                    .font(DS.TextStyle.caption)
+                    .foregroundStyle(pal.textTertiary)
+                    .help("Close the tabs below, except the one you are on and pinned tabs")
+                    .accessibilityLabel("Clear the tabs below")
+            }
         }
         .padding(.horizontal, DS.Space.space2)
         .frame(minHeight: DS.Size.sizeRow)
+        .confirmationDialog(confirmClear.map { $0.count == 1 ? "Close 1 tab?" : "Close \($0.count) tabs?" } ?? "",
+                            isPresented: Binding(get: { confirmClear != nil }, set: { if !$0 { confirmClear = nil } })) {
+            Button("Close Tabs", role: .destructive) {
+                if let list = confirmClear { tabs.close(list, in: m.session) }
+                confirmClear = nil
+            }
+        } message: {
+            Text("The tab you are on, pinned tabs and saved links' tabs stay open.")
+        }
     }
 
     /// The New Tab field really has the keyboard: it is being edited in its
