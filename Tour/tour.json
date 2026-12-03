@@ -395,6 +395,13 @@
           "cli": "betterlink tabs send --tab 12 --to \"Work (Google Chrome)\""
         },
         {
+          "id": "sidebar-marks",
+          "revision": 1,
+          "title": "What your tabs are doing",
+          "body": "A tab in the background that changes its title, such as a new message, gets a dot until you go to it. While a tab in the window plays sound, a row at the bottom of the sidebar names it: click it to go there, or the speaker to mute it.",
+          "cli": "betterlink tabs mute --tab 12"
+        },
+        {
           "id": "sidebar-select",
           "revision": 1,
           "title": "Act on several rows at once",
@@ -422,6 +429,13 @@
           "covers": {
             "settings": ["SidebarPage.sidebar.peekOnEdge"]
           }
+        },
+        {
+          "id": "sidebar-icons",
+          "revision": 1,
+          "title": "Keep the sidebar narrow",
+          "body": "Drag the sidebar's inner edge past its narrowest and it snaps to a thin column of icons: Favorites, then folders, then the window's tabs. Click a folder for a menu of what is in it. Drag the edge out again for the names.",
+          "cli": "betterlink sidebar settings set --width 56"
         }
       ]
     },

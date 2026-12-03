@@ -100,12 +100,25 @@ struct SidebarView: View {
         let match = sidebar.resolved()
         let windowTabs = match?.window?.tabs ?? []
         let iconsToLearn = Self.iconsToLearn(profile, match)
+        // Dragged narrower than the names fit: icons only (#51).
+        let compact = sidebar.compact
+        // The tab making sound, for the row at the bottom (#54).
+        let playing = match == nil ? nil : TabMarks.playing(windowTabs.map { ($0.id, $0.audible, $0.muted) })
+            .flatMap { id in windowTabs.first { $0.id == id } }
         VStack(alignment: .leading, spacing: 0) {
-            header(match: match, profile: profile, open: windowTabs)
-                // Another profile now: an open rename belonged to the last one.
-                .onChange(of: look.match?.profile?.ref) { creatingProfileFor = nil }
-                .onChange(of: profile?.id) { renamingProfile = nil; profileNameProblem = nil }
-            if let m = match, let profile {
+            if !compact {
+                header(match: match, profile: profile, open: windowTabs)
+                    // Another profile now: an open rename belonged to the last one.
+                    .onChange(of: look.match?.profile?.ref) { creatingProfileFor = nil }
+                    .onChange(of: profile?.id) { renamingProfile = nil; profileNameProblem = nil }
+            }
+            if compact, let m = match, let profile {
+                compactList(profile, m, windowTabs)
+            } else if compact {
+                // Under the title bar, as the header would be; nothing to show yet.
+                Color.clear.frame(height: Self.titleBarHeight).background(PairDragArea(sidebar: sidebar))
+                Spacer()
+            } else if let m = match, let profile {
                 let loose = windowTabs.filter { !m.links.claimed.contains($0.id) }
                 let order = windowTabs.map { RowKey.Place(id: $0.id, pinned: $0.pinned) }
                 // The loose tabs with Chrome's tab groups: a group's tabs under its header.
@@ -163,7 +176,8 @@ struct SidebarView: View {
                         }
                         .padding(.horizontal, DS.Space.space2)
                         // Room for the bar that says what is picked, so it never covers the last rows.
-                        .padding(.bottom, DS.Space.space4 + (selection.isEmpty ? 0 : Self.selectionBarRoom))
+                        .padding(.bottom, DS.Space.space4 + (selection.isEmpty ? 0 : Self.selectionBarRoom)
+                                 + (playing == nil ? 0 : Self.selectionBarRoom))
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                         // The list's own menu, for a right-click between the rows. Behind them, not
                         // on the list: with the rows in plain VStacks, a menu on the view that holds
@@ -246,6 +260,8 @@ struct SidebarView: View {
         // Undo for the last delete, for a few seconds.
         .overlay(alignment: .bottom) {
             VStack(spacing: 0) {
+                // Icons only shows the speaker on the tab's own icon; the row would not fit.
+                if !compact, let playing, let m = match { soundBar(playing, m) }
                 if !selection.isEmpty, let n = now() { selectionBar(n) }
                 if let u = undo { undoBar(u) }
             }
@@ -275,6 +291,101 @@ struct SidebarView: View {
         .font(DS.TextStyle.body)
         .modifier(SchemeOverride(scheme: pal.scheme))
         .environment(\.sidebarColors, pal)
+    }
+
+    // MARK: - Icons only
+
+    /// The sidebar dragged narrower than its names fit (#51,
+    /// `SidebarGeometry.compactWidth`): the Favorites in one column, then each
+    /// saved item (a folder as its icon, its contents in a menu), then the
+    /// window's other tabs, each as its icon. Drag the edge
+    /// wider for the names again.
+    private func compactList(_ p: SidebarProfile, _ m: Match, _ open: [BrowserTab]) -> some View {
+        let loose = open.filter { !m.links.claimed.contains($0.id) }
+        return VStack(spacing: 0) {
+            // Under the browser's title bar, as the header is: dragging it moves the pair.
+            Color.clear.frame(height: Self.titleBarHeight).background(PairDragArea(sidebar: sidebar))
+            ScrollView {
+                VStack(spacing: DS.Space.space1) {
+                    ForEach(p.favorites) { link in compactLink(link, p, m) }
+                    if !p.favorites.isEmpty, !p.items.isEmpty || !loose.isEmpty { compactDivider }
+                    ForEach(p.items) { item in
+                        switch item {
+                        case .folder(let f): compactFolder(f, p, m)
+                        case .link(let l): compactLink(l, p, m)
+                        }
+                    }
+                    if !p.items.isEmpty, !loose.isEmpty { compactDivider }
+                    ForEach(loose) { tab in compactTab(tab, p, m, open) }
+                }
+                .padding(.bottom, DS.Space.space4)
+                .frame(maxWidth: .infinity)
+                .animation(Motion.quick(reduceMotion), value: open.map { [$0.id, $0.active ? 1 : 0] })
+            }
+            .scrollIndicators(.never)
+        }
+    }
+
+    private var compactDivider: some View {
+        Rectangle().fill(pal.textTertiary.opacity(0.3)).frame(width: DS.scaled(20), height: 1).padding(.vertical, DS.Space.space1)
+    }
+
+    /// One icon of the column: highlighted while its tab is the one in front.
+    private func compactTile<Icon: View>(selected: Bool, open: Bool, help: String, action: @escaping () -> Void,
+                                         @ViewBuilder label: () -> Icon) -> some View {
+        Button(action: action) {
+            label()
+                .frame(width: DS.scaled(36), height: DS.scaled(32))
+                .background(RoundedRectangle(cornerRadius: DS.Radius.radiusMd, style: .continuous)
+                    .fill(selected ? pal.selected : open ? pal.hover.opacity(0.6) : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .focusable(false)
+        .help(help)
+        .accessibilityLabel(help)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func compactLink(_ link: SavedLink, _ p: SidebarProfile, _ m: Match) -> some View {
+        let tab = m.tab(for: link)
+        return compactTile(selected: tab?.active == true, open: tab != nil, help: link.title) {
+            sidebar.openOrSwitch(link, m)
+        } label: {
+            SavedIcon(icons: [link.icon, tab?.favIconUrl], title: link.title)
+        }
+        .contextMenu { heldMenu(link, tab, p, m) }
+    }
+
+    /// A folder: a click lists what is in it in a menu, as the gear's does. A
+    /// menu, not a popover: a popover is a window of the sidebar's, so it
+    /// opened under the browser window the sidebar sits under (live, #51).
+    private func compactFolder(_ f: SidebarFolder, _ p: SidebarProfile, _ m: Match) -> some View {
+        let holdsActive = SidebarProfile.links(in: f.items).contains { m.activeLinks.contains($0.id) }
+        return compactTile(selected: false, open: holdsActive, help: f.name) {
+            FolderMenu.popUp(f, open: { sidebar.openOrSwitch($0, m) })
+        } label: {
+            FolderGlyph(icon: f.icon, expanded: false)
+        }
+    }
+
+    private func compactTab(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ open: [BrowserTab]) -> some View {
+        let name = sidebar.title(of: tab).text
+        let shown = name.isEmpty ? tab.url : name
+        return compactTile(selected: tab.active, open: false, help: TabMarks.hover(title: name, url: tab.url)) {
+            tabs.activate(tab, in: m.session)
+            sidebar.returnFocusToBrowser()
+        } label: {
+            SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? shown)
+                .overlay(alignment: .topLeading) { UnreadDot(title: sidebar.title(of: tab), active: tab.active) }
+        }
+        .overlay(alignment: .topTrailing) {
+            TabSpeaker(tab: tab, name: shown, canMute: m.session.can(.mute), onTile: true) {
+                tabs.setMuted(!tab.muted, tab, in: m.session)
+            }
+            .offset(x: 2, y: -2)
+        }
+        .contextMenu { tabMenu(tab, p, m, open) }
     }
 
     // MARK: - Header
@@ -1234,6 +1345,41 @@ struct SidebarView: View {
 
     /// At the bottom while rows are picked: how many, the actions on all of
     /// them, and a way to pick nothing again.
+    /// The tab making sound (or muted while it would), named at the bottom
+    /// as Arc's mini player is: a click goes to it, the speaker mutes it.
+    /// Play and pause would need the page itself, which the extension never reads.
+    private func soundBar(_ tab: BrowserTab, _ m: Match) -> some View {
+        let name = sidebar.title(of: tab).text.isEmpty ? tab.url : sidebar.title(of: tab).text
+        return HStack(spacing: DS.Space.space2) {
+            Button {
+                tabs.activate(tab, in: m.session)
+                sidebar.returnFocusToBrowser()
+            } label: {
+                HStack(spacing: DS.Space.space2) {
+                    SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? name)
+                    Text(name).lineLimit(1).foregroundStyle(pal.text)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .focusable(false)
+            .help(tab.active ? name : "Go to \(name)")
+            .accessibilityLabel(tab.muted ? "\(name), muted" : "\(name), playing sound")
+            TabSpeaker(tab: tab, name: name, canMute: m.session.can(.mute)) {
+                tabs.setMuted(!tab.muted, tab, in: m.session)
+            }
+        }
+        .font(DS.TextStyle.caption)
+        .padding(.leading, DS.Space.space3)
+        .padding(.trailing, DS.Space.space1)
+        .padding(.vertical, DS.Space.space1)
+        .background(RoundedRectangle(cornerRadius: DS.Radius.radiusMd, style: .continuous).fill(pal.hover))
+        .padding(.horizontal, DS.Space.space2)
+        .padding(.top, DS.Space.space2)
+        .transition(Motion.reveal(reduceMotion))
+    }
+
     private func selectionBar(_ n: Now) -> some View {
         HStack(spacing: DS.Space.space2) {
             Text("\(selection.count) selected").lineLimit(1).foregroundStyle(pal.textSecondary)
@@ -1908,6 +2054,7 @@ private struct SidebarTabRow: View {
         let shown = name.isEmpty ? tab.url : name
         SidebarRow(indent: indent, selected: tab.active, focused: focused, picked: picked, label: shown, action: activate) {
             SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? shown, loading: tab.isLoading)
+                .overlay(alignment: .topLeading) { UnreadDot(title: title, active: tab.active) }
             Text(shown)
                 .font(DS.TextStyle.body)
                 .lineLimit(1)
@@ -1928,6 +2075,9 @@ private struct SidebarTabRow: View {
         }
         .animation(Motion.hover(reduceMotion), value: hovering)
         .onHover { hovering = $0 }
+        // A long title is cut off: resting on the row shows it whole, with its site.
+        .help(TabMarks.hover(title: name, url: tab.url))
+        .accessibilityValue(title.unread && !tab.active ? "Changed" : "")
         .accessibilityAction(named: Text("Close")) { close() }
     }
 }
@@ -2430,4 +2580,22 @@ private struct MiddleClickCatcher: NSViewRepresentable {
         return v
     }
     func updateNSView(_ v: Catcher, context: Context) { v.action = action }
+}
+
+/// A tab whose title changed while it was in the background, like Arc's: a dot
+/// on its icon until it is the tab you are on (#54). Its own view, so only it
+/// redraws when the mark comes or goes, in a row or in icons only.
+private struct UnreadDot: View {
+    @ObservedObject var title: TabTitle
+    let active: Bool
+    @Environment(\.sidebarColors) private var pal
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if title.unread, !active {
+            Circle().fill(pal.text).frame(width: DS.scaled(6), height: DS.scaled(6)).offset(x: -3, y: -2)
+                .transition(Motion.pop(reduceMotion))
+                .accessibilityHidden(true)
+        }
+    }
 }

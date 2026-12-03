@@ -41,8 +41,7 @@ public struct EdgeDrag: Equatable, Sendable {
     /// window has made, whatever it was asked, in whole points within the
     /// sidebar's limits.
     public func width(delta: CGFloat, beside real: CGRect) -> CGFloat {
-        let limits = SidebarGeometry.widths
-        return min(max((window.width + width - real.width).rounded(), limits.lowerBound), limits.upperBound)
+        SidebarGeometry.fitted((window.width + width - real.width).rounded())
     }
 
     /// Where a window seen at `real` belongs, at the width it has, when its

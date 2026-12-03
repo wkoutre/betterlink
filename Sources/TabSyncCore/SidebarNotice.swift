@@ -14,10 +14,11 @@ public enum SidebarNotice: Equatable, Sendable {
 
     /// Why the sidebar didn't open, from what the browser did with the frame
     /// it was given (`frame`, the window's with the sidebar closed) and the
-    /// width it ended at; nil when the sidebar has its room.
-    public static func refusal(frame: CGRect, took width: CGFloat) -> SidebarNotice? {
+    /// width it ended at; nil when the sidebar has its room. `least`: the
+    /// least room the sidebar can have (`SidebarGeometry.least(for:)`).
+    public static func refusal(frame: CGRect, took width: CGFloat, least: CGFloat = SidebarGeometry.widths.lowerBound) -> SidebarNotice? {
         let room = frame.width - width
-        guard room < SidebarGeometry.widths.lowerBound - 0.5 else { return nil }
+        guard room < least - 0.5 else { return nil }
         return abs(width - frame.width) < 2 ? .noSize : .noRoom
     }
 

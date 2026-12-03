@@ -1313,7 +1313,9 @@ struct RuleCheck {
             } else {
                 problems.append("\(step): open, but no panel on screen")
             }
-            if rig.sidebarWidth < SidebarGeometry.widths.lowerBound - 0.5 { problems.append("\(step): sidebar \(rig.sidebarWidth) below its least width") }
+            // Icons only (#51) is the one width below the narrowest with names.
+            if rig.sidebarWidth < SidebarGeometry.widths.lowerBound - 0.5,
+               abs(rig.sidebarWidth - SidebarGeometry.compactWidth) > 0.5 { problems.append("\(step): sidebar \(rig.sidebarWidth) below its least width") }
         } else {
             if !Self.same(b, start) { problems.append("\(step): didn't open, but the window is at \(b), was \(start)") }
             if mustOpen { problems.append("\(step): didn't open, though the browser could make room (window \(start))") }
