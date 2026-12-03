@@ -155,6 +155,9 @@ public struct Command: Codable, Equatable, Sendable {
     public var index: Int?
     public var muted: Bool?
     public var focus: Bool?
+    /// open: false opens the tab behind the one you are on (a middle-click on
+    /// a saved link, #45). Every extension version honors it.
+    public var active: Bool?
     /// snapshot: false leaves the icons out (`refresh()`). An extension
     /// before 0.3.4 sends them anyway.
     public var icons: Bool?
@@ -180,6 +183,14 @@ public struct Command: Codable, Equatable, Sendable {
 
     public static func open(_ url: String, windowId: Int? = nil) -> Command {
         Command(.open, url: url, windowId: windowId, focus: true)
+    }
+
+    /// Opens a tab behind the one you are on, leaving the browser window where
+    /// it is among the windows.
+    public static func openInBackground(_ url: String, windowId: Int? = nil) -> Command {
+        var c = Command(.open, url: url, windowId: windowId, focus: false)
+        c.active = false
+        return c
     }
     public static func close(_ tabId: Int) -> Command { Command(.close, tabId: tabId) }
     public static func activate(_ tabId: Int) -> Command { Command(.activate, tabId: tabId, focus: true) }

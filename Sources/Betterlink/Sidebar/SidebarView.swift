@@ -53,6 +53,9 @@ struct SidebarView: View {
     @State private var cursor: SidebarRowID?
     /// The pointer is over the list: the list doesn't scroll by itself then (#38).
     @State private var pointerOverList = false
+    /// The row under the pointer, for a middle-click (#45). A reference, so
+    /// the pointer moving over rows never redraws the list.
+    @State private var hovered = HoveredRow()
     @FocusState private var listFocused: Bool
     @FocusState private var newTabFocused: Bool
     /// Gives the New Tab field the keyboard back after a drag swapped it out.
@@ -151,6 +154,7 @@ struct SidebarView: View {
                                         }
                                     }
                                     .equatable()
+                                    .onHover { hovered.set(.tab(tab.id), $0) }
                                     .id(SidebarRowID.tab(tab.id))
                                     .transition(Motion.reveal(reduceMotion))
                                 }
@@ -168,9 +172,15 @@ struct SidebarView: View {
                         .background {
                             Color.clear
                                 .contentShape(Rectangle())
+                                // A double-click between or below the rows: a new tab, as in a tab strip (#45).
+                                .onTapGesture(count: 2) { focusNewTab() }
                                 .contextMenu { Button("New Folder") { newFolder(in: nil, profile) } }
                         }
                     }
+                    // A middle-click: closes the tab under the pointer, or opens the
+                    // saved link under it behind the tab you are on (#45). SwiftUI
+                    // has no middle-click, so a view over the list takes only those.
+                    .overlay { MiddleClickCatcher { middleClick() } }
                     // No scroll bar, however macOS is set: with "Show scroll
                     // bars: Always", or a mouse plugged in, it took 17 pt of
                     // the width as soon as the list was long enough to scroll,
@@ -506,6 +516,7 @@ struct SidebarView: View {
                     }
                 }
                 .id(SidebarRowID.favorite(link.id))
+                .onHover { hovered.set(.favorite(link.id), $0) }
                 .onDrag { drag(dragKey(.favorite(link.id))) }
                 .modifier(dropRow(link.id, horizontal: true, canHold: false, p, open) { zone in
                     let i = p.favorites.firstIndex { $0.id == link.id } ?? p.favorites.count
@@ -578,6 +589,7 @@ struct SidebarView: View {
                 linkRow(l, depth: depth, tab: tab, away: away, p, m, open, several)
             }
             .equatable()
+            .onHover { hovered.set(.link(l.id), $0) }
             .id(SidebarRowID.link(l.id)))
         }
     }
@@ -995,6 +1007,26 @@ struct SidebarView: View {
         var rows: [SidebarRowID]
         /// The row of the tab the window shows.
         var current: SidebarRowID?
+    }
+
+    /// A middle-click on the list, acting on the row under the pointer.
+    private func middleClick() {
+        guard let row = hovered.row, let n = now() else { return }
+        switch row {
+        case .tab(let id):
+            if let t = n.match.byId[id] { tabs.close(t, in: n.match.session) }
+        case .link(let id), .favorite(let id):
+            if let l = n.profile.savedLink(id) { sidebar.openBehind(l, n.match) }
+        case .folder:
+            break
+        }
+    }
+
+    /// The New Tab field takes the keyboard, its panel made key for it.
+    private func focusNewTab() {
+        if let panel = sidebar.panel, !panel.isKeyWindow { panel.makeKey() }
+        listFocused = false
+        newTabFocused = true
     }
 
     private func now() -> Now? {
@@ -2183,4 +2215,43 @@ private struct TileGridLayout: Layout {
                        proposal: ProposedViewSize(width: CGFloat(g.tileWidth), height: heights[cell.row]))
         }
     }
+}
+/// The row under the pointer (`SidebarView.middleClick`).
+@MainActor
+private final class HoveredRow {
+    private(set) var row: SidebarRowID?
+    func set(_ r: SidebarRowID, _ inside: Bool) {
+        if inside { row = r } else if row == r { row = nil }
+    }
+}
+
+/// Over the sidebar's list, for middle-clicks only: every other event passes
+/// through to the rows below (`hitTest` is nil for them), so it changes
+/// nothing about clicks, drags, scrolling or menus.
+private struct MiddleClickCatcher: NSViewRepresentable {
+    let action: () -> Void
+
+    final class Catcher: NSView {
+        var action: () -> Void = {}
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            switch NSApp.currentEvent?.type {
+            case .otherMouseDown?, .otherMouseUp?, .otherMouseDragged?:
+                // The middle button only (buttonNumber 2); others pass.
+                return NSApp.currentEvent?.buttonNumber == 2 ? super.hitTest(point) : nil
+            default:
+                return nil
+            }
+        }
+        override func otherMouseDown(with event: NSEvent) {}
+        override func otherMouseUp(with event: NSEvent) {
+            if event.buttonNumber == 2 { action() }
+        }
+    }
+
+    func makeNSView(context: Context) -> Catcher {
+        let v = Catcher()
+        v.action = action
+        return v
+    }
+    func updateNSView(_ v: Catcher, context: Context) { v.action = action }
 }
