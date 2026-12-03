@@ -461,6 +461,18 @@ const sidebar = Cli.create('sidebar', {
       return core('sidebar.folders.add', holding === undefined ? rest : { ...rest, with: idList(holding) })
     },
   })
+  .command('open-folder', {
+    description: "Open every saved link in a folder (and the folders inside it) that isn't open yet, in the focused browser window (the folder's Open All)",
+    args: z.object({ id: z.string().describe('Folder id from sidebar list') }),
+    options: z.object(sidebarProfileOption),
+    run: (c) => core('sidebar.folders.open', { id: c.args.id, profile: c.options.profile }),
+  })
+  .command('close-folder-tabs', {
+    description: "Close the open tabs of a folder's saved links; the links stay saved (the folder's Close All Tabs)",
+    args: z.object({ id: z.string().describe('Folder id from sidebar list') }),
+    options: z.object(sidebarProfileOption),
+    run: (c) => core('sidebar.folders.close-tabs', { id: c.args.id, profile: c.options.profile }),
+  })
   .command('add-link', {
     description: 'Save a link in a folder, at the top level, or as a Favorite',
     options: z.object({ url: z.string(), title: z.string().optional(), ...sidebarProfileOption, ...whereOptions }),

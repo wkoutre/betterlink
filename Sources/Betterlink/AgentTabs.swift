@@ -11,7 +11,7 @@ extension AgentCommand {
     static let tabCommands = [
         "tabs.list", "tabs.open", "tabs.close", "tabs.activate", "tabs.move", "tabs.mute",
         "tabs.duplicate", "tabs.reload", "tabs.navigate", "tabs.new-window", "tabs.close-others", "tabs.close-below", "tabs.send", "tabs.find",
-        "tabs.save",
+        "tabs.save", "sidebar.folders.open", "sidebar.folders.close-tabs",
         "tabs.group", "tabs.ungroup", "tabs.group-set", "tabs.group-close", "tabs.group-save",
         "tabs.extension", "tabs.helper.list", "tabs.helper.set",
         "sidebar.settings.get", "sidebar.settings.set",
@@ -473,6 +473,29 @@ extension AgentCommand {
             hub.send(.close(id), to: s.socketPath)
             NSRunningApplication(processIdentifier: pid_t(target.browserPid))?.activate()
             return ["sent": id, "url": page.url, "to": label]
+        case "sidebar.folders.open":
+            // The folder menu's Open All (#41): each link not already open in
+            // the browser gets a tab, in the focused window.
+            let (links, problem) = Agent.folderLinks(input, folder: SettingsFolder.resolve())
+            if let problem { throw TabError(message: problem) }
+            let s = sessions.first(where: { $0.store.orderedWindows.contains { $0.window.focused } }) ?? sessions[0]
+            let open = s.store.orderedWindows.flatMap(\.tabs)
+            let closed = links.filter { l in !open.contains { SavedLink.same($0.url, l.url) } }
+            for l in closed { hub.send(.open(l.url), to: s.socketPath) }
+            return ["opened": closed.map(\.url), "alreadyOpen": links.count - closed.count, "browser": s.browser]
+        case "sidebar.folders.close-tabs":
+            // The folder menu's Close All Tabs (#41): the tabs at the folder's
+            // links' addresses close; the links stay saved.
+            let (links, problem) = Agent.folderLinks(input, folder: SettingsFolder.resolve())
+            if let problem { throw TabError(message: problem) }
+            var closed: [Int] = []
+            for s in sessions {
+                let ids = s.store.orderedWindows.flatMap(\.tabs).filter { t in links.contains { SavedLink.same(t.url, $0.url) } }.map(\.id)
+                guard !ids.isEmpty else { continue }
+                if s.can(.closeMany) { hub.send(.close(ids), to: s.socketPath) } else { for id in ids { hub.send(.close(id), to: s.socketPath) } }
+                closed += ids
+            }
+            return ["closed": closed]
         case "tabs.group":
             // The tab menu's Add to Group: into `group`, or a new group
             // (named `title`, in `color`, when given).

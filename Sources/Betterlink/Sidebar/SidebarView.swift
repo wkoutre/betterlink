@@ -872,6 +872,12 @@ struct SidebarView: View {
                 iconMenu(f, p)
                 moveMenu(f.id, isFolder: true, inFavorites: false, p)
                 Divider()
+                // What is in it, as it is when chosen (the row isn't drawn
+                // again for its links' tabs coming and going), #41.
+                Button("Open All") { openAll(in: f.id) }
+                Button("Close All Tabs") { closeAll(in: f.id) }
+                Button("Copy All Links") { copyAll(in: f.id) }
+                Divider()
                 Button("Delete Folder", role: .destructive) { deleteFolder(f, p) }
             }
         }
@@ -1283,6 +1289,37 @@ struct SidebarView: View {
         if let panel = sidebar.panel, !panel.isKeyWindow { panel.makeKey() }
         listFocused = false
         newTabFocused = true
+    }
+
+    /// A folder's saved links, its inner folders' too, and the sidebar as it is now.
+    private func folderLinks(_ id: UUID) -> (Now, [SavedLink])? {
+        guard let n = now(), let f = n.profile.folder(id) else { return nil }
+        return (n, SidebarProfile.links(in: f.items))
+    }
+
+    /// Open All: every link in the folder without a tab gets one, each held
+    /// by its link as a single click's is.
+    private func openAll(in id: UUID) {
+        guard let found = folderLinks(id) else { return }
+        let (n, links) = found
+        for l in links where n.match.tab(for: l) == nil {
+            tabs.open(l, in: n.match.session, windowId: n.match.window?.id)
+        }
+        sidebar.returnFocusToBrowser()
+    }
+
+    /// Close All Tabs: the folder's links' tabs in this window close; the links stay.
+    private func closeAll(in id: UUID) {
+        guard let found = folderLinks(id) else { return }
+        let (n, links) = found
+        let open = links.compactMap { n.match.tab(for: $0) }
+        if !open.isEmpty { tabs.close(open, in: n.match.session) }
+    }
+
+    /// Copy All Links: the addresses, one to a line, in the folder's order.
+    private func copyAll(in id: UUID) {
+        guard let links = folderLinks(id)?.1, !links.isEmpty else { return }
+        TabsModel.copy(links.map(\.url).joined(separator: "\n"))
     }
 
     private func now() -> Now? {
