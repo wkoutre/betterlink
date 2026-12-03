@@ -188,7 +188,7 @@ final class AppModel: ObservableObject {
         }) { [weak self] choice in
             guard let self else { return }
             guard let choice, choice.kind != .open, let target = self.catalog.profile(choice.opensIn) else {
-                self.go(Decision(action: routed.action, reason: "Asked where, opened as usual. " + routed.reason), raw, opener)
+                self.go(Decision(action: routed.action, reason: "Asked where, opened as usual. " + routed.reason, chosenBy: routed.chosenBy), raw, opener)
                 return
             }
             var reason = "Holding \(keys.symbols) asked where: opened in \(target.name)."
