@@ -479,7 +479,7 @@ extension AgentCommand {
             "enabled": d.bool(forKey: "sidebar.enabled"),
             "shown": !d.bool(forKey: "sidebar.collapsed"),
             "side": (SidebarSide(rawValue: d.string(forKey: "sidebar.side") ?? "") ?? .right).rawValue,
-            "width": w >= 200 ? w : 280,
+            "width": SidebarGeometry.allows(w) ? w : 280,
             "takeOverTabs": d.object(forKey: "sidebar.takeOverTabs") as? Bool ?? true,
             // A hidden or full-screen window's sidebar comes over the page at the screen's edge.
             "peekOnEdge": d.object(forKey: "sidebar.peek") as? Bool ?? true,
@@ -521,10 +521,10 @@ extension AgentCommand {
         }
         var width: Double?
         if let v = input["width"] {
-            guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), SidebarGeometry.widths.contains(n.doubleValue) else {
-                return AgentResponseJSON.failure("width must be a number of points from 200 to 440.")
+            guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), SidebarGeometry.allows(n.doubleValue) else {
+                return AgentResponseJSON.failure("width must be \(Int(SidebarGeometry.compactWidth)) (icons only) or a number of points from 200 to 440.")
             }
-            width = (n.doubleValue / 10).rounded() * 10
+            width = n.doubleValue == Double(SidebarGeometry.compactWidth) ? n.doubleValue : (n.doubleValue / 10).rounded() * 10
         }
         var browsers: [String]?
         if let v = input["browsers"] {
