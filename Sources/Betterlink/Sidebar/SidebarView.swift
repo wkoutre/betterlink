@@ -12,7 +12,10 @@ struct SidebarView: View {
     @EnvironmentObject var sidebar: SidebarInstance
     private let tabs = TabsModel.shared
     private var pal: SidebarColors { SidebarColors(sidebar.palette) }
-    @ObservedObject private var lib = SidebarLibraryModel.shared
+    /// For edits, and for what an action reads when it runs. Not watched:
+    /// what this sidebar shows of the library comes from `sidebar.shelf`,
+    /// which changes only when this window's does (#50).
+    private let lib = SidebarLibraryModel.shared
     /// The tabs saved links hold (a saved link keeps its tab as it navigates).
     private let holds = SidebarHoldsModel.shared
     @State private var newURL = ""
@@ -83,9 +86,9 @@ struct SidebarView: View {
     @ViewBuilder
     private var content: some View {
         let look = sidebar.look
-        let profile = lib.library.profile(for: look.match?.profile?.ref)
-        // Which tab each saved link stands for, worked out once for this redraw.
-        let match = look.match.map { $0.resolving(profile) }
+        let profile = sidebar.shelf.profile
+        // Which tab each saved link stands for, worked out again only when the tabs or links changed.
+        let match = sidebar.resolved()
         let windowTabs = match?.window?.tabs ?? []
         let iconsToLearn = Self.iconsToLearn(profile, match)
         VStack(alignment: .leading, spacing: 0) {
@@ -206,7 +209,7 @@ struct SidebarView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .overlay(alignment: sidebar.placedSide == .right ? .leading : .trailing) { ResizeHandle(sidebar: sidebar) }
+        .overlay(alignment: sidebar.placedSide == .right ? .leading : .trailing) { ResizeHandle(sidebar: sidebar, edge: sidebar.edge) }
         // The drag is over, dropped or not: the New Tab field has the keyboard
         // again if it had it when the drag began.
         .onChange(of: dragging) { _, now in
@@ -375,7 +378,7 @@ struct SidebarView: View {
     private func profileMenu(match: Match?, profile: SidebarProfile?) -> some View {
         if let m = match, let known = m.profile {
             Section("Show for \(m.session.browser) · \(known.name)") {
-                ForEach(lib.library.profiles) { sp in
+                ForEach(sidebar.shelf.names) { sp in
                     Button { animate { lib.change { $0.link(known.ref, to: sp.id) } } } label: {
                         if sp.id == profile?.id { Label(sp.name, systemImage: "checkmark") } else { Text(sp.name) }
                     }
@@ -394,7 +397,7 @@ struct SidebarView: View {
                 BetterlinkWindow.open(.sidebar)
             }
             Button("Delete…", role: .destructive) { confirmProfileDelete = p }
-                .disabled(lib.library.profiles.count <= 1)
+                .disabled(sidebar.shelf.names.count <= 1)
         }
         Divider()
         Button("Sidebar Settings…") { BetterlinkWindow.open(.sidebar) }
@@ -662,7 +665,7 @@ struct SidebarView: View {
         var draft: String?
         if let editing = iconEditing, editing.id == id { draft = "\(editing.kind) \(iconDraft)" }
         let picked = selection.contains(row)
-        return SavedRowKey(item: item, depth: depth, profile: p.id, shape: lib.shape, tab: tab, away: away,
+        return SavedRowKey(item: item, depth: depth, profile: p.id, shape: sidebar.shelf.shape, tab: tab, away: away,
                            session: m.session.socketPath, ops: m.session.ops, window: m.window?.id,
                            focused: isCursor(row), renaming: renaming == id, iconDraft: draft,
                            picked: picked ? selection : nil, pickedShown: picked ? several?.shown : nil,
@@ -858,7 +861,7 @@ struct SidebarView: View {
     private func rowKey(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ order: [RowKey.Place], _ several: Picked?) -> RowKey {
         let id = Self.rowID(tab)
         return RowKey(tab: tab, order: order, claimed: m.links.claimed, session: m.session.socketPath, ops: m.session.ops,
-                      window: m.window?.id, profile: p.id, shape: lib.shape, focused: isCursor(.tab(tab.id)),
+                      window: m.window?.id, profile: p.id, shape: sidebar.shelf.shape, focused: isCursor(.tab(tab.id)),
                       picked: selection.contains(.tab(tab.id)) ? selection : nil,
                       pickedShown: selection.contains(.tab(tab.id)) ? several?.shown : nil,
                       drop: dropTarget?.id == id ? dropTarget?.zone : nil, palette: sidebar.palette,
@@ -968,9 +971,7 @@ struct SidebarView: View {
     }
 
     private func now() -> Now? {
-        let look = sidebar.look
-        guard let found = look.match, let profile = lib.library.profile(for: found.profile?.ref) else { return nil }
-        let m = found.resolving(profile)
+        guard let profile = sidebar.shelf.profile, let m = sidebar.resolved() else { return nil }
         let open = m.window?.tabs ?? []
         let rows = SidebarRows.visible(profile, active: m.activeLinks,
                                        tabs: open.filter { !m.links.claimed.contains($0.id) }.map(\.id))
@@ -1770,7 +1771,7 @@ private struct RowKey: Equatable {
     var ops: Set<String>
     var window: Int?
     /// The Sidebar Profile its menu saves to, and the folders it lists
-    /// (`SidebarLibraryModel.shape`), not the whole profile: comparing every
+    /// (`SidebarShelf.shape`), not the whole profile: comparing every
     /// saved link and its icon for each tab row was a good part of a click.
     var profile: UUID
     var shape: Int
@@ -1971,13 +1972,15 @@ private struct FocusRing: ViewModifier {
 /// The edge between the sidebar and the browser window: drag it to resize.
 private struct ResizeHandle: View {
     let sidebar: SidebarInstance
+    /// Watched here alone: the sidebar isn't redrawn as its width changes.
+    @ObservedObject var edge: SidebarEdgeWidth
 
     var body: some View {
         ResizeHandleView(sidebar: sidebar)
             .frame(width: 8)
             .accessibilityElement()
             .accessibilityLabel("Sidebar width")
-            .accessibilityValue("\(Int(sidebar.width)) points")
+            .accessibilityValue("\(Int(edge.width)) points")
             .accessibilityAdjustableAction { direction in
                 sidebar.nudge(by: direction == .increment ? 10 : -10)
             }

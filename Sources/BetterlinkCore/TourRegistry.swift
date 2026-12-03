@@ -21,6 +21,7 @@ public enum TourControl: String, CaseIterable, Sendable {
     case showExtension
     case allowAccessibility
     case showSidebar
+    case switchToOpenTab
     case sidebarTheme
     case chooseSyncFolder
     case installCommand
@@ -221,6 +222,12 @@ public enum TourRegistry {
                      changed: nil, symbol: "arrow.left.arrow.right",
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink sidebar settings set --favoriteShortcuts ctrl+opt", cliWhy: nil),
+            TourStep(id: "sidebar-open-tab", revision: 1,
+                     title: "Links from other apps find their tab",
+                     body: "Turn this on and a link from another app whose page is already open in the profile it goes to brings that tab forward instead of opening a second copy. A saved link's tab counts too, even after its page moved on. It needs the Tabs extension in that profile; without it, links open as before.",
+                     changed: nil, symbol: "arrow.left.arrow.right",
+                     status: nil, control: .switchToOpenTab, requires: .sidebarBrowser,
+                     cli: "betterlink sidebar settings set --switchToOpenTab on", cliWhy: nil),
             TourStep(id: "sidebar-send", revision: 1,
                      title: "Send a tab to another profile",
                      body: "Right-click a tab in the sidebar and choose Send to Another Profile to move its page into another browser profile or browser that is open with the Tabs extension. The page opens there, and the tab here closes only once it has.",

@@ -1,5 +1,6 @@
 import AppKit
 import BetterlinkCore
+import Combine
 import SwiftUI
 import TabSyncCore
 
@@ -27,7 +28,23 @@ final class SidebarInstance: ObservableObject {
     @Published private(set) var placedSide: SidebarSide = .right
     /// Readable colors for the profile color (WCAG AA), or nil for the standard look.
     @Published private(set) var palette: SidebarPalette?
-    @Published private(set) var width: Double
+    /// What the sidebar shows of the library: told to the view only when it
+    /// differs (`libraryChanged`).
+    private(set) var shelf = SidebarShelf()
+    private var libraryWatch: AnyCancellable?
+    /// The look's match with its saved links resolved (`resolved()`), and
+    /// what it was resolved from.
+    private var resolution: (match: SidebarLook.Match, links: Int, resolved: SidebarLook.Match)?
+    /// How many times the saved links were resolved against the tabs (tests).
+    private(set) var resolutions = 0
+    /// How wide the sidebar is now. Not published with the rest of the
+    /// sidebar: a drag of the edge changes it many times a second, and only
+    /// the edge's own view shows it (`edge`), so the drag redraws nothing
+    /// else (#50).
+    private(set) var width: Double {
+        didSet { if edge.width != width { edge.width = width } }
+    }
+    let edge: SidebarEdgeWidth
     /// Hidden with the shortcut or the menu: the window has its space back,
     /// and showing it again makes room again (like collapsing Arc's sidebar).
     private(set) var hidden: Bool
@@ -78,10 +95,42 @@ final class SidebarInstance: ObservableObject {
         self.sidebar = sidebar
         self.hidden = hidden
         self.width = width
+        edge = SidebarEdgeWidth(width)
         chosenWidth = width
         reported = window.target
         cornerDisplay = display(for: window.target.frame)?.number
+        shelf = shelf.next(SidebarLibraryModel.shared.library, ref: nil)
         readCorner("followed")
+        // Told with the new library before it is published (@Published), in
+        // the same turn: an edit's animation (withAnimation) covers the redraw.
+        libraryWatch = SidebarLibraryModel.shared.$library.dropFirst().sink { [weak self] library in
+            self?.libraryChanged(library)
+        }
+    }
+
+    /// The library changed (here, from the command, or from another Mac): the
+    /// sidebar is painted again if its profile's theme did, and redrawn only
+    /// if what it shows of the library did (`SidebarShelf`).
+    func libraryChanged(_ library: SidebarLibrary) {
+        restyle(library: library)
+        let next = shelf.next(library, ref: look.match?.profile?.ref)
+        guard next != shelf else { return }
+        objectWillChange.send()
+        shelf = next
+    }
+
+    /// The look's match with the profile's saved links resolved against the
+    /// window's tabs (`Match.resolving`): worked out again only when the
+    /// window's tabs or held tabs, or the profile's saved links, changed. Not
+    /// on every redraw: a drag over the rows, a pick, the cursor, a folder
+    /// opening change none of them (#50).
+    func resolved() -> SidebarLook.Match? {
+        guard let match = look.match else { return nil }
+        if let r = resolution, r.links == shelf.links, r.match == match { return r.resolved }
+        let resolved = match.resolving(shelf.profile)
+        resolution = (match, shelf.links, resolved)
+        resolutions += 1
+        return resolved
     }
 
     // MARK: - The window's corner
@@ -151,6 +200,8 @@ final class SidebarInstance: ObservableObject {
         if !look.differsOnlyInTitles(from: new) { objectWillChange.send() }
         look = new
         restyle()
+        // Another browser profile: told above with the look.
+        shelf = shelf.next(SidebarLibraryModel.shared.library, ref: new.match?.profile?.ref)
         var kept: [Int: TabTitle] = [:]
         for t in new.match?.window?.tabs ?? [] {
             guard let title = titles[t.id] else { continue }
@@ -1586,4 +1637,11 @@ final class TabTitle: ObservableObject {
     @Published private(set) var text: String
     init(_ text: String) { self.text = text }
     func set(_ new: String) { if new != text { text = new } }
+}
+
+/// How wide a sidebar is, for the edge's own view (`SidebarInstance.edge`).
+@MainActor
+final class SidebarEdgeWidth: ObservableObject {
+    @Published fileprivate(set) var width: Double
+    init(_ width: Double) { self.width = width }
 }
