@@ -42,8 +42,8 @@ final class TabsModel: ObservableObject {
         guard hub == nil else { return }
         refreshExtension()
         // Brave or Dia set up before betterlink knew it reads Chrome's folder.
-        for b in Browser.known where b.hostsSidebar {
-            if let f = b.dataFolder, HostRegistration.repair(dataFolder: f, hostPath: Self.hostPath) { registrationVersion += 1 }
+        for b in Browser.known {
+            if let f = b.hostFolder, HostRegistration.repair(dataFolder: f, hostPath: Self.hostPath) { registrationVersion += 1 }
         }
         // The hub hands on a title or icon change once, then holds the rest
         // until `publish()` collects the lists: under churn the main thread
@@ -55,10 +55,12 @@ final class TabsModel: ObservableObject {
                 let ok = m.ok == true
                 DispatchQueue.main.async {
                     if let tab = m.tabId { SidebarHoldsModel.shared.opened(command: id, tab: tab) }
-                    self?.answered(command: id, ok: ok)
+                    self?.answered(command: id, ok: ok, tab: m.tabId)
                 }
             } else if m.type == "event", m.kind == "tabRemoved", m.isWindowClosing != true, let tab = m.tabId {
                 DispatchQueue.main.async { SidebarHoldsModel.shared.closed(tab: tab, socketPath: path) }
+            } else if m.type == "event", m.kind == "tabCreated", let tab = m.tab, NewTabsFirst.isNewTabPage(tab.url) {
+                DispatchQueue.main.async { self?.created(tab, socketPath: path) }
             }
             if m.type == "event", m.kind == "windowFocused" {
                 DragTrace.log("focus: the extension says window \(m.windowId ?? -1) has it (\(path))")
@@ -80,6 +82,9 @@ final class TabsModel: ObservableObject {
         })
         self.hub = hub
         hub.start()
+        // Safari's extension reaches the app itself, not through the tab
+        // helper: its relay puts Safari's sockets beside the helpers'.
+        SafariBridge.shared.start()
         // A browser coming to the front has its lists checked, at most once a
         // minute each (`RefreshPacer`): a list that went wrong without a
         // sequence gap is put right before anyone looks at it for long.
@@ -151,6 +156,8 @@ final class TabsModel: ObservableObject {
         let now = CACurrentMediaTime()
         pacer.published(now: now)
         sessions = s
+        // Names of tabs that closed go with them.
+        TabNamesModel.shared.settle(s)
         for x in s { refreshPacer.connected(x.id, now: now) }
         refreshPacer.keep(Set(s.map(\.id)))
         lookUpProfiles(s)
@@ -161,7 +168,7 @@ final class TabsModel: ObservableObject {
     nonisolated static func profileFolder(of s: BrowserSession) -> (browser: Browser, root: URL)? {
         guard let app = NSRunningApplication(processIdentifier: pid_t(s.browserPid)),
               let browser = app.bundleIdentifier.flatMap({ Browser.known(bundleId: $0) }),
-              let folder = browser.dataFolder else { return nil }
+              let folder = browser.hostFolder else { return nil }
         let root = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support").appendingPathComponent(folder)
         return (browser, root)
@@ -270,7 +277,11 @@ final class TabsModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.transfers.gaveUp(command: id) }
     }
 
-    private func answered(command: String, ok: Bool) {
+    private func answered(command: String, ok: Bool, tab: Int?) {
+        if let top = toTop.removeValue(forKey: command) {
+            if ok, let tab { hub?.send(.move(tab, to: top.index), to: top.socketPath) }
+            return
+        }
         if let otherwise = routedSwitches.removeValue(forKey: command) {
             if !ok { otherwise() }
             return
@@ -342,8 +353,33 @@ final class TabsModel: ObservableObject {
         }
     }
 
+    /// The New Tab field's open. With New tabs at the top on, the tab it
+    /// makes goes under the window's pinned tabs once the browser says which
+    /// it is (the open's ack).
     func open(_ text: String, in s: BrowserSession, windowId: Int? = nil) {
-        hub?.send(.open(Self.normalize(text), windowId: windowId), to: s.socketPath)
+        let cmd = Command.open(Self.normalize(text), windowId: windowId)
+        if let windowId, newTabsFirst(in: s) {
+            toTop[cmd.id] = (s.socketPath, NewTabsFirst.pinned(in: s.store, window: windowId))
+        }
+        hub?.send(cmd, to: s.socketPath)
+    }
+
+    /// The New Tab field's opens waiting for their tab, to move it to the top (#39).
+    private var toTop: [String: (socketPath: String, index: Int)] = [:]
+
+    private func newTabsFirst(in s: BrowserSession) -> Bool {
+        let sidebar = SidebarController.shared
+        return sidebar.enabled && sidebar.newTabsFirst && s.can(.move)
+    }
+
+    /// The browser opened a new tab page (⌘T, its +): with New tabs at the
+    /// top on, it goes under its window's pinned tabs. A tab a link opened
+    /// isn't one, so it stays beside its page.
+    private func created(_ tab: TabSyncCore.Tab, socketPath: String) {
+        guard let s = sessions.first(where: { $0.socketPath == socketPath }), newTabsFirst(in: s),
+              let index = NewTabsFirst.index(for: tab, pinnedInWindow: NewTabsFirst.pinned(in: s.store, window: tab.windowId))
+        else { return }
+        hub?.send(.move(tab.id, to: index), to: socketPath)
     }
     /// Sends any command to a browser; its id comes back for matching the ack.
     /// The tab actions built on this are in TabActions.swift.
@@ -364,7 +400,7 @@ final class TabsModel: ObservableObject {
     }
 
     /// Every sidebar browser's data folder, for a file two browsers share.
-    nonisolated static var sharers: [String] { Browser.known.filter(\.hostsSidebar).compactMap(\.dataFolder) }
+    nonisolated static var sharers: [String] { Browser.known.compactMap(\.hostFolder) }
 
     /// Why Uninstall left the file: another browser reads the same one.
     nonisolated static func keptNote(_ b: Browser, _ others: [String]) -> String {
@@ -373,7 +409,7 @@ final class TabsModel: ObservableObject {
     }
 
     func state(_ b: Browser) -> HostRegistration.State {
-        guard let folder = b.dataFolder else { return .notInstalled }
+        guard let folder = b.hostFolder else { return .notInstalled }
         return HostRegistration.state(dataFolder: folder, hostPath: Self.hostPath)
     }
 
@@ -381,7 +417,7 @@ final class TabsModel: ObservableObject {
     func registrationChanged() { registrationVersion += 1 }
 
     func setRegistered(_ on: Bool, _ b: Browser) {
-        guard let folder = b.dataFolder else { return }
+        guard let folder = b.hostFolder else { return }
         do {
             if on { try HostRegistration.install(dataFolder: folder, hostPath: Self.hostPath) }
             else if case .keptFor(let others) = try HostRegistration.uninstall(dataFolder: folder, sharers: Self.sharers) {

@@ -21,7 +21,9 @@ public enum TourControl: String, CaseIterable, Sendable {
     case showExtension
     case allowAccessibility
     case showSidebar
+    case safariExtension
     case switchToOpenTab
+    case newTabsFirst
     case sidebarTheme
     case chooseSyncFolder
     case installCommand
@@ -40,6 +42,7 @@ public enum TourProbe: String, CaseIterable, Sendable {
     case tabsExtension
     case accessibility
     case sidebar
+    case safariExtension
     case syncFolder
     case command
     case automationDia
@@ -172,15 +175,15 @@ public enum TourRegistry {
         TourTopic(id: "sidebar", title: "Sidebar",
                   summary: "Favorites, folders and live tabs beside your browser window. A preview.",
                   symbol: "sidebar.left", tile: .tileTeal, tier: .more, page: "tabs", steps: [
-            TourStep(id: "sidebar", revision: 1,
+            TourStep(id: "sidebar", revision: 2,
                      title: "A sidebar for your browser",
-                     body: "betterlink can sit beside a Chromium browser window, Arc style, with Favorites, folders and that window's tabs, in step with the browser both ways. It is a preview, and takes four short steps to set up. Nothing is installed until you do them.",
-                     changed: nil, symbol: "sidebar.left",
+                     body: "betterlink can sit beside a Chromium browser or Safari window, Arc style, with Favorites, folders and that window's tabs, in step with the browser both ways. It is a preview, and takes a few short steps to set up. Nothing is installed until you do them.",
+                     changed: "The sidebar now works in Safari too, with a Tabs extension that comes with betterlink.", symbol: "sidebar.left",
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: nil, cliWhy: nil),
             TourStep(id: "sidebar-helper", revision: 2,
                      title: "Set up the tab helper",
-                     body: "Set Up writes one small file where the browser looks for it, so the browser can start betterlink's tab helper, and Uninstall removes it. Do it for each browser the sidebar should attach to. Once the Tabs extension is added, the browser's row names each profile it is connected in.",
+                     body: "For a Chromium browser, Set Up writes one small file where the browser looks for it, so the browser can start betterlink's tab helper, and Uninstall removes it. Do it for each one the sidebar should attach to. Once the Tabs extension is added, the browser's row names each profile it is connected in.",
                      changed: "Each browser's row now names the profiles that have the Tabs extension connected, and says when one runs an older copy that needs reloading.", symbol: "sidebar.left",
                      status: .tabsHelper, control: .sidebarBrowsers, requires: .sidebarBrowser,
                      cli: "betterlink tabs setup --browser \"Google Chrome\"", cliWhy: nil),
@@ -208,6 +211,16 @@ public enum TourRegistry {
                      changed: "A closed folder now shows only the tab you are on, not all its open tabs, and Option-click on a folder opens or closes every folder.", symbol: "sidebar.left",
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink sidebar icon set <folder id> --emoji 📚", cliWhy: nil),
+        ]),
+        TourTopic(id: "sidebar-safari", title: "Sidebar in Safari",
+                  summary: "The sidebar's tabs in Safari, through an extension that comes with betterlink.",
+                  symbol: "safari", tile: .tileTeal, tier: .more, page: "tabs", steps: [
+            TourStep(id: "sidebar-safari", revision: 1,
+                     title: "Turn on the Tabs extension in Safari",
+                     body: "Safari's Tabs extension comes with betterlink, and only you can turn it on. Open Safari Settings opens Safari at Extensions: turn on betterlink Tabs, then set it to Always Allow on Every Website, which lets it read each tab's address and title for the sidebar.",
+                     changed: nil, symbol: "safari",
+                     status: .safariExtension, control: .safariExtension, requires: .sidebarBrowser,
+                     cli: "betterlink tabs setup --browser Safari", cliWhy: nil),
         ]),
         TourTopic(id: "sidebar-tabs", title: "Tabs across browsers",
                   summary: "Find any open tab, and move tabs between browser profiles.",
@@ -250,7 +263,7 @@ public enum TourRegistry {
                      cli: "betterlink tabs clear --tab 12", cliWhy: nil),
         ]),
         TourTopic(id: "sidebar-keys", title: "Sidebar keyboard shortcuts",
-                  summary: "Keys for your Favorites, set on the Sidebar page.",
+                  summary: "Keys for Favorites, saving a tab and recent tabs.",
                   symbol: "keyboard", tile: .tileTeal, tier: .more, page: "tabs", steps: [
             TourStep(id: "sidebar-favorite-keys", revision: 1,
                      title: "Go to a Favorite from the keyboard",
@@ -258,9 +271,15 @@ public enum TourRegistry {
                      changed: nil, symbol: "keyboard",
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink sidebar settings set --favoriteShortcuts ctrl+opt", cliWhy: nil),
+            TourStep(id: "sidebar-picked-keys", revision: 1,
+                     title: "Shortcuts you pick",
+                     body: "The Sidebar page has three shortcuts that are none until you pick one: Add Tab to Favorites saves the tab you are on, and Previous Tab and Next Tab step through the tabs you had in front lately, like Back and Forward. They work while a browser window with a sidebar is in front.",
+                     changed: nil, symbol: "keyboard",
+                     status: nil, control: nil, requires: .sidebarBrowser,
+                     cli: "betterlink sidebar settings set --saveTabShortcut cmd+d --recentBackShortcut ctrl+j", cliWhy: nil),
         ]),
-        TourTopic(id: "sidebar-groups", title: "Tab groups",
-                  summary: "Chrome's tab groups, in the sidebar.",
+        TourTopic(id: "sidebar-groups", title: "Tab groups, names and order",
+                  summary: "Chrome's tab groups, names of your own for tabs, and where new tabs go.",
                   symbol: "rectangle.stack", tile: .accent, tier: .more, page: "tabs", steps: [
             TourStep(id: "sidebar-groups", revision: 1,
                      title: "Chrome's tab groups, in the sidebar",
@@ -268,6 +287,18 @@ public enum TourRegistry {
                      changed: nil, symbol: "rectangle.stack",
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink tabs group --tabs 12,34 --title Trip --color green", cliWhy: nil),
+            TourStep(id: "sidebar-tab-rename", revision: 1,
+                     title: "Name a tab yourself",
+                     body: "Right-click a tab and choose Rename Tab to give it a name of yours, handy when five tabs are all called Dashboard. The sidebar shows your name in place of the page's title until the tab closes, and saving the tab keeps the name. Show Page Title in the same menu takes it away.",
+                     changed: nil, symbol: "rectangle.stack",
+                     status: nil, control: nil, requires: .sidebarBrowser,
+                     cli: "betterlink tabs rename --tab 12 --name \"Prod dashboard\"", cliWhy: nil),
+            TourStep(id: "sidebar-new-first", revision: 1,
+                     title: "New tabs at the top",
+                     body: "Turn this on and a tab you open as a new tab, with Command T, the browser's plus button or the sidebar's New Tab row, goes to the top of the list under the pinned tabs, in the browser's own tab order too. A tab a link opens stays beside its page.",
+                     changed: nil, symbol: "rectangle.stack",
+                     status: nil, control: .newTabsFirst, requires: .sidebarBrowser,
+                     cli: "betterlink sidebar settings set --newTabsFirst on", cliWhy: nil),
         ]),
         TourTopic(id: "sidebar-reach", title: "The sidebar out of the way",
                   summary: "Keep it hidden and still reach it.",
@@ -285,8 +316,8 @@ public enum TourRegistry {
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink sidebar settings set --width 56", cliWhy: nil),
         ]),
-        TourTopic(id: "sidebar-theme", title: "Sidebar themes",
-                  summary: "A color, opacity and blur for each Sidebar Profile.",
+        TourTopic(id: "sidebar-theme", title: "Sidebar looks",
+                  summary: "A look for each Sidebar Profile, and icons of your own.",
                   symbol: "paintpalette", tile: .tileViolet, tier: .more, page: "tabs", steps: [
             TourStep(id: "sidebar-theme", revision: 1,
                      title: "Give each Sidebar Profile its own look",
@@ -294,6 +325,12 @@ public enum TourRegistry {
                      changed: nil, symbol: "paintpalette",
                      status: nil, control: .sidebarTheme, requires: .sidebarBrowser,
                      cli: "betterlink sidebar profiles theme --opacity 85", cliWhy: nil),
+            TourStep(id: "sidebar-own-icons", revision: 2,
+                     title: "Icons and colors of your own",
+                     body: "Right-click a folder or a saved link and choose Icon to give it an emoji or a built-in symbol, in place of the folder glyph or the site's icon. A folder's Color menu tints its glyph in one of Chrome's tab group colors, kept readable on any sidebar. Remove Icon and No Color bring the usual look back.",
+                     changed: "Folders can now have a color too, from the Color menu.", symbol: "paintpalette",
+                     status: nil, control: nil, requires: .sidebarBrowser,
+                     cli: "betterlink sidebar color set <id> --color green", cliWhy: nil),
         ]),
         TourTopic(id: "sync", title: "Sync between Macs",
                   summary: "Share rules and Sidebar Profiles through a folder your cloud drive syncs.",

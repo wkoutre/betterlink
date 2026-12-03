@@ -1,4 +1,6 @@
 import AppKit
+import os
+import SafariServices
 import BetterlinkCore
 import TabSyncCore
 
@@ -10,7 +12,7 @@ import TabSyncCore
 extension AgentCommand {
     static let tabCommands = [
         "tabs.list", "tabs.open", "tabs.close", "tabs.activate", "tabs.move", "tabs.mute",
-        "tabs.duplicate", "tabs.reload", "tabs.navigate", "tabs.new-window", "tabs.close-others", "tabs.close-below", "tabs.clear", "tabs.send", "tabs.find",
+        "tabs.duplicate", "tabs.reload", "tabs.navigate", "tabs.new-window", "tabs.close-others", "tabs.close-below", "tabs.clear", "tabs.rename", "tabs.send", "tabs.find",
         "tabs.save", "sidebar.folders.open", "sidebar.folders.close-tabs",
         "tabs.group", "tabs.ungroup", "tabs.group-set", "tabs.group-close", "tabs.group-save",
         "tabs.extension", "tabs.helper.list", "tabs.helper.set",
@@ -93,7 +95,9 @@ extension AgentCommand {
     // MARK: The tab helper (the Sidebar page's Set Up)
 
     private static func helperState(_ b: Browser) -> String {
-        guard let folder = b.dataFolder else { return "notSetUp" }
+        // Safari's extension rides in the app: nothing to set up but turning it on.
+        if b.tabRoute == .safariExtension { return safariState() }
+        guard let folder = b.hostFolder else { return "notSetUp" }
         switch HostRegistration.state(dataFolder: folder, hostPath: TabsModel.hostPath) {
         case .installed: return "setUp"
         case .notInstalled: return "notSetUp"
@@ -127,15 +131,32 @@ extension AgentCommand {
                 "extension": c.state.rawValue,
                 "profiles": c.profiles.map { ["profile": $0.name ?? NSNull(), "version": $0.version ?? NSNull(), "outdated": $0.needsReload] as [String: Any] },
             ]
-            if let line = c.line(browser: b.name, helperSetUp: helper == "setUp") { row["status"] = line }
+            if b.tabRoute == .safariExtension {
+                row["status"] = safariStatus(helper, connected: c.profiles.count)
+            } else if let line = c.line(browser: b.name, helperSetUp: helper == "setUp") { row["status"] = line }
             return row
         }
+    }
+
+    /// Whether Safari has the extension that ships in this app turned on:
+    /// "on", "off", "notFound" (Safari doesn't list it), or "unsigned" (an
+    /// ad-hoc build, which Safari's extension can't reach).
+    static func safariState() -> String {
+        guard SafariBridge.team != nil else { return "unsigned" }
+        let done = DispatchSemaphore(value: 0)
+        let result = OSAllocatedUnfairLock(initialState: "notFound")
+        SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier: SafariBridge.extensionId) { state, error in
+            if error == nil, let state { result.withLock { $0 = state.isEnabled ? "on" : "off" } }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 2)
+        return result.withLock { $0 }
     }
 
     /// The name of the browser profile a connection runs in, as the app finds
     /// it (TabsModel.lookUpProfiles), or nil.
     private static func profileName(_ s: BrowserSession, _ b: Browser) -> String? {
-        guard let instance = s.instance, let folder = b.dataFolder else { return nil }
+        guard let instance = s.instance, let folder = b.hostFolder else { return nil }
         let root = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support").appendingPathComponent(folder)
         guard let dir = ProfileLocator.directory(instance: instance, dataFolder: root) else { return nil }
@@ -152,9 +173,10 @@ extension AgentCommand {
         guard let browser = Browser.known.first(where: { $0.bundleId.lowercased() == wanted.lowercased() || $0.name.lowercased() == wanted.lowercased() }) else {
             return AgentResponseJSON.failure("No browser \"\(wanted)\" betterlink knows (browsers list).")
         }
-        guard browser.hostsSidebar, let folder = browser.dataFolder else {
-            return AgentResponseJSON.failure("The sidebar can't attach to \(browser.name): it works with Chromium browsers.")
+        guard browser.hostsSidebar else {
+            return AgentResponseJSON.failure("The sidebar can't attach to \(browser.name): it works with Chromium browsers and Safari.")
         }
+        guard let folder = browser.hostFolder else { return setUpSafari(input) }
         // The file goes into the browser's own folder, which a temporary
         // settings folder doesn't move: a test or a dev build would repoint
         // the installed betterlink's helper at itself.
@@ -184,6 +206,49 @@ extension AgentCommand {
         ])
     }
 
+    /// What `tabs helpers` says under Safari.
+    private static func safariStatus(_ state: String, connected: Int) -> String {
+        switch state {
+        case "unsigned": return "This betterlink is signed ad hoc, so Safari's extension can't reach it. Safari needs a signed betterlink."
+        case "notFound": return "Safari doesn't list betterlink Tabs yet. Open betterlink from Applications once, then run tabs setup --browser Safari."
+        case "off": return "Turn on betterlink Tabs in Safari Settings, Extensions (tabs setup --browser Safari opens it), and set it to Always Allow on Every Website."
+        default:
+            return connected == 0 ? "On in Safari. It connects while betterlink and Safari are open, once it is allowed on every website."
+                                  : "Connected in \(connected) Safari profile\(connected == 1 ? "" : "s")."
+        }
+    }
+
+    /// `tabs setup --browser Safari`: there is no file to write, and only a
+    /// person can turn an extension on in Safari, so this opens Safari
+    /// Settings at the extension and says what to do there.
+    private static func setUpSafari(_ input: [String: Any]) -> Data {
+        var remove = false
+        if let v = input["remove"] {
+            guard let n = v as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return AgentResponseJSON.failure("remove must be true or false.") }
+            remove = n.boolValue
+        }
+        let state = safariState()
+        if state == "unsigned" {
+            return AgentResponseJSON.failure("This betterlink is signed ad hoc, so Safari's extension can't reach it. Safari needs a signed betterlink.")
+        }
+        let done = DispatchSemaphore(value: 0)
+        let failure = OSAllocatedUnfairLock<String?>(initialState: nil)
+        SFSafariApplication.showPreferencesForExtension(withIdentifier: SafariBridge.extensionId) { error in
+            if let error { failure.withLock { $0 = error.localizedDescription } }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 10)
+        if let why = failure.withLock({ $0 }) {
+            return AgentResponseJSON.failure("Couldn't open Safari Settings at betterlink Tabs: \(why). Open betterlink from Applications once, then try again.")
+        }
+        return AgentResponseJSON.success([
+            "browser": "Safari", "bundleId": Browser.safariBundleId, "helper": state,
+            "next": remove
+                ? "Safari Settings is open at Extensions. Turn off betterlink Tabs there: only you can, betterlink can't do it for you."
+                : "Safari Settings is open at Extensions. Turn on betterlink Tabs, then set it to Always Allow on Every Website. Only you can turn it on: betterlink can't do it for you.",
+        ])
+    }
+
     /// Waits until every connected host has said hello and sent its windows,
     /// at most 2 s.
     static func waitForSessions(_ hub: SyncHub) -> [BrowserSession] {
@@ -202,7 +267,8 @@ extension AgentCommand {
     }
 
     static func describe(_ s: BrowserSession, label: String) -> [String: Any] {
-        [
+        let names = TabNamesModel.read(MenuBarIcon.defaults()), place = TabNamesModel.place(s)
+        return [
             "browser": s.browser,
             "label": label,
             "profile": TabsModel.profileName(of: s) ?? NSNull(),
@@ -211,7 +277,9 @@ extension AgentCommand {
                 [
                     "id": w.window.id, "focused": w.window.focused, "incognito": w.window.incognito ?? false,
                     "tabs": w.tabs.enumerated().map { i, t in
-                        ["id": t.id, "position": i + 1, "title": t.title, "url": t.url, "active": t.active, "audible": t.audible, "muted": t.muted,
+                        ["id": t.id, "position": i + 1, "title": t.title,
+                         // What the sidebar calls it: the name you gave it (tabs rename), else nothing.
+                         "name": names.name(t.id, profile: place.profile, pid: place.pid) ?? NSNull(), "url": t.url, "active": t.active, "audible": t.audible, "muted": t.muted,
                          "group": t.groupId == TabGroup.none ? NSNull() : t.groupId as Any] as [String: Any]
                     },
                     // Chrome's tab groups (extension 0.4 and later), in tab-strip order.
@@ -570,6 +638,16 @@ extension AgentCommand {
                 if s.can(.closeMany) { hub.send(.close(close), to: s.socketPath) } else { for c in close { hub.send(.close(c), to: s.socketPath) } }
             }
             return ["closed": close, "keptHeldBySavedLinks": candidates.map(\.id).filter { held.contains($0) }]
+        case "tabs.rename":
+            // A name the sidebar shows in place of the page's title until the
+            // tab closes. Empty takes it away. The browser never hears of it.
+            let (id, s, w) = try tab()
+            guard let n = input["name"] as? String else { throw TabError(message: "Give name: text, or \"\" to show the page's title again.") }
+            if s.store.windows[w]?.incognito == true { throw TabError(message: "Tabs in private windows can't be renamed.") }
+            let d = MenuBarIcon.defaults(), place = TabNamesModel.place(s)
+            var names = TabNamesModel.read(d)
+            if names.set(n, tab: id, profile: place.profile, pid: place.pid) { d.set(names.stored, forKey: TabNamesModel.defaultsKey) }
+            return ["tab": id, "name": names.name(id, profile: place.profile, pid: place.pid) ?? NSNull()]
         case "tabs.clear":
             // The sidebar's Clear: every tab of the window but the one you are on,
             // pinned tabs and saved links' tabs.
@@ -602,12 +680,18 @@ extension AgentCommand {
             "takeOverTabs": d.object(forKey: "sidebar.takeOverTabs") as? Bool ?? true,
             // A hidden or full-screen window's sidebar comes over the page at the screen's edge.
             "peekOnEdge": d.object(forKey: "sidebar.peek") as? Bool ?? true,
+            // A new tab (⌘T, the browser's +, the New Tab field) moves under the pinned tabs.
+            "newTabsFirst": d.bool(forKey: "sidebar.newTabsFirst"),
             // A routed link whose page is open in its profile switches to that tab.
             "switchToOpenTab": RoutedTab.isOn(in: d),
             "shortcut": (Shortcut.load(d, key: "sidebar.shortcut") ?? .sidebarDefault).display,
             "findShortcut": (Shortcut.load(d, key: "sidebar.findShortcut") ?? .findTabDefault).display,
             // The first to the ninth Favorite's, "none" for one without.
             "favoriteShortcuts": FavoriteShortcuts.load(d).displays,
+            // None until picked: Add Tab to Favorites, Previous Tab, Next Tab.
+            "saveTabShortcut": PickedShortcut.saveTab.load(d)?.display ?? "none",
+            "recentBackShortcut": PickedShortcut.recentBack.load(d)?.display ?? "none",
+            "recentForwardShortcut": PickedShortcut.recentForward.load(d)?.display ?? "none",
             // False: this macOS no longer says which browser window is which, and no window gets a sidebar.
             "canTellWindowsApart": AXWindow.numbersWindows,
             // False: betterlink can't read a window's corner radius on this Mac (its macOS wasn't checked,
@@ -615,7 +699,7 @@ extension AgentCommand {
             "readsWindowCorners": WindowServer.readsCorners,
             "browsers": (d.array(forKey: "sidebar.browsers") as? [String]).map { Browser.sidebarHosts($0).sorted() }
                 // Until changed, every installed browser the sidebar can attach to (SidebarController.defaultBrowsers).
-                ?? Browser.known.filter { $0.hostsSidebar
+                ?? Browser.known.filter { $0.attachesByDefault
                     && NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleId) != nil }.map(\.bundleId).sorted(),
         ]
     }
@@ -628,8 +712,8 @@ extension AgentCommand {
             return .some(n.boolValue)
         }
         guard let enabled = bool("enabled"), let shown = bool("shown"), let take = bool("takeOverTabs"),
-              let peek = bool("peekOnEdge"), let reuse = bool("switchToOpenTab") else {
-            return AgentResponseJSON.failure("enabled, shown, takeOverTabs, peekOnEdge and switchToOpenTab must be true or false.")
+              let peek = bool("peekOnEdge"), let first = bool("newTabsFirst"), let reuse = bool("switchToOpenTab") else {
+            return AgentResponseJSON.failure("enabled, shown, takeOverTabs, peekOnEdge, newTabsFirst and switchToOpenTab must be true or false.")
         }
         var side: String?
         if let s = input["side"] {
@@ -654,7 +738,7 @@ extension AgentCommand {
                     return AgentResponseJSON.failure("No browser \"\(b)\" betterlink knows (browsers list).")
                 }
                 guard known.hostsSidebar else {
-                    return AgentResponseJSON.failure("The sidebar can't attach to \(known.name): it works with Chromium browsers.")
+                    return AgentResponseJSON.failure("The sidebar can't attach to \(known.name): it works with Chromium browsers and Safari.")
                 }
                 ids.append(known.bundleId)
             }
@@ -690,18 +774,39 @@ extension AgentCommand {
             if reuse == true { return AgentResponseJSON.failure(ProLicense.refusal(.switchToOpenTab)) }
             if let favorites, !favorites.isOff { return AgentResponseJSON.failure(ProLicense.refusal(.favoriteShortcuts)) }
         }
-        if enabled == nil, shown == nil, take == nil, peek == nil, reuse == nil, side == nil, width == nil, browsers == nil, toggle == nil, find == nil, favorites == nil {
-            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts.")
+        var picked = PickedShortcut.loadAll(d)
+        var pickedGiven = false
+        for p in PickedShortcut.all {
+            guard let v = input[p.name] else { continue }
+            guard let text = v as? String, let s = PickedShortcut.parse(text) else {
+                return AgentResponseJSON.failure("\(p.name) must be none, or Command or Control with a letter, digit or Space (\"cmd+d\" or \"⌃⌥D\"). Quit, close, copy, paste and undo can't be used.")
+            }
+            picked[p] = s
+            pickedGiven = true
+        }
+        if pickedGiven || toggle != nil || find != nil || favorites != nil {
+            for p in PickedShortcut.all {
+                if let problem = p.problem(picked[p], toggle: finalToggle, find: finalFind,
+                                           favorites: favorites ?? FavoriteShortcuts.load(d), picked: picked) {
+                    return AgentResponseJSON.failure("\(p.name): \(problem)")
+                }
+            }
+        }
+        if enabled == nil, shown == nil, take == nil, peek == nil, first == nil, reuse == nil, side == nil, width == nil, browsers == nil, toggle == nil, find == nil, favorites == nil,
+           !pickedGiven {
+            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut.")
         }
         toggle?.save(d, key: "sidebar.shortcut")
         find?.save(d, key: "sidebar.findShortcut")
         favorites?.save(d)
+        if pickedGiven { for p in PickedShortcut.all { p.save(picked[p], d) } }
         if let enabled { d.set(enabled, forKey: "sidebar.enabled") }
         // For every window, also one hidden or shown on its own: the running
         // app (or the next launch) takes the marks as "apply to all".
         if let shown { d.set(!shown, forKey: "sidebar.collapsed"); d.set(true, forKey: "sidebar.shownForAll") }
         if let take { d.set(take, forKey: "sidebar.takeOverTabs") }
         if let peek { d.set(peek, forKey: "sidebar.peek") }
+        if let first { d.set(first, forKey: "sidebar.newTabsFirst") }
         if let reuse { d.set(reuse, forKey: RoutedTab.defaultsKey) }
         if let side { d.set(side, forKey: "sidebar.side") }
         if let width { d.set(width, forKey: "sidebar.width"); d.set(true, forKey: "sidebar.widthForAll") }

@@ -72,9 +72,11 @@ import Testing
         k.saw([1: normal])
         k.saw([2: R(tabGroups: 0, tabs: 0)])
         #expect(k.kind(of: 2) == .unknown && k.wait(for: 2) == WindowKinds.waits[0])
-        // The group is there before its tabs are.
+        // The group is there before its tabs are: a window meant to hold
+        // tabs, so a browser window already (no extension to wait for), and
+        // still looked at.
         k.saw([2: R(tabGroups: 1, tabs: 0)])
-        #expect(k.kind(of: 2) == .unknown && k.wait(for: 2) == WindowKinds.waits[1])
+        #expect(k.kind(of: 2) == .browser && k.wait(for: 2) == WindowKinds.waits[1])
         k.saw([2: normal])
         #expect(k.kind(of: 2) == .browser && k.wait(for: 2) == nil)
         #expect(k.sawTabs(in: 2))
@@ -82,6 +84,56 @@ import Testing
         // places): still a browser window.
         for _ in 0..<10 { k.saw([2: R(tabGroups: 0, tabs: 0)]) }
         #expect(k.kind(of: 2) == .browser)
+    }
+
+    /// Safari 27 (2026-12-03, MAC-MINI-24): a window with one tab hides its
+    /// tab bar, so it reads as its page area's tab group and no tab, while
+    /// its windows with two tabs or more show them. Looks can't tell such a
+    /// window from no browser window: the browser's word does. Before this, a
+    /// one-tab Safari window was looked out as no browser window, so it got no
+    /// sidebar, and so no pairing and no word.
+    let oneTabSafari = R(tabGroups: 1, tabs: 0)
+
+    @Test func aWindowWithAnEmptyTabGroupWaitsForTheBrowsersWord() {
+        var k = WindowKinds()
+        k.listening = true
+        k.saw([1: normal])
+        k.saw([2: oneTabSafari])
+        #expect(k.kind(of: 2) == .unknown)
+        #expect(k.awaitsWord(2))
+        // However often it is looked at, it is never looked out.
+        for _ in 0..<(looks + 4) { k.saw([2: oneTabSafari]); _ = k.wait(for: 2) }
+        #expect(k.kind(of: 2) == .unknown)
+        #expect(k.wait(for: 2) == nil)
+        // The extension calls it normal: a browser window.
+        k.said([2: .normal])
+        #expect(k.kind(of: 2) == .browser)
+        // And that doesn't make tabs untrustworthy in this browser.
+        #expect(k.readable)
+    }
+
+    @Test func anEmptyTabGroupWithNoWordInTimeIsABrowserWindowAndAPopupWordTakesItAway() {
+        var k = WindowKinds()
+        k.listening = true
+        k.saw([1: normal, 2: oneTabSafari, 3: oneTabSafari])
+        k.waited(2)
+        #expect(k.kind(of: 2) == .browser)
+        k.said([3: .other])
+        #expect(k.kind(of: 3) == .notBrowser)
+        // Without the extension there is no word to wait for.
+        var quiet = WindowKinds()
+        quiet.saw([1: normal, 2: oneTabSafari])
+        #expect(quiet.kind(of: 2) == .browser)
+        #expect(!quiet.awaitsWord(2))
+    }
+
+    @Test func aWindowWithNoTabGroupIsStillLookedOut() {
+        var k = WindowKinds()
+        k.listening = true
+        k.saw([1: normal])
+        for _ in 0..<looks { k.saw([2: popup]) }
+        #expect(k.kind(of: 2) == .notBrowser)
+        #expect(!k.awaitsWord(2))
     }
 
     /// A browser whose windows show no group of tabs, so none is taken away.
@@ -349,12 +401,13 @@ import Testing
         #expect(k.kind(of: 2) == .unknown)
     }
 
-    /// Where tabs are kept: a tab group, or a list (Dia). Nothing else of a
-    /// window's chrome counts, a toolbar with an address field included (a
-    /// popup has one).
-    @Test func tabsAreKeptInATabGroupOrAList() {
+    /// Where tabs are kept: a tab group, a list (Dia), or an opaque provider
+    /// group (Safari 27's tab bar). Nothing else of a window's chrome counts,
+    /// a toolbar with an address field included (a popup has one).
+    @Test func tabsAreKeptInATabGroupAListOrSafarisTabBar() {
         #expect(R.holdsTabs(role: "AXTabGroup"))
         #expect(R.holdsTabs(role: "AXList"))
+        #expect(R.holdsTabs(role: "AXOpaqueProviderGroup"))
         for role in ["AXToolbar", "AXGroup", "AXScrollArea", "AXWebArea", "AXUnknown", "AXWindow"] {
             #expect(!R.holdsTabs(role: role))
         }

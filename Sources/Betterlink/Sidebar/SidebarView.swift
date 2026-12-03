@@ -29,6 +29,8 @@ struct SidebarView: View {
     @State private var renamingProfile: UUID?
     /// The browser tab group whose name is being typed (its header's field).
     @State private var renamingGroup: Int?
+    /// The open tab whose name field is showing (Rename Tab).
+    @State private var renamingTab: Int?
     /// The header's own field: a folder or link rename may be open too (review F2).
     @State private var profileDraft = ""
     /// Naming a new Sidebar Profile in the header, for this browser profile.
@@ -354,7 +356,7 @@ struct SidebarView: View {
         return compactTile(selected: tab?.active == true, open: tab != nil, help: link.title) {
             sidebar.openOrSwitch(link, m)
         } label: {
-            SavedIcon(icons: [link.icon, tab?.favIconUrl], title: link.title)
+            SavedIcon(icons: [link.icon, tab?.favIconUrl], title: link.title, mark: link.mark)
         }
         .contextMenu { heldMenu(link, tab, p, m) }
     }
@@ -367,12 +369,12 @@ struct SidebarView: View {
         return compactTile(selected: false, open: holdsActive, help: f.name) {
             FolderMenu.popUp(f, open: { sidebar.openOrSwitch($0, m) })
         } label: {
-            FolderGlyph(icon: f.icon, expanded: false)
+            FolderGlyph(icon: f.icon, color: f.color, expanded: false)
         }
     }
 
     private func compactTab(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ open: [BrowserTab]) -> some View {
-        let name = sidebar.title(of: tab).text
+        let name = sidebar.title(of: tab).shown
         let shown = name.isEmpty ? tab.url : name
         return compactTile(selected: tab.active, open: false, help: TabMarks.hover(title: name, url: tab.url)) {
             tabs.activate(tab, in: m.session)
@@ -387,7 +389,7 @@ struct SidebarView: View {
             }
             .offset(x: 2, y: -2)
         }
-        .contextMenu { tabMenu(tab, p, m, open) }
+        .contextMenu { tabMenu(tab, p, m, open, renameable: false) }
     }
 
     // MARK: - Header
@@ -608,7 +610,7 @@ struct SidebarView: View {
                 let isOpen = tab != nil
                 let picked = selection.contains(.favorite(link.id))
                 Button { click(.favorite(link.id)) { sidebar.openOrSwitch(link, m) } } label: {
-                    SavedIcon(icons: [link.icon, tab?.favIconUrl], title: link.title, loading: tab?.isLoading ?? false)
+                    SavedIcon(icons: [link.icon, tab?.favIconUrl], title: link.title, loading: tab?.isLoading ?? false, mark: link.mark)
                         .frame(maxWidth: .infinity, minHeight: DS.scaled(40))
                         .background(RoundedRectangle(cornerRadius: DS.Radius.radiusMd, style: .continuous)
                             .fill(isOpen || picked ? pal.selected : pal.hover.opacity(0.6)))
@@ -684,7 +686,48 @@ struct SidebarView: View {
 
     /// One of the window's own tabs, drawn again only when its `RowKey` changes.
     /// `indented`: it is in a tab group, under the group's header.
+    @ViewBuilder
     private func looseTabRow(_ tab: BrowserTab, indented: Bool, _ profile: SidebarProfile, _ m: Match, _ windowTabs: [BrowserTab],
+                             _ order: [RowKey.Place], _ several: Picked?) -> some View {
+        if renamingTab == tab.id {
+            tabNameField(tab, indented: indented, m)
+        } else {
+            plainTabRow(tab, indented: indented, profile, m, windowTabs, order, several)
+        }
+    }
+
+    /// Rename Tab's field, in the row's place: Return keeps the name (empty
+    /// shows the page's title again), Escape leaves it as it was.
+    private func tabNameField(_ tab: BrowserTab, indented: Bool, _ m: Match) -> some View {
+        SidebarRow(indent: indented ? Self.indent : 0, focused: true, editing: true, label: "Name for \(sidebar.title(of: tab).shown)") {
+        } content: {
+            SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? tab.url)
+            TextField(sidebar.current(tab).title.isEmpty ? "Name" : sidebar.current(tab).title, text: $draftName)
+                .textFieldStyle(.plain)
+                .foregroundStyle(pal.text)
+                .font(DS.TextStyle.body)
+                .focused($nameFocused)
+                .onAppear { focusNameField() }
+                .onSubmit {
+                    TabNamesModel.shared.rename(sidebar.current(tab), to: draftName, in: m.session)
+                    renamingTab = nil
+                }
+                .onExitCommand { renamingTab = nil }
+        }
+        .id(SidebarRowID.tab(tab.id))
+    }
+
+    private func startTabRename(_ tab: BrowserTab) {
+        renaming = nil
+        renamingGroup = nil
+        renamingProfile = nil
+        iconEditing = nil
+        draftName = sidebar.name(of: tab) ?? ""
+        nameFocused = false
+        renamingTab = tab.id
+    }
+
+    private func plainTabRow(_ tab: BrowserTab, indented: Bool, _ profile: SidebarProfile, _ m: Match, _ windowTabs: [BrowserTab],
                              _ order: [RowKey.Place], _ several: Picked?) -> some View {
         SkipUnchanged(key: rowKey(tab, profile, m, order, several, indented: indented)) {
             SidebarTabRow(tab: tab, title: sidebar.title(of: tab), canMute: m.session.can(.mute),
@@ -765,6 +808,7 @@ struct SidebarView: View {
 
     private func startGroupRename(_ g: TabGroup) {
         renaming = nil
+        renamingTab = nil
         renamingProfile = nil
         iconEditing = nil
         draftName = g.title
@@ -774,7 +818,7 @@ struct SidebarView: View {
 
     /// A folder named after the group, holding a link for each of its tabs.
     private func saveGroupAsFolder(_ g: TabGroup, _ inside: [BrowserTab], _ p: SidebarProfile) {
-        let links = inside.map { Self.saved(sidebar.current($0)) }
+        let links = inside.map { savedLink($0) }
         guard !links.isEmpty else { return }
         edit(p.id) { _ = $0.addFolder(TabGroupRuns.label(g, count: inside.count), holding: [], and: links) }
         for (t, l) in zip(inside, links) { holdIfSaved(t, l) }
@@ -812,14 +856,14 @@ struct SidebarView: View {
         switch item {
         case .folder(let f):
             return AnyView(VStack(alignment: .leading, spacing: 1) {
-                SkipUnchanged(key: savedKey(.folder(id: f.id, name: f.name, icon: f.icon, expanded: f.expanded),
+                SkipUnchanged(key: savedKey(.folder(id: f.id, name: f.name, icon: f.icon, color: f.color, expanded: f.expanded),
                                             depth: depth, tab: nil, away: false, p, m, several)) {
                     folderRow(f, depth: depth, p, m, open, several)
                 }
                 .equatable()
                 .id(SidebarRowID.folder(f.id))
                 if let editing = iconEditing, editing.id == f.id, editing.kind == .emoji {
-                    emojiGrid(f, p, indent: CGFloat(depth) * Self.indent)
+                    emojiGrid(f.id, p, indent: CGFloat(depth) * Self.indent)
                         .transition(Motion.reveal(reduceMotion))
                 }
                 if f.expanded {
@@ -840,12 +884,17 @@ struct SidebarView: View {
             let tab = m.tab(for: l)
             // Like Arc: the link's tab has moved on to another page.
             let away = tab != nil && m.links.isAway(l.id)
-            return AnyView(SkipUnchanged(key: savedKey(.link(l), depth: depth, tab: tab, away: away, p, m, several)) {
+            let row = SkipUnchanged(key: savedKey(.link(l), depth: depth, tab: tab, away: away, p, m, several)) {
                 linkRow(l, depth: depth, tab: tab, away: away, p, m, open, several)
             }
             .equatable()
             .onHover { hovered.set(.link(l.id), $0) }
-            .id(SidebarRowID.link(l.id)))
+            .id(SidebarRowID.link(l.id))
+            guard let editing = iconEditing, editing.id == l.id, editing.kind == .emoji else { return AnyView(row) }
+            return AnyView(VStack(alignment: .leading, spacing: 1) {
+                row
+                emojiGrid(l.id, p, indent: CGFloat(depth) * Self.indent).transition(Motion.reveal(reduceMotion))
+            })
         }
     }
 
@@ -861,9 +910,9 @@ struct SidebarView: View {
             click(.folder(f.id)) { toggleFolder(f, all: NSEvent.modifierFlags.contains(.option), p) }
         } content: {
             if let editing = iconEditing, editing.id == f.id {
-                iconField(f, editing.kind, p)
+                iconField(f.id, f.name, editing.kind, p) { icon in FolderGlyph(icon: icon, color: f.color, expanded: f.expanded) }
             } else {
-                FolderGlyph(icon: f.icon, expanded: f.expanded)
+                FolderGlyph(icon: f.icon, color: f.color, expanded: f.expanded)
                 nameOrField(f.id, f.name, p)
             }
         }
@@ -875,7 +924,8 @@ struct SidebarView: View {
             } else {
                 Button("New Folder Inside") { newFolder(in: f.id, p) }
                 Button("Rename") { startRename(f.id, f.name) }
-                iconMenu(f, p)
+                iconMenu(f.id, f.icon, p)
+                colorMenu(f, p)
                 moveMenu(f.id, isFolder: true, inFavorites: false, p)
                 Divider()
                 // What is in it, as it is when chosen (the row isn't drawn
@@ -894,7 +944,7 @@ struct SidebarView: View {
                          _ open: [BrowserTab], _ several: Picked?) -> some View {
         SidebarRow(indent: CGFloat(depth) * Self.indent, selected: tab?.active == true,
                    focused: isCursor(.link(l.id)), picked: selection.contains(.link(l.id)),
-                   editing: renaming == l.id,
+                   editing: renaming == l.id || iconEditing?.id == l.id,
                    label: tab == nil ? l.title : (away ? "\(l.title), open on another page" : "\(l.title), open")) {
             click(.link(l.id)) {
                 // The window's tabs as they are now: another tab at its address
@@ -902,11 +952,15 @@ struct SidebarView: View {
                 if let n = now(), let link = n.profile.savedLink(l.id) { sidebar.openOrSwitch(link, n.match) } else { sidebar.openOrSwitch(l, m) }
             }
         } content: {
-            SavedIcon(icons: [tab?.favIconUrl, l.icon], title: l.title, loading: tab?.isLoading ?? false)
-            // Dim while closed, full strength while open.
-            nameOrField(l.id, l.title, p)
-                .foregroundStyle(tab == nil ? pal.textSecondary : pal.text)
-            if away, let tab, renaming != l.id {
+            if let editing = iconEditing, editing.id == l.id {
+                iconField(l.id, l.title, editing.kind, p) { icon in SavedIcon(icons: [tab?.favIconUrl, l.icon], title: l.title, mark: icon) }
+            } else {
+                SavedIcon(icons: [tab?.favIconUrl, l.icon], title: l.title, loading: tab?.isLoading ?? false, mark: l.mark)
+                // Dim while closed, full strength while open.
+                nameOrField(l.id, l.title, p)
+                    .foregroundStyle(tab == nil ? pal.textSecondary : pal.text)
+            }
+            if away, let tab, renaming != l.id, iconEditing?.id != l.id {
                 TabTitleText(title: sidebar.title(of: tab), url: tab.url, before: "/ ")
                     .font(DS.TextStyle.body).lineLimit(1)
                     .foregroundStyle(pal.textTertiary)
@@ -934,6 +988,7 @@ struct SidebarView: View {
             } else {
                 Button("Rename") { startRename(l.id, l.title) }
                 Button("Edit Address…") { startRename(l.id, l.url); editingAddress = true }
+                iconMenu(l.id, l.mark, p)
                 Button("New Folder") { newFolder(in: p.parent(of: l.id), p) }
                 heldMenu(l, tab, p, m)
                 moveMenu(l.id, isFolder: false, inFavorites: false, p)
@@ -989,6 +1044,7 @@ struct SidebarView: View {
     }
 
     private func startRename(_ id: UUID, _ name: String) {
+        renamingTab = nil
         renamingProfile = nil
         iconEditing = nil
         editingAddress = false
@@ -1005,7 +1061,7 @@ struct SidebarView: View {
     /// making the panel key when it isn't. The browser stays the active app.
     private func focusNameField() {
         func attempt(last: Bool) {
-            guard renaming != nil || renamingGroup != nil else { return }
+            guard renaming != nil || renamingGroup != nil || renamingTab != nil else { return }
             if let panel = sidebar.shownPanel, !panel.isKeyWindow { panel.makeKey() }
             if !nameFocused {
                 nameFocused = true
@@ -1024,29 +1080,46 @@ struct SidebarView: View {
 
     enum IconKind { case emoji, symbol }
 
-    /// Icon in a folder's menu: an emoji, a built-in symbol, or the folder
-    /// glyph again. Each is typed in the row, as a rename is.
-    private func iconMenu(_ f: SidebarFolder, _ p: SidebarProfile) -> some View {
+    /// Icon in a folder's or saved link's menu: an emoji, a built-in symbol,
+    /// or the folder glyph (the site's icon, for a link) again. Each is typed
+    /// in the row, as a rename is.
+    private func iconMenu(_ id: UUID, _ icon: FolderIcon?, _ p: SidebarProfile) -> some View {
         Menu("Icon") {
-            Button("Choose Emoji…") { startIcon(f, .emoji) }
-            Button("Choose Symbol…") { startIcon(f, .symbol) }
-            if f.icon != nil {
+            Button("Choose Emoji…") { startIcon(id, icon, .emoji) }
+            Button("Choose Symbol…") { startIcon(id, icon, .symbol) }
+            if icon != nil {
                 Divider()
-                Button("Remove Icon") { edit(p.id) { $0.setIcon(f.id, to: nil) } }
+                Button("Remove Icon") { edit(p.id) { $0.setIcon(id, to: nil) } }
             }
         }
     }
 
-    private func startIcon(_ f: SidebarFolder, _ kind: IconKind) {
+    /// Color in a folder's menu: Chrome's tab group colors, on its glyph.
+    private func colorMenu(_ f: SidebarFolder, _ p: SidebarProfile) -> some View {
+        Menu("Color") {
+            ForEach(FolderColor.names, id: \.self) { c in
+                // A menu draws a symbol in one color: the swatch is a picture.
+                Button { edit(p.id) { $0.setColor(f.id, to: c) } } label: {
+                    Label { Text(c == f.color ? "\(c.capitalized) ✓" : c.capitalized) } icon: { Image(nsImage: dotImage(Color(hex: TabGroup.rgb(c)))) }
+                }
+            }
+            if f.color != nil {
+                Divider()
+                Button("No Color") { edit(p.id) { $0.setColor(f.id, to: nil) } }
+            }
+        }
+    }
+
+    private func startIcon(_ id: UUID, _ icon: FolderIcon?, _ kind: IconKind) {
         renaming = nil
         renamingProfile = nil
         // A symbol's name starts as the one it has, to change a little; an
         // emoji starts empty, so the one typed is the only one there.
-        if kind == .symbol, case .symbol(let name)? = f.icon { iconDraft = name } else { iconDraft = "" }
+        if kind == .symbol, case .symbol(let name)? = icon { iconDraft = name } else { iconDraft = "" }
         // Unset first: SwiftUI moves the keyboard only when the focus changes,
         // and a field left from the last icon may still count as focused.
         iconFocused = false
-        animate { iconEditing = (f.id, kind) }
+        animate { iconEditing = (id, kind) }
     }
 
     private func endIcon() {
@@ -1090,10 +1163,11 @@ struct SidebarView: View {
     /// clicked in the grid below the row; a symbol's name is set with Return,
     /// once the preview shows it. Esc leaves the icon as it was.
     @ViewBuilder
-    private func iconField(_ f: SidebarFolder, _ kind: IconKind, _ p: SidebarProfile) -> some View {
+    private func iconField<Preview: View>(_ id: UUID, _ name: String, _ kind: IconKind, _ p: SidebarProfile,
+                                          @ViewBuilder preview: (FolderIcon) -> Preview) -> some View {
         let draft = draftIcon(kind)
         Group {
-            if let draft { FolderGlyph(icon: draft, expanded: f.expanded) }
+            if let draft { preview(draft) }
             else {
                 Image(systemName: "questionmark.square.dashed").foregroundStyle(pal.textTertiary).frame(width: DS.scaled(16))
                     .accessibilityHidden(true)
@@ -1104,15 +1178,15 @@ struct SidebarView: View {
             .foregroundStyle(pal.text)
             .font(DS.TextStyle.body)
             .focused($iconFocused)
-            .accessibilityLabel(kind == .emoji ? "Emoji for \(f.name)" : "Symbol name for \(f.name)")
+            .accessibilityLabel(kind == .emoji ? "Emoji for \(name)" : "Symbol name for \(name)")
             // A field of its own for each kind, so switching kinds opens it afresh.
             .id(kind)
             .onAppear { focusIconField() }
             .onChange(of: iconDraft) { _, _ in
-                if kind == .emoji, let icon = draftIcon(.emoji) { setIcon(f.id, icon, p) }
+                if kind == .emoji, let icon = draftIcon(.emoji) { setIcon(id, icon, p) }
             }
             .onSubmit {
-                if let icon = draftIcon(kind) { setIcon(f.id, icon, p) } else { NSSound.beep() }
+                if let icon = draftIcon(kind) { setIcon(id, icon, p) } else { NSSound.beep() }
             }
             .onExitCommand { endIcon() }
     }
@@ -1122,10 +1196,10 @@ struct SidebarView: View {
     /// makes betterlink the active app (opening it brought another app
     /// forward instead), so the sidebar offers its own; any other emoji can
     /// be typed or pasted into the field.
-    private func emojiGrid(_ f: SidebarFolder, _ p: SidebarProfile, indent: CGFloat) -> some View {
+    private func emojiGrid(_ id: UUID, _ p: SidebarProfile, indent: CGFloat) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: DS.scaled(26), maximum: DS.scaled(30)), spacing: 2)], spacing: 2) {
             ForEach(FolderIcon.suggestedEmoji, id: \.self) { e in
-                Button { setIcon(f.id, .emoji(e), p) } label: {
+                Button { setIcon(id, .emoji(e), p) } label: {
                     Text(e).font(DS.TextStyle.body).frame(width: DS.scaled(26), height: DS.scaled(26)).contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
@@ -1392,7 +1466,7 @@ struct SidebarView: View {
     /// as Arc's mini player is: a click goes to it, the speaker mutes it.
     /// Play and pause would need the page itself, which the extension never reads.
     private func soundBar(_ tab: BrowserTab, _ m: Match) -> some View {
-        let name = sidebar.title(of: tab).text.isEmpty ? tab.url : sidebar.title(of: tab).text
+        let name = sidebar.title(of: tab).shown.isEmpty ? tab.url : sidebar.title(of: tab).shown
         return HStack(spacing: DS.Space.space2) {
             Button {
                 tabs.activate(tab, in: m.session)
@@ -1506,7 +1580,7 @@ struct SidebarView: View {
         guard let n = now() else { return }
         let parts = selection.parts(in: n.rows, of: n.profile)
         let saving = parts.tabs.compactMap { n.match.byId[$0] }
-        let links = saving.map { Self.saved(sidebar.current($0)) }
+        let links = saving.map { savedLink($0) }
         // Adding to Favorites leaves the ones already there where they are.
         var moving = parts.saved
         if case .favorites = spot { moving.removeAll { id in n.profile.favorites.contains { $0.id == id } } }
@@ -1522,7 +1596,7 @@ struct SidebarView: View {
         let parts = selection.parts(in: n.rows, of: n.profile)
         guard !parts.isEmpty else { return }
         let saving = parts.tabs.compactMap { n.match.byId[$0] }
-        let links = saving.map { Self.saved(sidebar.current($0)) }
+        let links = saving.map { savedLink($0) }
         var made: UUID?
         edit(n.profile.id) { made = $0.addFolder("New Folder", holding: parts.saved, and: links) }
         for (t, l) in zip(saving, links) { holdIfSaved(t, l) }
@@ -1677,7 +1751,7 @@ struct SidebarView: View {
         // together, and the tabs are saved after them.
         if keys.count > 1 {
             let saving = keys.compactMap { tab(forDragKey: $0, in: open) }
-            let links = saving.map { Self.saved(sidebar.current($0)) }
+            let links = saving.map { savedLink($0) }
             var placed: [UUID] = []
             edit(p.id) { placed = $0.place(keys.compactMap(Self.savedID), adding: links, at: spot) }
             for (t, l) in zip(saving, links) { holdIfSaved(t, l) }
@@ -1689,7 +1763,7 @@ struct SidebarView: View {
         for k in keys {
             var changed = false
             if let t = tab(forDragKey: k, in: open) {
-                let at = next, link = Self.saved(sidebar.current(t))
+                let at = next, link = savedLink(t)
                 edit(p.id) { let before = $0; $0.insert(link, at: at); changed = $0 != before }
                 if changed { holdIfSaved(t, link) }
             } else if let id = Self.savedID(k) {
@@ -1908,7 +1982,7 @@ struct SidebarView: View {
     }
 
     @ViewBuilder
-    private func tabMenu(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ open: [BrowserTab]) -> some View {
+    private func tabMenu(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ open: [BrowserTab], renameable: Bool = true) -> some View {
         Button("Add to Favorites") { save(tab, p) { $0.addFavorite($1) } }
         Menu("Save to Folder") {
             ForEach(Self.folders(p.items, prefix: "")) { f in
@@ -1927,6 +2001,14 @@ struct SidebarView: View {
         // What the browser's own tab strip offers, for when the sidebar stands
         // in for it. Each shows only when the installed extension can do it.
         Button("Copy Link") { TabsModel.copy(tab.url) }
+        // A name of yours in place of the page's title, until the tab closes.
+        // In the list only: a tile has no room for the field.
+        if renameable, !m.incognito {
+            Button("Rename Tab…") { startTabRename(tab) }
+            if sidebar.name(of: tab) != nil {
+                Button("Show Page Title") { TabNamesModel.shared.rename(sidebar.current(tab), to: "", in: m.session) }
+            }
+        }
         if m.session.can(.reload) { Button("Reload") { tabs.reload(tab, in: m.session) } }
         if m.session.can(.duplicate) { Button("Duplicate") { tabs.duplicate(tab, in: m.session) } }
         if m.session.can(.mute) {
@@ -1982,7 +2064,7 @@ struct SidebarView: View {
 
     /// Saves a tab as a new link and makes it that link's tab.
     private func save(_ tab: BrowserTab, _ p: SidebarProfile, _ add: (inout SidebarProfile, SavedLink) -> Void) {
-        let link = Self.saved(sidebar.current(tab))
+        let link = savedLink(tab)
         edit(p.id) { add(&$0, link) }
         holdIfSaved(tab, link)
     }
@@ -2005,9 +2087,12 @@ struct SidebarView: View {
         }
     }
 
-    static func saved(_ t: BrowserTab) -> SavedLink {
-        SavedLink(title: t.title.isEmpty ? t.url : t.title, url: t.url, icon: t.favIconUrl.hasPrefix("data:") ? t.favIconUrl : nil)
+    /// A link to the tab's page, titled with the name you gave the tab, else the page's title.
+    static func saved(_ t: BrowserTab, name: String? = nil) -> SavedLink {
+        SavedLink(title: name ?? (t.title.isEmpty ? t.url : t.title), url: t.url, icon: t.favIconUrl.hasPrefix("data:") ? t.favIconUrl : nil)
     }
+
+    private func savedLink(_ tab: BrowserTab) -> SavedLink { Self.saved(sidebar.current(tab), name: sidebar.name(of: tab)) }
 
     /// What a dragged tab is known by. It names the window too: a tab dropped
     /// on another window's sidebar is not that window's, and two browsers
@@ -2111,7 +2196,7 @@ private struct SidebarTabRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let name = title.text
+        let name = title.shown
         let shown = name.isEmpty ? tab.url : name
         SidebarRow(indent: indent, selected: tab.active, focused: focused, picked: picked, label: shown, action: activate) {
             SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? shown, loading: tab.isLoading)
@@ -2216,11 +2301,11 @@ private struct RowKey: Equatable {
 /// rows has a key of its own, and where things sit is in `shape`.
 private struct SavedRowKey: Equatable {
     enum Item: Equatable {
-        case folder(id: UUID, name: String, icon: FolderIcon?, expanded: Bool)
+        case folder(id: UUID, name: String, icon: FolderIcon?, color: String?, expanded: Bool)
         case link(SavedLink)
         var id: UUID {
             switch self {
-            case .folder(let id, _, _, _): return id
+            case .folder(let id, _, _, _, _): return id
             case .link(let l): return l.id
             }
         }
@@ -2253,7 +2338,7 @@ private struct TabTitleText: View {
     @ObservedObject var title: TabTitle
     let url: String
     var before = ""
-    var body: some View { Text(before + (title.text.isEmpty ? url : title.text)) }
+    var body: some View { Text(before + (title.shown.isEmpty ? url : title.shown)) }
 }
 
 /// Draws its content again only when `key` changes.
@@ -2301,8 +2386,17 @@ private struct TabGroupGlyph: View {
 
 private struct FolderGlyph: View {
     let icon: FolderIcon?
+    /// Its color (`FolderColor`), on the symbol or the folder glyph; an emoji keeps its own.
+    var color: String?
     let expanded: Bool
     @Environment(\.sidebarColors) private var pal
+    @Environment(\.colorScheme) private var scheme
+
+    /// The folder's color as dark or light as reads on this sidebar, else the usual.
+    private var tint: Color {
+        guard let c = FolderColor.shown(color, palette: pal.palette, dark: scheme == .dark) else { return pal.textSecondary }
+        return Color(.sRGB, red: c.r, green: c.g, blue: c.b)
+    }
 
     var body: some View {
         Group {
@@ -2310,9 +2404,9 @@ private struct FolderGlyph: View {
             case .emoji(let e)?:
                 Text(e).font(DS.TextStyle.body).lineLimit(1).minimumScaleFactor(0.5)
             case .symbol(let name)? where SymbolCheck.exists(name):
-                Image(systemName: name).foregroundStyle(pal.textSecondary)
+                Image(systemName: name).foregroundStyle(tint)
             default:
-                Image(systemName: expanded ? "folder.fill" : "folder").foregroundStyle(pal.textSecondary)
+                Image(systemName: expanded ? "folder.fill" : "folder").foregroundStyle(tint)
             }
         }
         .frame(width: DS.scaled(16))
@@ -2519,8 +2613,11 @@ struct SidebarColors {
     /// On a profile color, the scheme whose system colors read on it: dark for
     /// light text, light for dark text. Nil keeps the app's own appearance.
     var scheme: ColorScheme?
+    /// The profile color's palette, for what is checked against its background (`FolderColor`).
+    var palette: SidebarPalette?
 
     init(_ p: SidebarPalette?) {
+        palette = p
         guard let p else {
             scheme = nil
             text = DS.Palette.text; textSecondary = DS.Palette.textSecondary; textTertiary = DS.Palette.textTertiary

@@ -9,7 +9,7 @@ import TabSyncCore
 struct SidebarPagePlan: Equatable {
     enum Section: Hashable { case sidebar, browsers, options, theme, imports }
     /// A row of the Sidebar section.
-    enum Row: Hashable { case show, windowsWarning, cornersNote, accessibility, side, shortcut, findShortcut, favoriteShortcuts }
+    enum Row: Hashable { case show, windowsWarning, cornersNote, accessibility, side, shortcut, findShortcut, favoriteShortcuts, pickedShortcuts }
 
     let sections: [Section]
     let rows: [Row]
@@ -25,7 +25,7 @@ struct SidebarPagePlan: Equatable {
         if !canTellWindowsApart { rows.append(.windowsWarning) }
         if !readsWindowCorners { rows.append(.cornersNote) }
         if !trusted { rows.append(.accessibility) }
-        self.rows = rows + [.side, .shortcut, .findShortcut, .favoriteShortcuts]
+        self.rows = rows + [.side, .shortcut, .findShortcut, .favoriteShortcuts, .pickedShortcuts]
     }
 }
 
@@ -75,7 +75,11 @@ struct SidebarPage: View {
         DSSection {
             ExtensionRow()
             ForEach(model.browsers.filter(\.hostsSidebar)) { b in
-                SidebarBrowserRow(browser: b, version: tabs.registrationVersion)
+                if b.tabRoute == .safariExtension {
+                    SafariBrowserRow(browser: b)
+                } else {
+                    SidebarBrowserRow(browser: b, version: tabs.registrationVersion)
+                }
             }
         } header: {
             Text("Browsers")
@@ -85,6 +89,9 @@ struct SidebarPage: View {
                     Text(err).foregroundStyle(DS.Palette.danger)
                 }
                 Text("Set Up writes one file into the browser's NativeMessagingHosts folder (for Brave and Dia, which read Chrome's, into Chrome's too) so it can start betterlink's tab helper. Then add the Tabs extension, once per Browser Profile: open chrome://extensions, turn on Developer mode, and drag the extension's folder from Finder onto the page. Leave Developer mode on, or the browser turns the extension off. For Incognito windows, also turn on Allow in Incognito for it.")
+                    .foregroundStyle(DS.Palette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Safari's Tabs extension comes with betterlink. In Safari Settings, Extensions, turn on betterlink Tabs and set it to Always Allow on Every Website, so it can read your tabs' addresses and titles.")
                     .foregroundStyle(DS.Palette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -157,6 +164,13 @@ struct SidebarPage: View {
                     }
                 case .favoriteShortcuts:
                     FavoriteShortcutsRow(sidebar: sidebar)
+                case .pickedShortcuts:
+                    PickedShortcutRow(sidebar: sidebar, which: .saveTab, label: "Add Tab to Favorites",
+                                      note: "Adds the tab you are on to the Favorites.")
+                    PickedShortcutRow(sidebar: sidebar, which: .recentBack, label: "Previous Tab",
+                                      note: "Goes back to the tab you had in front before, in the same browser profile.")
+                    PickedShortcutRow(sidebar: sidebar, which: .recentForward, label: "Next Tab",
+                                      note: "Goes forward again after Previous Tab.")
                 }
             }
         } header: {
@@ -190,6 +204,14 @@ struct SidebarPage: View {
                     Text("Show a hidden sidebar at the screen's edge")
                     Text("Rest the pointer against the edge on the sidebar's side, also in full screen.")
                         .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                }
+            }
+            Toggle(isOn: $sidebar.newTabsFirst) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Open new tabs at the top")
+                    Text("A new tab goes under the pinned tabs, in the browser's tab order too. Links keep opening beside their page.")
+                        .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Toggle(isOn: $sidebar.switchToOpenTab) {
@@ -277,8 +299,89 @@ private struct SidebarBrowserRow: View {
     }
 }
 
+/// Safari's row: its extension comes with the app, so there is no helper to
+/// set up, only the extension to turn on in Safari Settings (a person's step:
+/// macOS lets no app do it).
+private struct SafariBrowserRow: View {
+    @ObservedObject private var tabs = TabsModel.shared
+    @ObservedObject private var sidebar = SidebarController.shared
+    @ObservedObject private var safari = SafariBridge.shared
+    let browser: Browser
+
+    var body: some View {
+        let connections = tabs.connections(browser)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: DS.Space.space3) {
+                Text(browser.name)
+                switch safari.state {
+                case .on: StatusBadge(text: "On", kind: .success, symbol: "checkmark")
+                case .off, .unknown: StatusBadge(text: "Off", kind: .neutral)
+                case .notFound: StatusBadge(text: "Not found", kind: .warning)
+                case .unsigned: StatusBadge(text: "Needs a signed betterlink", kind: .warning)
+                }
+                Spacer(minLength: 0)
+                Button("Open Safari Settings…") { safari.openSettings() }
+                    .disabled(safari.state == .unsigned)
+                Toggle("Attach to \(browser.name)", isOn: Binding(
+                    get: { sidebar.attachTo.contains(browser.bundleId) },
+                    set: { on in if on { sidebar.attachTo.insert(browser.bundleId) } else { sidebar.attachTo.remove(browser.bundleId) } }))
+                    .labelsHidden()
+                    .help("The sidebar attaches to \(browser.name)")
+                    .accessibilityLabel("Attach to \(browser.name)")
+            }
+            Text(safari.problem ?? safari.line(connected: connections.profiles.count, version: connections.profiles.first?.version))
+                .font(DS.TextStyle.caption)
+                .foregroundStyle(safari.problem != nil ? DS.Palette.warning : DS.Palette.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear { safari.refreshState() }
+    }
+}
+
 /// The shortcuts that visit the first nine Favorites: ⌘1 to ⌘9, the digits
 /// with other keys, off, or one picked for each Favorite.
+/// A shortcut that is none until picked (`PickedShortcut`): Command or
+/// Control with a key, working while a browser window with a sidebar is in front.
+private struct PickedShortcutRow: View {
+    @ObservedObject var sidebar: SidebarController
+    let which: PickedShortcut
+    let label: String
+    let note: String
+
+    var body: some View {
+        LabeledContent(label) {
+            VStack(alignment: .trailing, spacing: DS.Space.space1) {
+                HStack {
+                    KeyRecorder(current: sidebar.picked[which], prompt: "Use Command or Control with a key. Esc cancels.",
+                                check: check) { sidebar.picked[which] = $0 }
+                    if sidebar.picked[which] != nil {
+                        Button("Clear") { sidebar.picked[which] = nil }
+                            .accessibilityLabel("Clear the \(label) shortcut")
+                    }
+                }
+                Text(note + " None until you pick one.")
+                    .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let problem = sidebar.pickedProblems[which] {
+                    Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
+                }
+            }
+        }
+    }
+
+    /// Why `s` can't be the shortcut, or nil.
+    private func check(_ s: Shortcut) -> String? {
+        if !s.canVisitFavorite {
+            return s.modifiers & (Shortcut.command | Shortcut.control) == 0
+                ? "Add Command or Control: without one, the shortcut would type a character."
+                : "Every app needs that one. Pick another."
+        }
+        return which.problem(s, toggle: sidebar.shortcut, find: sidebar.findShortcut, favorites: sidebar.favoriteShortcuts,
+                             picked: sidebar.picked)
+    }
+}
+
 private struct FavoriteShortcutsRow: View {
     @ObservedObject var sidebar: SidebarController
     @ObservedObject private var pro = ProModel.shared

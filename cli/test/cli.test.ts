@@ -79,11 +79,26 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     expect(icon()).toEqual({ symbol: 'star.fill' })
     expect(run(d, 'sidebar', 'icon', 'clear', folder).code).toBe(0)
     expect(icon()).toBeUndefined()
-    // A saved link shows its site's icon, so it can't have one.
+    // A saved link takes one too, in place of its site's icon.
     const link = run(d, 'sidebar', 'add-link', '--url', 'https://example.com').json.id as string
-    expect(run(d, 'sidebar', 'icon', 'set', link, '--emoji', '🚀').code).not.toBe(0)
+    const linkIcon = () => run(d, 'sidebar', 'list').json[0].items.find((i: { id: string }) => i.id === link).icon
+    expect(run(d, 'sidebar', 'icon', 'set', link, '--emoji', '🧾').code).toBe(0)
+    expect(linkIcon()).toEqual({ emoji: '🧾' })
+    expect(run(d, 'sidebar', 'icon', 'clear', link).code).toBe(0)
+    expect(linkIcon()).toBeUndefined()
     const llms = spawnSync('bun', [bin, '--llms'], { encoding: 'utf8', env: { ...process.env, BETTERLINK_APP_BINARY: app } }).stdout
     for (const c of ['sidebar icon set', 'sidebar icon clear']) expect(llms).toContain(`betterlink ${c}`)
+  })
+
+  test("colors a folder's glyph and clears it", () => {
+    const d = home()
+    const folder = run(d, 'sidebar', 'add-folder', '--name', 'Docs').json.id as string
+    const color = () => run(d, 'sidebar', 'list').json[0].items[0].color
+    expect(run(d, 'sidebar', 'color', 'set', folder, '--color', 'green').code).toBe(0)
+    expect(color()).toBe('green')
+    expect(run(d, 'sidebar', 'color', 'set', folder, '--color', 'chartreuse').code).not.toBe(0)
+    expect(run(d, 'sidebar', 'color', 'clear', folder).code).toBe(0)
+    expect(color()).toBeUndefined()
   })
 
   test('opens and closes one folder, or every folder with --all', () => {
@@ -283,9 +298,9 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     expect(run(d, 'settings', 'set', '--show-log', 'off').code).toBe(0)
     expect(run(d, 'settings', 'get').json.showLog).toBe(false)
     expect(run(d, 'settings', 'set', '--show-log', 'false').code).not.toBe(0)
-    // Refused before anything is saved: no side but left and right, no Safari.
+    // Refused before anything is saved: no side but left and right, no Firefox.
     expect(run(d, 'sidebar', 'settings', 'set', '--side', 'auto').code).not.toBe(0)
-    expect(run(d, 'sidebar', 'settings', 'set', '--browsers', 'Safari').code).not.toBe(0)
+    expect(run(d, 'sidebar', 'settings', 'set', '--browsers', 'Firefox').code).not.toBe(0)
   })
 
   test('login set off sends enabled: false', () => {
@@ -553,15 +568,18 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     const d = home()
     const list = run(d, 'tabs', 'helpers').json.browsers
     for (const b of list) {
-      expect(['setUp', 'notSetUp', 'pointsElsewhere']).toContain(b.helper)
+      // Safari has no helper file: whether its extension (inside the app) is on.
+      if (b.bundleId === 'com.apple.Safari') expect(['on', 'off', 'notFound', 'unsigned']).toContain(b.helper)
+      else expect(['setUp', 'notSetUp', 'pointsElsewhere']).toContain(b.helper)
       // Which profiles have the Tabs extension connected, as the Sidebar page shows under the row.
       expect(['notRunning', 'none', 'connected', 'outdated']).toContain(b.extension)
       expect(Array.isArray(b.profiles)).toBe(true)
     }
     expect(run(d, 'tabs', 'setup', '--browser', 'No Such Browser').code).not.toBe(0)
-    expect(run(d, 'tabs', 'setup', '--browser', 'Safari').code).not.toBe(0)
+    expect(run(d, 'tabs', 'setup', '--browser', 'Firefox').code).not.toBe(0)
     // With a temporary settings folder it refuses a real browser too, before writing anything.
-    for (const b of list) {
+    // Safari writes nothing (it opens Safari Settings), so it isn't run here.
+    for (const b of list.filter((b: { bundleId: string }) => b.bundleId !== 'com.apple.Safari')) {
       const r = run(d, 'tabs', 'setup', '--browser', b.browser)
       expect(r.code).not.toBe(0)
       expect(r.stdout + r.stderr).toContain('BETTERLINK_HOME')

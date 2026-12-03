@@ -37,6 +37,7 @@ struct TourControlView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var sidebar = SidebarController.shared
     @ObservedObject private var tabs = TabsModel.shared
+    @ObservedObject private var safari = SafariBridge.shared
     @ObservedObject private var sync = SyncController.shared
     @ObservedObject private var updater = Updater.shared
     @StateObject private var dia = DiaAutomation()
@@ -69,7 +70,8 @@ struct TourControlView: View {
         trusted = WindowTracker.isTrusted
         if control == .askDiaAutomation { dia.check() }
         // Only the steps about the sidebar's browsers listen for them.
-        if control == .showExtension { tabs.start() }
+        if control == .showExtension || control == .safariExtension { tabs.start() }
+        if control == .safariExtension { safari.refreshState() }
     }
 
     // MARK: The row every control is drawn as
@@ -126,6 +128,7 @@ struct TourControlView: View {
             }
         case .sidebarBrowsers: sidebarBrowsers
         case .showExtension: showExtension
+        case .safariExtension: safariExtension
         case .allowAccessibility: allowAccessibility
         case .sidebarTheme:
             VStack(alignment: .leading, spacing: DS.Space.space3) {
@@ -136,6 +139,10 @@ struct TourControlView: View {
         case .switchToOpenTab:
             row("Bring an open tab forward for a link from another app.") {
                 toggle("Switch to a tab that has the link", $sidebar.switchToOpenTab).disabled(!ProModel.shared.isPro)
+            }
+        case .newTabsFirst:
+            row("Open new tabs under the pinned tabs, at the top of the list.") {
+                toggle("Open new tabs at the top", $sidebar.newTabsFirst)
             }
         case .chooseSyncFolder: chooseSyncFolder
         case .installCommand: installCommand
@@ -221,7 +228,8 @@ struct TourControlView: View {
 
     private var sidebarBrowsers: some View {
         VStack(alignment: .leading, spacing: DS.Space.space2) {
-            ForEach(model.browsers.filter(\.hostsSidebar)) { b in
+            // Safari has its own step (`safariExtension`): nothing to set up for it here.
+            ForEach(model.browsers.filter { $0.hostFolder != nil }) { b in
                 let state = tabs.state(b)
                 HStack(spacing: DS.Space.space3) {
                     Text(b.name)
@@ -264,6 +272,21 @@ struct TourControlView: View {
             Button("Show in Finder") { tabs.showExtensionFolder() }
                 .buttonStyle(.dsPrimary)
                 .disabled(tabs.extensionVersion == nil)
+        }
+    }
+
+    /// As Safari's row on the Sidebar page: only a person can turn the
+    /// extension on, so this opens Safari Settings where they do.
+    private var safariExtension: some View {
+        let safariBrowser = Browser.known(bundleId: Browser.safariBundleId)!
+        let c = tabs.connections(safariBrowser)
+        return row(safari.problem ?? safari.line(connected: c.profiles.count, version: c.profiles.first?.version)) {
+            Button("Open Safari Settings…") { safari.openSettings() }
+                .buttonStyle(.dsPrimary)
+                .disabled(safari.state == .unsigned)
+            toggle("Attach to Safari", Binding(
+                get: { sidebar.attachTo.contains(Browser.safariBundleId) },
+                set: { on in if on { sidebar.attachTo.insert(Browser.safariBundleId) } else { sidebar.attachTo.remove(Browser.safariBundleId) } }))
         }
     }
 
@@ -338,9 +361,16 @@ struct TourControlView: View {
         case .openAtLogin:
             return on(model.opensAtLogin)
         case .tabsHelper:
-            return on(model.browsers.contains { tabs.state($0) == .installed }, "Set up", "Not set up")
+            return on(model.browsers.contains { $0.hostFolder != nil && tabs.state($0) == .installed }, "Set up", "Not set up")
         case .tabsExtension:
             return on(!tabs.sessions.isEmpty, "Connected", "Not connected")
+        case .safariExtension:
+            switch safari.state {
+            case .on: return StatusBadge(text: "On", kind: .success, symbol: "checkmark")
+            case .off, .unknown: return StatusBadge(text: "Off", kind: .neutral)
+            case .notFound: return StatusBadge(text: "Not found", kind: .warning)
+            case .unsigned: return StatusBadge(text: "Needs a signed betterlink", kind: .warning)
+            }
         case .accessibility:
             return on(trusted, "Allowed", "Not allowed yet")
         case .sidebar:

@@ -42,12 +42,19 @@ PERMISSIONS = {
                    "anchors": ["Privacy_Automation"]},
     "native-messaging": {"source": [r"NativeMessagingHosts"]},
     "browser-extension": {"source": [r"chrome://extensions"]},
+    # Safari's Tabs extension rides in the app; a person turns it on and
+    # gives it the websites in Safari Settings, which the app opens.
+    "safari-extension": {"source": [r"showPreferencesForExtension"]},
     "files-and-folders": {"source": [r"\bNS(Open|Save)Panel\("]},
 }
 # What the Tabs extension asks the browser for (browser-extension/manifest.json).
 # The browser shows these when the extension is added, and asks again when one
 # is added later, so the step that has people add it says what it can see.
 EXTENSION_ASKS = {"tabs", "tabGroups", "nativeMessaging", "favicon", "storage"}
+# The same for Safari's copy (browser-extension/safari/manifest.json): Safari
+# asks for the websites ("<all_urls>": every tab's address and title) when the
+# extension is turned on, so the step that covers safari-extension says so.
+SAFARI_EXTENSION_ASKS = {"tabs", "nativeMessaging", "storage", "<all_urls>"}
 # Things macOS asks a person about that betterlink doesn't use today. One of
 # these appearing in the source means a new prompt: give it an entry above and
 # a step in Tour/tour.json.
@@ -70,6 +77,8 @@ SILENT_ENTITLEMENTS = {
     "com.apple.security.cs.allow-jit",
     "com.apple.security.cs.allow-unsigned-executable-memory",
     "com.apple.security.cs.disable-executable-page-protection",
+    # Safari's app extension: the sandbox Safari requires of it.
+    "com.apple.security.app-sandbox",
 }
 # The controls a setting is changed with. Each one's binding is a setting.
 SETTING_CONTROLS = {
@@ -407,6 +416,18 @@ def app_permissions():
     for gone in sorted(EXTENSION_ASKS - asks):
         problem(f"EXTENSION_ASKS in scripts/gen-tour.py lists {gone!r}, which browser-extension/manifest.json no longer asks for. Remove it, "
                 "and anything the step says about it.")
+    try:
+        safari = json.loads(read(ROOT / "browser-extension/safari/manifest.json"))
+    except json.JSONDecodeError as e:
+        fatal(f"browser-extension/safari/manifest.json isn't valid JSON: {e}")
+    safari_asks = set()
+    for key in ("permissions", "optional_permissions", "host_permissions", "optional_host_permissions"):
+        safari_asks |= set(safari.get(key, []))
+    for extra in sorted(safari_asks - SAFARI_EXTENSION_ASKS):
+        problem(f"browser-extension/safari/manifest.json now asks Safari for {extra!r}. Say what it is for in the step that covers the "
+                "safari-extension permission, then add it to SAFARI_EXTENSION_ASKS in scripts/gen-tour.py.")
+    for gone in sorted(SAFARI_EXTENSION_ASKS - safari_asks):
+        problem(f"SAFARI_EXTENSION_ASKS in scripts/gen-tour.py lists {gone!r}, which browser-extension/safari/manifest.json no longer asks for.")
     for what, pattern in NOT_ASKED_TODAY.items():
         for path, text in sources:
             if re.search(pattern, text):

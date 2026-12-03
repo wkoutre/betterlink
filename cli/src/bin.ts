@@ -391,6 +391,9 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         .describe("Points for every window's sidebar: 56 for icons only, or 200 to 440 (dragging an edge sets one window's)"),
       takeOverTabs: onOff("switch the browser's own tab strip to its collapsed vertical tabs").optional(),
       peekOnEdge: onOff("bring a hidden or full-screen window's sidebar over the page while the pointer rests against the screen's edge on its side").optional(),
+      newTabsFirst: onOff(
+        'a tab you open as a new tab (⌘T, the browser\'s +, the sidebar\'s New Tab field) moves to the top of the list, under the pinned tabs, in the browser\'s order too (off by default)',
+      ).optional(),
       switchToOpenTab: onOff(
         'a link from another app whose page is already open in the profile it goes to switches to that tab (needs the Tabs extension there; off by default)',
       ).optional(),
@@ -403,6 +406,22 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         .describe(
           'Shortcuts that visit the first nine Favorites while a browser window with a sidebar is in front: "cmd" (⌘1 to ⌘9, the default), other keys to hold with the digits ("ctrl+opt"), "off", or up to nine comma-separated shortcuts ("cmd+1,none,ctrl+opt+k")',
         ),
+      saveTabShortcut: z
+        .string()
+        .optional()
+        .describe(
+          'Adds the tab you are on to the Favorites while a browser window with a sidebar is in front: Command or Control with a key ("cmd+d"), or "none" (the default)',
+        ),
+      recentBackShortcut: z
+        .string()
+        .optional()
+        .describe(
+          'Previous Tab: back to the tab the browser profile in front had before. Command or Control with a key ("ctrl+j"), or "none" (the default)',
+        ),
+      recentForwardShortcut: z
+        .string()
+        .optional()
+        .describe('Next Tab: forward again after Previous Tab. Command or Control with a key, or "none" (the default)'),
     }),
     run: (c) => {
       const o = c.options
@@ -413,21 +432,26 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         width: o.width,
         takeOverTabs: o.takeOverTabs && isOn(o.takeOverTabs),
         peekOnEdge: o.peekOnEdge && isOn(o.peekOnEdge),
+        newTabsFirst: o.newTabsFirst && isOn(o.newTabsFirst),
         switchToOpenTab: o.switchToOpenTab && isOn(o.switchToOpenTab),
         browsers: o.browsers?.split(',').map((b) => b.trim()).filter(Boolean),
         shortcut: o.shortcut,
         findShortcut: o.findShortcut,
         favoriteShortcuts: o.favoriteShortcuts,
+        saveTabShortcut: o.saveTabShortcut,
+        recentBackShortcut: o.recentBackShortcut,
+        recentForwardShortcut: o.recentForwardShortcut,
       })
     },
   })
 
 const sidebarIcon = Cli.create('icon', {
-  description: "A folder's icon, shown in place of the folder glyph: an emoji, or a built-in symbol (synced with the folder)",
+  description:
+    "An icon of your choosing for a folder (in place of the folder glyph) or a Favorite or saved link (in place of its site's icon): an emoji, or a built-in symbol (synced with it)",
 })
   .command('set', {
-    description: 'Give a folder an emoji or a built-in symbol (give one of --emoji and --symbol)',
-    args: z.object({ id: z.string().describe('Folder id from sidebar list') }),
+    description: 'Give a folder, Favorite or saved link an emoji or a built-in symbol (give one of --emoji and --symbol)',
+    args: z.object({ id: z.string().describe('Folder, Favorite or saved link id from sidebar list') }),
     options: z.object({
       emoji: z.string().optional().describe('One emoji, such as 📚'),
       symbol: z.string().optional().describe('A built-in symbol\'s name, such as star.fill or folder.badge.person.crop (the SF Symbols app lists them)'),
@@ -436,10 +460,29 @@ const sidebarIcon = Cli.create('icon', {
     run: (c) => core('sidebar.folders.icon', { id: c.args.id, ...c.options }),
   })
   .command('clear', {
-    description: "Take a folder's icon away, so it shows the folder glyph again",
-    args: z.object({ id: z.string().describe('Folder id from sidebar list') }),
+    description: "Take the icon away: a folder shows the folder glyph again, a link its site's icon",
+    args: z.object({ id: z.string().describe('Folder, Favorite or saved link id from sidebar list') }),
     options: z.object(sidebarProfileOption),
     run: (c) => core('sidebar.folders.icon', { id: c.args.id, profile: c.options.profile, clear: true }),
+  })
+
+// Chrome's tab group colors: a tab group's, and a sidebar folder's.
+const groupColor = z.enum(['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'])
+
+const sidebarColor = Cli.create('color', {
+  description: "A folder's color, one of Chrome's tab group colors, on its glyph (synced with the folder)",
+})
+  .command('set', {
+    description: "Color a folder's glyph; it is drawn as dark or light as reads on the sidebar",
+    args: z.object({ id: z.string().describe('Folder id from sidebar list') }),
+    options: z.object({ color: groupColor, ...sidebarProfileOption }),
+    run: (c) => core('sidebar.folders.color', { id: c.args.id, ...c.options }),
+  })
+  .command('clear', {
+    description: "Take a folder's color away",
+    args: z.object({ id: z.string().describe('Folder id from sidebar list') }),
+    options: z.object(sidebarProfileOption),
+    run: (c) => core('sidebar.folders.color', { id: c.args.id, profile: c.options.profile, clear: true }),
   })
 
 const sidebar = Cli.create('sidebar', {
@@ -507,6 +550,7 @@ const sidebar = Cli.create('sidebar', {
     run: (c) => core('sidebar.items.expand', { id: c.args.id, all: c.options.all, profile: c.options.profile, expanded: isOn(c.options.open) }),
   })
   .command(sidebarIcon)
+  .command(sidebarColor)
   .command('import', {
     description: 'Import bookmarks (into one closed folder) or Arc\'s sidebar (each Space becomes a Sidebar Profile)',
     options: z.object({
@@ -542,7 +586,6 @@ const groupId = z.object({
   group: z.number().int().describe('Group id from tabs list'),
   browser: z.string().optional().describe('Only when two browsers have a group with this id'),
 })
-const groupColor = z.enum(['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'])
 const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the betterlink Tabs extension: list, open, close, move and more' })
   .command('list', { description: 'Every connected browser window and its tabs', run: () => core('tabs.list') })
   .command('extension', {
@@ -550,12 +593,12 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
     run: () => core('tabs.extension'),
   })
   .command('helpers', {
-    description: 'Each installed browser the sidebar can attach to, whether its tab helper is set up, and which of its profiles have the Tabs extension connected',
+    description: "Each installed browser the sidebar can attach to, whether its tab helper is set up (for Safari, whether its extension is on), and which of its profiles have the Tabs extension connected",
     run: () => core('tabs.helper.list'),
   })
   .command('setup', {
     description:
-      "Set up a browser's tab helper: writes one file into the browser's NativeMessagingHosts folder (for Brave and Dia, into Chrome's too, which they read) so it can start betterlink's helper (the Sidebar page's Set Up)",
+      "Set up a browser's tab helper: writes one file into the browser's NativeMessagingHosts folder (for Brave and Dia, into Chrome's too, which they read) so it can start betterlink's helper (the Sidebar page's Set Up). For Safari it opens Safari Settings at the betterlink Tabs extension, which only you can turn on",
     options: z.object({
       browser: z.string().describe('Browser name ("Google Chrome") or bundle id, from tabs helpers'),
       remove: onOff('remove the file instead (the Sidebar page\'s Uninstall)').optional(),
@@ -603,6 +646,12 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
   })
   .command('mute', { description: 'Mute a tab, or several with --tabs', options: tabIds, run: (c) => core('tabs.mute', { ...severalTabs(c.options), muted: true }) })
   .command('unmute', { description: 'Unmute a tab, or several with --tabs', options: tabIds, run: (c) => core('tabs.mute', { ...severalTabs(c.options), muted: false }) })
+  .command('rename', {
+    description:
+      "Give a tab a name the sidebar shows in place of the page's title, until the tab closes (the tab menu's Rename Tab). The browser never hears of it; tabs list shows it as name",
+    options: tabId.extend({ name: z.string().describe('The name; "" shows the page\'s title again') }),
+    run: (c) => core('tabs.rename', c.options),
+  })
   .command('duplicate', { description: 'Open the same page in a second tab', options: tabId, run: (c) => core('tabs.duplicate', c.options) })
   .command('reload', { description: 'Reload a tab, or several with --tabs', options: tabIds, run: (c) => core('tabs.reload', severalTabs(c.options)) })
   .command('navigate', {
