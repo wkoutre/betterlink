@@ -152,6 +152,10 @@ struct TourControlView: View {
                                               : "config.ts opens in your editor.") {
                 Button(model.configStatus == .absent ? "Create config.ts" : "Open in Editor") { model.editConfig() }
             }
+        case .usageStats:
+            row("Send one anonymous note a day. Turn it off and nothing is sent.") {
+                toggle("Share anonymous usage stats", $model.sharesUsageStats)
+            }
         case .automaticUpdates:
             if updater.isAvailable {
                 VStack(alignment: .leading, spacing: DS.Space.space2) {

@@ -124,6 +124,29 @@
       ]
     },
     {
+      "id": "usage-stats",
+      "title": "Usage stats",
+      "summary": "One anonymous note a day, and how to turn it off.",
+      "symbol": "chart.bar.xaxis",
+      "tile": "tileNeutral",
+      "tier": "essential",
+      "page": "general",
+      "steps": [
+        {
+          "id": "usage-stats",
+          "revision": 1,
+          "title": "Anonymous usage stats, your choice",
+          "body": "Once a day betterlink sends one anonymous note: its version, the macOS version, which features are on, and counts rounded into ranges. Never a link, a page title, a profile name or anything about you. It shows what to fix next. Turn it off here, or later on the General page.",
+          "control": "usageStats",
+          "cli": "betterlink analytics set --enabled off",
+          "covers": {
+            "commands": ["analytics"],
+            "settings": ["Pages.model.sharesUsageStats"]
+          }
+        }
+      ]
+    },
+    {
       "id": "modifier-keys",
       "title": "Modifier keys",
       "summary": "Hold keys while you click to pick a profile for one link.",

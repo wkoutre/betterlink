@@ -298,6 +298,19 @@ const updates = Cli.create('updates', { description: 'Automatic updates (this Ma
     }),
   })
 
+const analytics = Cli.create('analytics', {
+  description: 'Anonymous usage stats: one note a day with the version, macOS and which features are on (this Mac only; on by default)',
+})
+  .command('get', {
+    description: 'Show whether usage stats are on, whether this build sends them, and every field the note carries',
+    run: () => core('analytics.get'),
+  })
+  .command('set', {
+    description: 'Turn anonymous usage stats on or off. Off stops them at once and forgets this Mac\'s random id',
+    options: z.object({ enabled: onOff('send one anonymous note a day') }),
+    run: (c) => core('analytics.set', { enabled: isOn(c.options.enabled) }),
+  })
+
 // The sidebar's saved things (sidebar.json): Sidebar Profiles, Favorites,
 // folders, saved links, which browser profile shows which, imports. Ids come
 // from `sidebar list`; the first 4+ characters of an id are enough.
@@ -879,6 +892,7 @@ export const cli = Cli.create('betterlink', {
   .command(toast)
   .command(textSize)
   .command(updates)
+  .command(analytics)
   .command(sidebar)
   .command(tabs)
   .command(sync)

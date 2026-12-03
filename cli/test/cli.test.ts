@@ -37,7 +37,7 @@ function chromium(dir: string): string {
 describe.skipIf(!existsSync(app))('betterlink CLI', () => {
   test('lists every command for agents, and has no update command', () => {
     const r = spawnSync('bun', [bin, '--llms'], { encoding: 'utf8', env: { ...process.env, BETTERLINK_APP_BINARY: app } })
-    for (const c of ['rules add', 'rules move', 'keys add', 'keys remove', 'fallback set', 'profiles import', 'config check', 'folder set', 'login set', 'menu-bar set', 'toast set', 'text-size set', 'updates set', 'folder reset', 'default-browser set', 'test']) {
+    for (const c of ['rules add', 'rules move', 'keys add', 'keys remove', 'fallback set', 'profiles import', 'config check', 'folder set', 'login set', 'menu-bar set', 'toast set', 'text-size set', 'updates set', 'analytics set', 'folder reset', 'default-browser set', 'test']) {
       expect(r.stdout).toContain(`betterlink ${c}`)
     }
     const help = spawnSync('bun', [bin, '--help'], { encoding: 'utf8' }).stdout
@@ -387,6 +387,20 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     expect(run(d, 'text-size', 'get').json).toMatchObject({ size: 'larger', points: 16, sizes: ['small', 'default', 'large', 'larger', 'largest'] })
     // Another settings folder has its own.
     expect(run(home(), 'text-size', 'get').json).toMatchObject({ size: 'default' })
+  })
+
+  test('analytics: on by default, never sent from a test folder, turned off per settings folder', () => {
+    const d = home()
+    const get = run(d, 'analytics', 'get')
+    expect(get.code).toBe(0)
+    expect(get.json).toMatchObject({ enabled: true, sending: false })
+    expect(get.json.fields).toContain('app.version')
+    const off = run(d, 'analytics', 'set', '--enabled', 'off')
+    expect(off.code).toBe(0)
+    expect(off.json).toMatchObject({ enabled: false, sending: false })
+    expect(run(d, 'analytics', 'get').json).toMatchObject({ enabled: false })
+    // Another settings folder has its own.
+    expect(run(home(), 'analytics', 'get').json).toMatchObject({ enabled: true })
   })
 
   test('updates set off sends automatic: false', () => {

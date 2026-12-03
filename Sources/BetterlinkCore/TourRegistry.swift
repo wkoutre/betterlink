@@ -11,6 +11,7 @@ public enum TourControl: String, CaseIterable, Sendable {
     case browserData
     case fallbackPicker
     case firstRule
+    case usageStats
     case editKeys
     case linkToast
     case showLog
@@ -59,8 +60,8 @@ public enum TourTile: String, CaseIterable, Sendable {
     case accent
     case success
     case coral
-    case tileInk
     case tileNeutral
+    case tileInk
     case tileTeal
     case tileViolet
 }
@@ -117,6 +118,16 @@ public enum TourRegistry {
                      changed: "Link Rules now lists the profiles that have rules. Click one to see and edit only its rules, with a note wherever a rule for another profile is checked first.", symbol: "arrow.triangle.branch",
                      status: nil, control: .firstRule, requires: nil,
                      cli: "betterlink rules add --kind domain --pattern example.com --profile Work", cliWhy: nil),
+        ]),
+        TourTopic(id: "usage-stats", title: "Usage stats",
+                  summary: "One anonymous note a day, and how to turn it off.",
+                  symbol: "chart.bar.xaxis", tile: .tileNeutral, tier: .essential, page: "general", steps: [
+            TourStep(id: "usage-stats", revision: 1,
+                     title: "Anonymous usage stats, your choice",
+                     body: "Once a day betterlink sends one anonymous note: its version, the macOS version, which features are on, and counts rounded into ranges. Never a link, a page title, a profile name or anything about you. It shows what to fix next. Turn it off here, or later on the General page.",
+                     changed: nil, symbol: "chart.bar.xaxis",
+                     status: nil, control: .usageStats, requires: nil,
+                     cli: "betterlink analytics set --enabled off", cliWhy: nil),
         ]),
         TourTopic(id: "modifier-keys", title: "Modifier keys",
                   summary: "Hold keys while you click to pick a profile for one link.",
