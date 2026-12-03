@@ -241,6 +241,16 @@ public enum TourRegistry {
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink tabs save 12,34 --folder \"Read later\"", cliWhy: nil),
         ]),
+        TourTopic(id: "sidebar-reach", title: "The sidebar out of the way",
+                  summary: "Keep it hidden and still reach it.",
+                  symbol: "sidebar.right", tile: .tileTeal, tier: .more, page: "tabs", steps: [
+            TourStep(id: "sidebar-edge", revision: 1,
+                     title: "Bring a hidden sidebar back for a moment",
+                     body: "When the sidebar is hidden, or the window is in full screen, rest the pointer against the screen's edge on the sidebar's side and it slides in over the page. Move away and it slides out again; the window keeps its size. This works where the window reaches that edge of the screen.",
+                     changed: nil, symbol: "sidebar.right",
+                     status: nil, control: nil, requires: .sidebarBrowser,
+                     cli: "betterlink sidebar settings set --peekOnEdge off", cliWhy: nil),
+        ]),
         TourTopic(id: "sidebar-theme", title: "Sidebar themes",
                   summary: "A color, opacity and blur for each Sidebar Profile.",
                   symbol: "paintpalette", tile: .tileViolet, tier: .more, page: "tabs", steps: [

@@ -193,7 +193,7 @@ struct SidebarView: View {
                     // app): the list lets go of it as Escape does, so no cursor
                     // ring stays on a row the keys no longer reach.
                     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
-                        if listFocused, let panel = sidebar.panel, (note.object as? NSWindow) === panel { listFocused = false }
+                        if listFocused, let panel = sidebar.shownPanel, (note.object as? NSWindow) === panel { listFocused = false }
                     }
                     .onChange(of: rows) { old, new in
                         cursor = SidebarRows.keep(cursor, from: old, to: new)
@@ -707,10 +707,10 @@ struct SidebarView: View {
     private func focusNameField() {
         func attempt(last: Bool) {
             guard renaming != nil else { return }
-            if let panel = sidebar.panel, !panel.isKeyWindow { panel.makeKey() }
+            if let panel = sidebar.shownPanel, !panel.isKeyWindow { panel.makeKey() }
             if !nameFocused {
                 nameFocused = true
-            } else if last, !(sidebar.panel?.firstResponder is NSTextView) {
+            } else if last, !(sidebar.shownPanel?.firstResponder is NSTextView) {
                 // Set, and it did not take: SwiftUI moves the focus only on a change.
                 nameFocused = false
                 DispatchQueue.main.async { nameFocused = true }
@@ -764,10 +764,10 @@ struct SidebarView: View {
     private func focusIconField() {
         func attempt(last: Bool) {
             guard iconEditing != nil else { return }
-            if let panel = sidebar.panel, !panel.isKeyWindow { panel.makeKey() }
+            if let panel = sidebar.shownPanel, !panel.isKeyWindow { panel.makeKey() }
             if !iconFocused {
                 iconFocused = true
-            } else if last, !(sidebar.panel?.firstResponder is NSTextView) {
+            } else if last, !(sidebar.shownPanel?.firstResponder is NSTextView) {
                 // Set, and it did not take: SwiftUI moves the focus only on a change.
                 iconFocused = false
                 DispatchQueue.main.async { iconFocused = true }
@@ -1422,18 +1422,18 @@ struct SidebarView: View {
     /// panel, and the panel is the key window. (The focus state alone also
     /// holds a focus that was set and did not take.)
     private var newTabHasKeyboard: Bool {
-        guard newTabFocused, let panel = sidebar.panel, panel.isKeyWindow else { return false }
+        guard newTabFocused, let panel = sidebar.shownPanel, panel.isKeyWindow else { return false }
         return newTabEditor != nil
     }
 
     /// The field editor of the field being edited in this panel.
     private var newTabEditor: NSTextView? {
-        (sidebar.panel?.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0 : nil }
+        (sidebar.shownPanel?.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0 : nil }
     }
 
     /// For trace.log (BETTERLINK_TRACE=1).
     private var newTabTrace: String {
-        let panel = sidebar.panel
+        let panel = sidebar.shownPanel
         return "focused \(newTabFocused), panel key \(panel?.isKeyWindow ?? false), first responder \(panel?.firstResponder.map { String(describing: type(of: $0)) } ?? "none")"
     }
 
@@ -1458,7 +1458,7 @@ struct SidebarView: View {
             did = last ? "gave up" : "focus on its way"
             // It had the keyboard, so its panel was the key window: again now
             // (the panel never activates betterlink, so nothing else changes).
-            if let panel = sidebar.panel, !panel.isKeyWindow { panel.makeKey(); did = "panel made key" }
+            if let panel = sidebar.shownPanel, !panel.isKeyWindow { panel.makeKey(); did = "panel made key" }
             if !newTabFocused {
                 newTabFocused = true
                 did = "focus set"
@@ -1487,7 +1487,7 @@ struct SidebarView: View {
         downKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
             // Only this panel's own field (other windows have theirs), and not
             // while an input method is choosing among candidates.
-            guard e.specialKey == .downArrow, let panel = sidebar.panel, e.window === panel,
+            guard e.specialKey == .downArrow, let panel = sidebar.shownPanel, e.window === panel,
                   (e.window?.firstResponder as? NSTextView)?.hasMarkedText() == false,
                   e.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) else { return e }
             listFocused = true

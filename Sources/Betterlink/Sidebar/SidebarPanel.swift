@@ -112,12 +112,20 @@ final class SidebarPanel: NSPanel {
     /// among the normal windows beside its browser window (SidebarPresence).
     static let collection: NSWindow.CollectionBehavior = [.transient, .fullScreenNone, .ignoresCycle]
 
-    init(contentView content: NSView) {
+    /// Over the page (SidebarPeek): it comes to the Space in front, the
+    /// full-screen one too, and floats over its browser window there.
+    static let peekCollection: NSWindow.CollectionBehavior = [.transient, .fullScreenAuxiliary, .moveToActiveSpace, .ignoresCycle]
+
+    /// Over the page rather than beside its window (SidebarPeek): where it
+    /// rests, and the side it slides in from as it fades in and out.
+    var peekRest: (frame: CGRect, side: SidebarSide)?
+
+    init(contentView content: NSView, peek: Bool = false) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 280, height: 600),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         // Among the other windows, next to its browser window, never floating
         // over them (SidebarPresence says where).
-        level = .normal
+        level = peek ? .floating : .normal
         hidesOnDeactivate = false
         // Hiding betterlink's own window leaves the sidebars with their browsers.
         canHide = false
@@ -130,7 +138,7 @@ final class SidebarPanel: NSPanel {
         hasShadow = false
         // Our slide and fade are the only motion; no system fade on close.
         animationBehavior = .none
-        collectionBehavior = Self.collection
+        collectionBehavior = peek ? Self.peekCollection : Self.collection
         watchMenus()
 
         effect.material = .sidebar
@@ -435,6 +443,10 @@ final class SidebarPanel: NSPanel {
     private func step() {
         let t = Self.now
         alphaValue = fade.alpha(at: t)
+        // Over the page it slides as it fades: from just past its window's edge.
+        if let r = peekRest {
+            setFrameOrigin(SidebarPeek.slid(r.frame, side: r.side, by: SidebarPeek.slide * (1 - alphaValue)).origin)
+        }
         guard fade.done(at: t) else { return }
         fade.settle(at: t)
         fadeTimer?.invalidate(); fadeTimer = nil
