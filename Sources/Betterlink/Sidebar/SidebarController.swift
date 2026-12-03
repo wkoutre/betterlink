@@ -104,7 +104,7 @@ final class SidebarController: ObservableObject {
         enabled = defaults.bool(forKey: "sidebar.enabled")
         side = SidebarSide(rawValue: defaults.string(forKey: "sidebar.side") ?? "") ?? .right
         let w = defaults.double(forKey: "sidebar.width")
-        width = w >= 200 ? w : 280
+        width = SidebarGeometry.allows(w) ? w : 280
         memory = defaults.data(forKey: "sidebar.fitMemory").flatMap { try? JSONDecoder().decode(FitMemory.self, from: $0) } ?? FitMemory()
         chosen = defaults.data(forKey: "sidebar.windowMemory").flatMap { try? JSONDecoder().decode(WindowMemory.self, from: $0) } ?? WindowMemory()
         let alive = WindowServer.all()
@@ -188,7 +188,7 @@ final class SidebarController: ObservableObject {
             setCollapsed(defaults.bool(forKey: "sidebar.collapsed"))
         }
         let w = defaults.double(forKey: "sidebar.width")
-        if defaults.bool(forKey: "sidebar.widthForAll"), w >= 200 {
+        if defaults.bool(forKey: "sidebar.widthForAll"), SidebarGeometry.allows(w) {
             defaults.removeObject(forKey: "sidebar.widthForAll")
             width = w
             chosen.forgetWidths()

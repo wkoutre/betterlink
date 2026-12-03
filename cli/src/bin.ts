@@ -384,7 +384,11 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
       enabled: onOff('the sidebar').optional(),
       shown: onOff('show it in every window, or hide it and give the windows their space back (the shortcut does one window)').optional(),
       side: z.enum(['left', 'right']).optional(),
-      width: z.number().min(200).max(440).optional().describe("Points, 200 to 440, for every window's sidebar (dragging an edge sets one window's)"),
+      width: z
+        .number()
+        .refine((w) => w === 56 || (w >= 200 && w <= 440), { message: 'width is 56 (icons only) or 200 to 440' })
+        .optional()
+        .describe("Points for every window's sidebar: 56 for icons only, or 200 to 440 (dragging an edge sets one window's)"),
       takeOverTabs: onOff("switch the browser's own tab strip to its collapsed vertical tabs").optional(),
       peekOnEdge: onOff("bring a hidden or full-screen window's sidebar over the page while the pointer rests against the screen's edge on its side").optional(),
       switchToOpenTab: onOff(
@@ -533,6 +537,12 @@ const severalTabs = (o: { tab?: number; tabs?: string; browser?: string }) => ({
   tabs: o.tabs === undefined ? undefined : tabList(o.tabs),
   browser: o.browser,
 })
+// Chrome's tab groups (Tabs extension 0.4 and later).
+const groupId = z.object({
+  group: z.number().int().describe('Group id from tabs list'),
+  browser: z.string().optional().describe('Only when two browsers have a group with this id'),
+})
+const groupColor = z.enum(['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'])
 const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the betterlink Tabs extension: list, open, close, move and more' })
   .command('list', { description: 'Every connected browser window and its tabs', run: () => core('tabs.list') })
   .command('extension', {
@@ -609,6 +619,41 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
       to: z.string().describe('The profile as tabs list names it ("Work (Google Chrome)"), or a profile or browser name'),
     }),
     run: (c) => core('tabs.send', c.options),
+  })
+  .command('group', {
+    description: "Put tabs in a tab group: one that exists (--group), or a new one, named and colored when given (the tab menu's Add to Group)",
+    options: tabIds.extend({
+      group: z.number().int().optional().describe('Group id from tabs list; leave out for a new group'),
+      title: z.string().optional().describe("A new group's name"),
+      color: groupColor.optional().describe("A new group's color"),
+    }),
+    run: (c) => core('tabs.group', { ...severalTabs(c.options), group: c.options.group, title: c.options.title, color: c.options.color }),
+  })
+  .command('ungroup', {
+    description: "Take tabs out of their tab groups (the tab menu's Remove from Group; a group's Ungroup with all its tabs)",
+    options: tabIds,
+    run: (c) => core('tabs.ungroup', severalTabs(c.options)),
+  })
+  .command('group-set', {
+    description: "Rename, recolor, collapse or expand a tab group, in the browser too (the group's Rename Group, Color and Collapse Group)",
+    options: groupId.extend({
+      title: z.string().optional(),
+      color: groupColor.optional(),
+      collapsed: onOff('collapse the group, or expand it').optional(),
+    }),
+    run: (c) => core('tabs.group-set', {
+      group: c.options.group,
+      browser: c.options.browser,
+      title: c.options.title,
+      color: c.options.color,
+      collapsed: c.options.collapsed === undefined ? undefined : isOn(c.options.collapsed),
+    }),
+  })
+  .command('group-close', { description: "Close a tab group's tabs (the group's Close Group)", options: groupId, run: (c) => core('tabs.group-close', c.options) })
+  .command('group-save', {
+    description: "Save a tab group's pages in a new folder named after it (the group's Save Group as Folder). The tabs stay open, as the folder's links' tabs",
+    options: groupId.extend({ ...whereOptions, ...sidebarProfileOption }),
+    run: (c) => core('tabs.group-save', c.options),
   })
   .command('close-others', {
     description: "Close the window's other tabs (saved links' tabs stay open)",
