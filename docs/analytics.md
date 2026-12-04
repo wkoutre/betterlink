@@ -43,7 +43,7 @@ To [TelemetryDeck](https://telemetrydeck.com), a privacy-focused analytics servi
 - When usage stats are off.
 - Before the tour's usage stats step has been seen: on a new Mac, until the first run is finished or skipped; on a Mac that had betterlink before stats existed, until What's New is shown or dismissed.
 - When `BETTERLINK_HOME` is set (tests and development).
-- In a build without a TelemetryDeck app ID (`BetterlinkTelemetryDeckAppID` in Info.plist), which includes builds from source unless you add one.
+- In a build without a TelemetryDeck app ID (`BetterlinkTelemetryDeckAppID` in Info.plist). `make build` and `make install` blank it, as they blank the update key, so only release builds send.
 
 A copy running from outside `/Applications` (a development build, or one still in Downloads) marks its notes as test data, so they are kept out of the real numbers.
 
