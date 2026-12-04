@@ -1,0 +1,131 @@
+import Foundation
+
+/// "Ask where": hold the chosen keys while clicking a link in another app and,
+/// instead of opening at once, betterlink shows a small panel with the link
+/// and where it can go: open it where it would have gone, open it in another
+/// Sidebar Profile's browser profile, or save it to a folder there and open it.
+/// Like Arc's Little Arc, without a web view: pages still open in the browser.
+///
+/// Off until keys are chosen. Kept per Mac in UserDefaults, like the link
+/// toast: which keys are free depends on what else this Mac runs. The held
+/// keys must match exactly, as for the Modifier Keys, and these are checked
+/// first: holding them is a request to choose.
+public enum AskWhere {
+    public static let keysKey = "askWhere.keys"
+
+    /// The keys that ask, or [] when it is off.
+    public static func keys(in defaults: UserDefaults) -> ModifierKeys {
+        (defaults.array(forKey: keysKey) as? [String]).flatMap { ModifierKeys(names: $0) } ?? []
+    }
+
+    public static func setKeys(_ keys: ModifierKeys, in defaults: UserDefaults) {
+        if keys.isEmpty { defaults.removeObject(forKey: keysKey) } else { defaults.set(keys.names, forKey: keysKey) }
+    }
+
+    /// What the General page offers: two keys each, none of them ⌘-only
+    /// clicks some apps use for themselves.
+    public static let presets: [ModifierKeys] = [
+        [.option, .shift], [.control, .option], [.control, .shift], [.option, .command], [.shift, .command], [.control, .command],
+    ]
+
+    /// Whether a link that arrived with `held` keys asks where to go.
+    public static func asks(held: ModifierKeys, keys: ModifierKeys) -> Bool { !keys.isEmpty && held == keys }
+
+    /// Why `keys` can't ask, or nil when they can. A single key is refused:
+    /// Shift or Command alone is held for other reasons when a link is
+    /// clicked (Command-click opens in the background in many apps).
+    public static func problem(_ keys: ModifierKeys, modifierRules: [ModifierRule]) -> String? {
+        if keys.isEmpty { return nil }
+        if ModifierKeys.ordered.filter({ keys.contains($0.key) }).count < 2 {
+            return "Use two keys or more: one key alone is held for other reasons when a link is clicked."
+        }
+        if modifierRules.contains(where: { $0.keys == keys }) {
+            return "Holding \(keys.symbols) already opens links in a profile (Modifier Keys)."
+        }
+        return nil
+    }
+
+    /// One place the panel offers.
+    public struct Choice: Equatable, Identifiable, Sendable {
+        public enum Kind: Equatable, Sendable {
+            /// Open where the link would have gone without the keys.
+            case open
+            /// Open in a Sidebar Profile's browser profile.
+            case sidebarProfile(UUID)
+            /// Save to this folder of that Sidebar Profile, then open in its browser profile.
+            case folder(profile: UUID, folder: UUID)
+        }
+
+        public var kind: Kind
+        /// "Open", "Work", "Reading › Later".
+        public var title: String
+        /// The Sidebar Profile a folder is in, for telling two alike apart.
+        public var detail: String?
+        /// The browser profile it opens in.
+        public var opensIn: ProfileRef
+
+        public var id: String {
+            switch kind {
+            case .open: "open"
+            case .sidebarProfile(let p): "profile:\(p.uuidString)"
+            case .folder(let p, let f): "folder:\(p.uuidString):\(f.uuidString)"
+            }
+        }
+    }
+
+    /// Everything the panel offers, in order: open where it would have gone,
+    /// then each Sidebar Profile that opens somewhere else, then every folder
+    /// of every Sidebar Profile, depth first.
+    ///
+    /// - Parameters:
+    ///   - routed: where the link would have gone without the keys.
+    ///   - has: whether this Mac has a browser profile (`Router.has`).
+    ///
+    /// A Sidebar Profile opens in the first browser profile linked to it that
+    /// this Mac has; one linked to none (the catch-all) opens where the link
+    /// would have gone, so it adds no row of its own.
+    public static func choices(library: SidebarLibrary, routed: ProfileRef, has: (ProfileRef) -> Bool) -> [Choice] {
+        var out = [Choice(kind: .open, title: "Open", detail: nil, opensIn: routed)]
+        var listed: Set<ProfileRef> = [routed]
+        var folders: [Choice] = []
+        for p in library.profiles {
+            let opensIn = p.browserProfiles.first(where: has) ?? routed
+            if listed.insert(opensIn).inserted {
+                out.append(Choice(kind: .sidebarProfile(p.id), title: p.name, detail: nil, opensIn: opensIn))
+            }
+            for (id, label) in folderLabels(p.items, prefix: "") {
+                folders.append(Choice(kind: .folder(profile: p.id, folder: id), title: label,
+                                      detail: library.profiles.count > 1 ? p.name : nil, opensIn: opensIn))
+            }
+        }
+        return out + folders
+    }
+
+    /// Every folder in `items`, depth first, as "Parent › Child".
+    static func folderLabels(_ items: [SidebarItem], prefix: String) -> [(UUID, String)] {
+        items.flatMap { item -> [(UUID, String)] in
+            guard case .folder(let f) = item else { return [] }
+            let label = prefix + f.name
+            return [(f.id, label)] + folderLabels(f.items, prefix: label + " › ")
+        }
+    }
+
+    /// The choices whose title or Sidebar Profile contain every word typed,
+    /// ignoring case and accents. "Open" always stays first, so Return
+    /// with nothing better typed still opens the link.
+    public static func filter(_ choices: [Choice], _ text: String) -> [Choice] {
+        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return choices }
+        return choices.filter { c in
+            if c.kind == .open { return true }
+            let hay = c.title + " " + (c.detail ?? "")
+            return words.allSatisfy { hay.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        }
+    }
+
+    /// The link a folder choice saves: titled by the page's host, as a link
+    /// dropped in from another app is when it has no title (`DroppedLink`).
+    public static func savedLink(for address: String) -> SavedLink {
+        SavedLink(title: URLComponents(string: address)?.host ?? address, url: address)
+    }
+}

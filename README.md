@@ -98,6 +98,10 @@ Hold keys while you click a link to choose its profile for that one click, like 
 
 Test a combination in the link tester on the Link Rules page (the **Holding** keys), or with `betterlink test <link> --keys control,command`.
 
+### Ask where
+
+General › **Ask where** (off by default, this Mac only, or `betterlink ask set --keys option,shift`) picks two keys that, held while you click a link in another app, show a small panel instead of opening it at once, like Arc's Little Arc without a built-in browser. It lists where the link was going, your other Sidebar Profiles (each opens in its linked browser profile) and every sidebar folder (saves the link there, named by its site, then opens it). Type to narrow the list, Up and Down to move, Return to pick. Esc, or a click anywhere else, opens the link where it was going, so a link is never lost. These keys are checked before the Modifier keys and can't be a combination a Modifier key already uses. Only web links ask; a local file opens as usual.
+
 ## Settings folder
 
 By default, betterlink keeps `rules.json` and `config.ts` in `~/Library/Application Support/betterlink`, the standard place for a Mac app's files. Under **Sync › Settings folder** you can pick another one, for example a folder you sync or back up; betterlink copies your settings there and leaves the old folder untouched. For development and tests, the `BETTERLINK_HOME` environment variable overrides the folder.

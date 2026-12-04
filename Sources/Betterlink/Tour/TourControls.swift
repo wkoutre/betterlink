@@ -112,6 +112,12 @@ struct TourControlView: View {
         case .fallbackPicker: fallbackPicker
         case .firstRule: firstRule
         case .editKeys: editKeys
+        case .askWhere:
+            row("Hold these keys while clicking a link to choose where it goes.") {
+                DSPicker(accessibility: "Keys that ask where a link goes", selection: $model.askWhereKeys,
+                         options: [ModifierKeys()] + AskWhere.presets) { $0.isEmpty ? "Off" : "Hold \($0.symbols)" }
+                    .frame(width: DS.scaled(180))
+            }
         case .linkToast: linkToast
         case .textSize:
             row("The words in this window and in the sidebar.") {
