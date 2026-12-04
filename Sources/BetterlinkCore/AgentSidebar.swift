@@ -576,9 +576,12 @@ extension Agent {
             var suggested: [(profile: UUID, ref: ProfileRef)] = []
             var before: [String] = []
             let lib = try SidebarStore(folder: env.folder).update { lib in
-                before = lib.importedBefore(spaces).map(\.name)
+                let earlier = lib.importedBefore(spaces)
+                before = earlier.map(\.name)
                 made = lib.addProfiles(spaces, replacing: replacing)
-                suggested = lib.suggestedLinks(for: made, browserProfiles: named)
+                // Only new ones: a refilled Sidebar Profile was offered when it was new.
+                let refilled = replacing ? Set(earlier.map(\.id)) : []
+                suggested = lib.suggestedLinks(for: made.filter { !refilled.contains($0) }, browserProfiles: named)
                 if linking { for s in suggested { lib.link(s.ref, to: s.profile) } }
             }
             let notes = spaces.reduce(ImportNotes()) { $0 + $1.notes }

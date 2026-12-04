@@ -27,7 +27,7 @@ struct SidebarImportSection: View {
     struct SuggestedLink {
         var profile: UUID
         var ref: ProfileRef
-        /// "Work in Chrome · Work".
+        /// "Work in Google Chrome": the browser profile has the same name.
         var label: String
     }
 
@@ -54,7 +54,7 @@ struct SidebarImportSection: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Arc")
-                    Text("Each Space becomes a Sidebar Profile with its Favorites, pinned tabs and folders, and its Today tabs in a closed folder.")
+                    Text("Each Space becomes a Sidebar Profile with its Favorites, pinned tabs, folders and color, and its Today tabs in a closed folder. macOS asks once whether betterlink may read Arc's data.")
                         .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -148,11 +148,15 @@ struct SidebarImportSection: View {
 
     private func finishArc(_ spaces: [ImportedSidebar], replacing: Bool) {
         var made: [UUID] = []
+        let refilled = replacing ? Set(lib.library.importedBefore(spaces).map(\.id)) : []
         lib.change { made = $0.addProfiles(spaces, replacing: replacing) }
         if let problem = lib.problem { return show(problem, failed: true) }
         let total = spaces.reduce(0) { $0 + $1.linkCount }
         let notes = spaces.reduce(ImportNotes()) { $0 + $1.notes }
-        var text = "Imported \(count(total, "link")) from \(count(spaces.count, "Arc Space")) as \(spaces.count == 1 ? "a Sidebar Profile" : "Sidebar Profiles")."
+        let fresh = made.filter { !refilled.contains($0) }
+        var text = "Imported \(count(total, "link")) from \(count(spaces.count, "Arc Space"))."
+        if !refilled.isEmpty { text += " \(count(refilled.count, "Sidebar Profile")) from the earlier import \(refilled.count == 1 ? "was" : "were") refilled." }
+        if !fresh.isEmpty { text += " \(fresh.count == 1 ? "1 new Sidebar Profile" : "\(fresh.count) new Sidebar Profiles")." }
         if notes.today > 0 { text += " \(count(notes.today, "Today tab")) went into \u{201C}\(SidebarImport.todayFolder)\u{201D} folders." }
         if notes.splitViews > 0 { text += " \(count(notes.splitViews, "split view")) came over as \(notes.splitViews == 1 ? "its" : "their") tabs." }
         if notes.skipped > 0 { text += " \(count(notes.skipped, "item")) without a web address (easels, notes, files, Arc pages) stayed behind." }
@@ -161,11 +165,11 @@ struct SidebarImportSection: View {
         let named = model.catalog.profiles
             .filter { p in model.browsers.contains { $0.bundleId == p.browser } }
             .map { p in (ref: p.ref, name: p.name) }
-        links = lib.library.suggestedLinks(for: made, browserProfiles: named).compactMap { s in
-            guard let sp = lib.library.profiles.first(where: { $0.id == s.profile }),
-                  let bp = model.catalog.profile(s.ref) else { return nil }
+        // Asked once per Space: a refilled one was offered when it was new.
+        links = lib.library.suggestedLinks(for: fresh, browserProfiles: named).compactMap { s in
+            guard let sp = lib.library.profiles.first(where: { $0.id == s.profile }) else { return nil }
             let browser = Browser.known(bundleId: s.ref.browser)?.name ?? s.ref.browser
-            return SuggestedLink(profile: s.profile, ref: s.ref, label: "\(sp.name) in \(browser) \u{00B7} \(bp.name)")
+            return SuggestedLink(profile: s.profile, ref: s.ref, label: "\(sp.name) in \(browser)")
         }
     }
 

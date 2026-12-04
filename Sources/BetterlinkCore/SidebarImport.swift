@@ -12,6 +12,8 @@ public struct ImportedSidebar: Equatable, Sendable {
     public var source: String?
     /// What came over only in part, or not at all, for the result text.
     public var notes = ImportNotes()
+    /// The Arc Space's color, as the new Sidebar Profile's theme.
+    public var theme: SidebarTheme?
 
     public init(name: String, favorites: [SavedLink] = [], items: [SidebarItem] = [], source: String? = nil) {
         self.name = name; self.favorites = favorites; self.items = items; self.source = source
@@ -113,6 +115,7 @@ public enum SidebarImport {
             var imp = ImportedSidebar(name: title, favorites: favs.map { SavedLink(title: $0.title, url: $0.url) }, items: tree,
                                       source: (space["id"] as? String).map { "arc:" + $0 })
             imp.notes = notes
+            imp.theme = spaceColor(space).map { SidebarTheme(color: .custom($0)) }
             out.append(imp)
         }
         guard !out.isEmpty else { throw SidebarImportError.notArc }
@@ -152,6 +155,34 @@ public enum SidebarImport {
         return nil
     }
 
+    /// A Space's color as 0xRRGGBB: the one color Arc blends its window
+    /// background from (`customInfo.windowTheme.background.single`), or nil
+    /// for a Space without a theme.
+    static func spaceColor(_ space: [String: Any]) -> UInt32? {
+        func dig(_ v: Any?, _ path: [String]) -> Any? {
+            path.reduce(v) { ($0 as? [String: Any])?[$1] }
+        }
+        let base = dig(space, ["customInfo", "windowTheme", "background", "single", "_0", "style", "color", "_0"])
+        guard let c = dig(base, ["blendedSingleColor", "_0", "color"]) as? [String: Any] ?? dig(base, ["singleColor", "_0"]) as? [String: Any],
+              let r = (c["red"] as? NSNumber)?.doubleValue, let g = (c["green"] as? NSNumber)?.doubleValue,
+              let b = (c["blue"] as? NSNumber)?.doubleValue else { return nil }
+        func byte(_ x: Double) -> UInt32 { UInt32((min(max(x, 0), 1) * 255).rounded()) }
+        return byte(r) << 16 | byte(g) << 8 | byte(b)
+    }
+
+    /// A folder's icon in Arc: an emoji, or one of Arc's own icon names that
+    /// has a built-in symbol like it. Other names keep the folder glyph.
+    static func folderIcon(_ list: [String: Any]) -> FolderIcon? {
+        guard let icon = (list["customInfo"] as? [String: Any])?["iconType"] as? [String: Any] else { return nil }
+        if let e = icon["emoji_v2"] as? String, !e.isEmpty { return .emoji(e) }
+        if let n = (icon["emoji"] as? NSNumber)?.uint32Value, let u = Unicode.Scalar(n) { return .emoji(String(Character(u))) }
+        let symbols = ["bulb": "lightbulb", "code": "chevron.left.forwardslash.chevron.right", "video": "video",
+                       "star": "star", "heart": "heart", "book": "book", "bookmark": "bookmark", "folder": "folder",
+                       "briefcase": "briefcase", "house": "house", "music": "music.note", "cart": "cart", "flag": "flag",
+                       "globe": "globe", "camera": "camera", "calendar": "calendar", "pencil": "pencil"]
+        return (icon["icon"] as? String).flatMap { symbols[$0] }.map { .symbol($0) }
+    }
+
     /// "Default", or a custom profile's folder: what ties a Space to its Favorites.
     private static func profileKey(_ value: Any?) -> String {
         guard let d = value as? [String: Any] else { return "Default" }
@@ -175,9 +206,11 @@ public enum SidebarImport {
                 let name = !title.isEmpty ? title : ((tab["savedTitle"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? url)
                 out.append(.link(SavedLink(title: name, url: url)))
                 budget -= 1
-            } else if data["list"] != nil {
+            } else if let list = data["list"] as? [String: Any] {
                 let inner = arcChildren(of: child, items, &budget, &notes, seen: seen)
-                out.append(.folder(SidebarFolder(name: title.isEmpty ? "Folder" : title, expanded: false, items: inner)))
+                var folder = SidebarFolder(name: title.isEmpty ? "Folder" : title, expanded: false, items: inner)
+                folder.icon = folderIcon(list)
+                out.append(.folder(folder))
             } else if data["splitView"] != nil {
                 // A split view is its tabs, side by side: keep the tabs.
                 notes.splitViews += 1
@@ -348,7 +381,7 @@ extension SidebarLibrary {
     /// With `replacing`, a Space imported before refills the Sidebar Profile
     /// that import made (its Favorites and folders become the Space's again)
     /// and keeps its name, browser profiles and theme; without, it is added
-    /// beside it as "Work 2". Returns the ids of the profiles made or refilled.
+    /// beside it as "Work 2". A new one takes the Space's color as its theme. Returns the ids of the profiles made or refilled.
     @discardableResult
     public mutating func addProfiles(_ imported: [ImportedSidebar], replacing: Bool = false) -> [UUID] {
         let fresh = imported.filter { !$0.isEmpty }
@@ -366,9 +399,11 @@ extension SidebarLibrary {
             }
             var name = imp.name, n = 2
             while profiles.contains(where: { $0.name == name }) { name = "\(imp.name) \(n)"; n += 1 }
-            var p = SidebarProfile(name: name, favorites: [], items: imp.items)
+            var p = SidebarProfile(name: name, favorites: [], items: imp.items, theme: imp.theme)
             for f in imp.favorites { p.addFavorite(f) }
-            p.source = imp.source
+            // A copy beside an earlier import is a snapshot: Replace refills
+            // the original, never a copy.
+            if !profiles.contains(where: { $0.source != nil && $0.source == imp.source }) { p.source = imp.source }
             // The first takes the starter's place for the browser profiles it showed for.
             if made.isEmpty, let starter { p.browserProfiles = starter.browserProfiles }
             profiles.append(p)

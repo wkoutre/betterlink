@@ -167,6 +167,31 @@ struct SidebarImportTests {
             "[Title 12: [Title 4: [Title 3: Saved 5, Title 16]]]",
         ])
         #expect(spaces.map(\.linkCount) == [7, 7])
+
+        // Arc's own folder icons become built-in symbols like them.
+        guard case .folder(let code) = spaces[1].items[1], case .folder(let bulb) = spaces[1].items[2] else {
+            Issue.record("no folders"); return
+        }
+        #expect(code.icon == .symbol("chevron.left.forwardslash.chevron.right"))
+        #expect(bulb.icon == .symbol("lightbulb"))
+        // Neither Space has a color of its own in this file.
+        #expect(spaces.allSatisfy { $0.theme == nil })
+    }
+
+    /// The color Arc blends a Space's window from becomes its Sidebar
+    /// Profile's theme (values as Arc 1.176 writes them).
+    @Test func aSpacesColorBecomesItsTheme() {
+        let space: [String: Any] = ["customInfo": ["windowTheme": ["background": ["single": ["_0": ["isVibrant": true,
+            "style": ["color": ["_0": ["blendedSingleColor": ["_0": [
+                "color": ["red": 0.949, "green": 0.369, "blue": 0.42, "alpha": 1, "colorSpace": "extendedSRGB"],
+                "modifiers": ["intensityFactor": 0.8652, "noiseFactor": 0, "overlay": "grain"]]]]]]]]]]]]
+        #expect(SidebarImport.spaceColor(space) == 0xF25E6B)
+        #expect(SidebarImport.spaceColor(["customInfo": ["iconType": ["emoji_v2": "x"]]]) == nil)
+        var lib = SidebarLibrary(profiles: [SidebarProfile(name: "Mine", favorites: [SavedLink(title: "m", url: "https://m.example/")])])
+        var imp = ImportedSidebar(name: "Red", favorites: [SavedLink(title: "r", url: "https://r.example/")])
+        imp.theme = SidebarTheme(color: .custom(0xF25E6B))
+        let id = lib.addProfiles([imp])[0]
+        #expect(lib.profiles.first { $0.id == id }?.theme?.color == .custom(0xF25E6B))
     }
 
     @Test func importingTheSameSpacesAgainCanRefillWhatTheFirstImportMade() throws {
@@ -188,6 +213,8 @@ struct SidebarImportTests {
         var added = lib
         let copies = added.addProfiles(spaces)
         #expect(Set(copies).isDisjoint(with: first) && added.profiles.count == 5)
+        // Copies are snapshots: only the first import is refilled later.
+        #expect(copies.allSatisfy { id in added.profiles.first { $0.id == id }?.source == nil })
 
         // Replace: the same Sidebar Profiles, filled again, keeping the person's name and links.
         let refilled = lib.addProfiles(spaces, replacing: true)
