@@ -52,21 +52,26 @@ public struct ExtensionConnections: Equatable, Sendable {
     /// One line for under the browser's row, or nil when there's nothing to say.
     /// `helperSetUp`: the helper file is in place (without it no extension
     /// can connect, and the row's own badge says so).
-    public func line(browser: String, helperSetUp: Bool) -> String? {
+    /// `addOn`: a Firefox-family browser, which installs the add-on from a
+    /// file instead of loading a folder in chrome://extensions.
+    public func line(browser: String, helperSetUp: Bool, addOn: Bool = false) -> String? {
         switch state {
         case .notRunning:
             return nil
         case .none:
             guard helperSetUp else { return nil }
-            return "No Tabs extension is connected in \(browser). Add it in each profile, and check that Developer mode is still on in chrome://extensions."
+            return addOn
+                ? "No Tabs add-on is connected in \(browser). Install it in each profile from the setup guide."
+                : "No Tabs extension is connected in \(browser). Add it in each profile, and check that Developer mode is still on in chrome://extensions."
         case .connected, .outdated:
             let names = labels
             var text = "Connected: " + names.joined(separator: ", ") + "."
             let stale = profiles.indices.filter { profiles[$0].needsReload }.map { names[$0] }
             if !stale.isEmpty {
-                text += " Reload the Tabs extension in chrome://extensions for " + stale.joined(separator: " and ")
-                    + (stale.count == 1 ? ", which runs" : ", which run")
-                    + " an older copy than betterlink's, or load the folder Show in Finder opens."
+                let which = stale.joined(separator: " and ") + (stale.count == 1 ? ", which runs" : ", which run")
+                text += addOn
+                    ? " Install the add-on again from the setup guide for " + which + " an older copy than betterlink's."
+                    : " Reload the Tabs extension in chrome://extensions for " + which + " an older copy than betterlink's, or load the folder Show in Finder opens."
             }
             return text
         }

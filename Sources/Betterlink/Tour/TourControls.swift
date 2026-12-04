@@ -249,7 +249,7 @@ struct TourControlView: View {
                 }
                 // As on the Sidebar page: which profiles have the extension connected.
                 let connections = tabs.connections(b)
-                if let line = connections.line(browser: b.name, helperSetUp: state == .installed) {
+                if let line = connections.line(browser: b.name, helperSetUp: state == .installed, addOn: b.family == .firefox) {
                     Text(line)
                         .font(DS.TextStyle.caption)
                         .foregroundStyle(connections.state == .outdated ? DS.Palette.warning : DS.Palette.textTertiary)

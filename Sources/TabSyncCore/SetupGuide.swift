@@ -43,7 +43,8 @@ public struct TabsSetupGuide: Equatable, Sendable {
     }
 
     /// What the last step says: which profiles are connected, or what it waits for.
-    public func connectLine(browser: String) -> String {
+    /// `addOn`: Firefox or Zen (`ExtensionConnections.line`).
+    public func connectLine(browser: String, addOn: Bool = false) -> String {
         switch connections.state {
         case .notRunning:
             return "Open \(browser). Each profile the extension connects in shows here."
@@ -52,7 +53,7 @@ public struct TabsSetupGuide: Equatable, Sendable {
                 ? "Waiting for the extension. This turns green a moment after you add it."
                 : "Each profile the extension connects in shows here."
         case .connected, .outdated:
-            return connections.line(browser: browser, helperSetUp: helperSetUp) ?? ""
+            return connections.line(browser: browser, helperSetUp: helperSetUp, addOn: addOn) ?? ""
         }
     }
 }

@@ -217,6 +217,44 @@ struct TabStoreTests {
         #expect(HostRegistration.state(dataFolder: brave, hostPath: "/x/host", home: home) == .notInstalled)
     }
 
+    @Test func firefoxAndZenShareMozillasFileThatAllowsTheAddOn() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("bl-tabs-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let support = home.appendingPathComponent("Library/Application Support")
+        for f in ["Firefox", "zen"] { try FileManager.default.createDirectory(at: support.appendingPathComponent(f), withIntermediateDirectories: true) }
+        #expect(HostRegistration.readFolder(dataFolder: "Firefox") == "Mozilla")
+        #expect(HostRegistration.readFolder(dataFolder: "zen") == "Mozilla")
+        #expect(HostRegistration.isMozilla(dataFolder: "zen") && !HostRegistration.isMozilla(dataFolder: "Google/Chrome"))
+
+        try HostRegistration.install(dataFolder: "zen", hostPath: "/x/host", home: home)
+        let read = HostRegistration.readURL(dataFolder: "zen", home: home)
+        #expect(read.path.hasSuffix("Library/Application Support/Mozilla/NativeMessagingHosts/com.wkoutre.betterlink.tabs.json"))
+        let obj = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: read)) as? [String: Any])
+        #expect(obj["allowed_extensions"] as? [String] == [HostRegistration.geckoId])
+        #expect(obj["allowed_origins"] == nil)
+        #expect(HostRegistration.state(dataFolder: "zen", hostPath: "/x/host", home: home) == .installed)
+        // Firefox reads the same file but has no Set Up of its own yet.
+        #expect(HostRegistration.state(dataFolder: "Firefox", hostPath: "/x/host", home: home) == .notInstalled)
+        try HostRegistration.install(dataFolder: "Firefox", hostPath: "/x/host", home: home)
+        #expect(try HostRegistration.uninstall(dataFolder: "zen", sharers: ["Firefox", "zen", "Google/Chrome"], home: home) == .keptFor(["Firefox"]))
+        #expect(HostRegistration.state(dataFolder: "Firefox", hostPath: "/x/host", home: home) == .installed)
+        #expect(try HostRegistration.uninstall(dataFolder: "Firefox", sharers: ["Firefox", "zen"], home: home) == .removed)
+        #expect(!FileManager.default.fileExists(atPath: read.path))
+    }
+
+    @Test func aChromeStyleFileDoesNotSetUpFirefox() throws {
+        // An origin means nothing to Firefox: it would refuse the add-on.
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("bl-tabs-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        try FileManager.default.createDirectory(at: home.appendingPathComponent("Library/Application Support/Firefox"), withIntermediateDirectories: true)
+        for f in ["Firefox", "Mozilla"] {
+            let url = HostRegistration.manifestURL(dataFolder: f, home: home)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try HostRegistration.manifest(hostPath: "/x/host").write(to: url)
+        }
+        #expect(HostRegistration.state(dataFolder: "Firefox", hostPath: "/x/host", home: home) == .stale(path: "/x/host"))
+    }
+
     @Test func aRegistrationForAnotherExtensionIdIsStale() throws {
         // Written before the extension took its Chrome Web Store id: the path is
         // right, but the browser would refuse the extension that asks today.

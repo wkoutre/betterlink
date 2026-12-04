@@ -152,6 +152,16 @@ build: fetch icon cli
 	mkdir -p $(CONTENTS)/Resources/browser-extension/icons
 	cp browser-extension/manifest.json browser-extension/background.js browser-extension/bridge.js browser-extension/reconnect.js $(CONTENTS)/Resources/browser-extension/
 	cp browser-extension/icons/*.png $(CONTENTS)/Resources/browser-extension/icons/
+	# Firefox and Zen install an add-on file instead. Release Firefox keeps
+	# only one Mozilla signed: browser-extension/firefox/signed/ holds the
+	# signed copy of the current version when there is one (made once per
+	# version by scripts/package-firefox.sh with an addons.mozilla.org key);
+	# otherwise the app carries an unsigned one, which Firefox loads only
+	# from about:debugging until it quits.
+	v=$$(python3 -c 'import json; print(json.load(open("browser-extension/firefox/manifest.json"))["version"])'); \
+	  signed=browser-extension/firefox/signed/betterlink-tabs-firefox-$$v.xpi; \
+	  if [ -f "$$signed" ]; then cp "$$signed" $(CONTENTS)/Resources/betterlink-tabs-firefox.xpi; \
+	  else cp "$$(AMO_JWT_ISSUER= AMO_JWT_SECRET= scripts/package-firefox.sh .build/firefox)" $(CONTENTS)/Resources/betterlink-tabs-firefox.xpi; fi
 	cp .build/betterlink-cli $(CONTENTS)/Helpers/betterlink
 	cp .build/release/betterlink-tabhost $(CONTENTS)/Helpers/betterlink-tabhost
 	# Safari's Tabs extension is an app extension inside the app. Its

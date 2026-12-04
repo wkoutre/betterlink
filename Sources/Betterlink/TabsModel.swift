@@ -178,7 +178,14 @@ final class TabsModel: ObservableObject {
 
     /// Which profile holds the extension copy `instance`, its name and its
     /// color. Reads files: off the main thread.
-    nonisolated static func readProfile(instance: String, _ browser: Browser, _ root: URL) -> (ProfileRef, String, UInt32?)? {
+    nonisolated static func readProfile(instance: String, browserPid: Int, _ browser: Browser, _ root: URL) -> (ProfileRef, String, UInt32?)? {
+        if browser.family == .firefox {
+            // Firefox and Zen: the profile whose lock the browser process holds.
+            guard let ini = FileManager.default.contents(atPath: root.appendingPathComponent("profiles.ini").path).flatMap({ String(data: $0, encoding: .utf8) }),
+                  let name = FirefoxProfile.name(openPaths: openPaths(pid: pid_t(browserPid)), profilesINI: ini, root: root) else { return nil }
+            // Firefox picks a profile by its name (BrowserProfile.directory).
+            return (ProfileRef(browser: browser.bundleId, directory: name), name, nil)
+        }
         guard let dir = ProfileLocator.directory(instance: instance, dataFolder: root) else { return nil }
         let state = FileManager.default.contents(atPath: root.appendingPathComponent("Local State").path)
         let name = state.flatMap { ProfileCatalog.parse(localStateJSON: $0, browser: browser.bundleId)
@@ -189,11 +196,31 @@ final class TabsModel: ObservableObject {
         return (ref, name, color)
     }
 
+    /// The paths of the files process `pid` has open (one of the user's own
+    /// processes; another's reads as none).
+    nonisolated static func openPaths(pid: pid_t) -> [String] {
+        let size = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard size > 0 else { return [] }
+        let stride = MemoryLayout<proc_fdinfo>.stride
+        var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(size) / stride + 16)
+        let got = fds.withUnsafeMutableBytes { proc_pidinfo(pid, PROC_PIDLISTFDS, 0, $0.baseAddress, Int32($0.count)) }
+        guard got > 0 else { return [] }
+        var paths: [String] = []
+        for fd in fds.prefix(Int(got) / stride) where fd.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) {
+            var info = vnode_fdinfowithpath()
+            let want = Int32(MemoryLayout<vnode_fdinfowithpath>.size)
+            guard proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDVNODEPATHINFO, &info, want) == want else { continue }
+            let path = withUnsafeBytes(of: info.pvip.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            if !path.isEmpty { paths.append(path) }
+        }
+        return paths
+    }
+
     /// A session's profile name, at once (the command line has no time to wait
     /// for the background look). Nil when it can't be told.
     nonisolated static func profileName(of s: BrowserSession) -> String? {
         guard let instance = s.instance, let place = profileFolder(of: s) else { return nil }
-        return readProfile(instance: instance, place.browser, place.root)?.1
+        return readProfile(instance: instance, browserPid: s.browserPid, place.browser, place.root)?.1
     }
 
     /// What the sidebar calls a connected browser profile: "Work (Google Chrome)",
@@ -344,7 +371,7 @@ final class TabsModel: ObservableObject {
             profileLookups[instance] = Date()
             if profileFirstLookups[instance] == nil { profileFirstLookups[instance] = Date() }
             DispatchQueue.global(qos: .utility).async {
-                guard let (ref, name, color) = Self.readProfile(instance: instance, place.browser, place.root) else { return }
+                guard let (ref, name, color) = Self.readProfile(instance: instance, browserPid: s.browserPid, place.browser, place.root) else { return }
                 DispatchQueue.main.async {
                     // Publish only a change: a re-read that finds the same
                     // profile must not redraw everything watching it.
@@ -479,18 +506,61 @@ extension TabsModel {
     /// The Extensions page every Chromium browser answers to (Brave and Dia
     /// take it to their own).
     nonisolated static let extensionsPage = URL(string: "chrome://extensions")!
+    /// Where Firefox loads an add-on until it quits.
+    nonisolated static let debuggingPage = URL(string: "about:debugging#/runtime/this-firefox")!
 
-    /// Opens chrome://extensions in `b`, then calls `done` with nil once the
+    /// How the Tabs extension gets into a browser.
+    enum AddStep: Equatable {
+        /// A Chromium browser: chrome://extensions, then the folder dragged onto it.
+        case loadFolder
+        /// Firefox or Zen with a Mozilla-signed add-on in this app: opening the
+        /// file in the browser installs it, once Add is clicked.
+        case installAddOn(URL)
+        /// Firefox or Zen with an unsigned add-on (a build without Mozilla's
+        /// signature): only about:debugging loads it, until the browser quits.
+        case loadTemporary(URL)
+        /// This build has no add-on for Firefox.
+        case noAddOn
+    }
+
+    /// The Firefox add-on inside the app, when this build packed one.
+    nonisolated static var addOnFile: URL? {
+        Bundle.main.url(forResource: "betterlink-tabs-firefox", withExtension: "xpi")
+    }
+
+    /// Whether an add-on file carries Mozilla's signature, which release
+    /// Firefox needs to keep it installed. The zip's directory lists its
+    /// files' names uncompressed.
+    nonisolated static func isSigned(addOn url: URL) -> Bool {
+        (try? Data(contentsOf: url, options: .mappedIfSafe))?.range(of: Data("META-INF/mozilla.rsa".utf8)) != nil
+    }
+
+    nonisolated static func addStep(for b: Browser) -> AddStep {
+        guard b.family == .firefox else { return .loadFolder }
+        guard let xpi = addOnFile else { return .noAddOn }
+        return isSigned(addOn: xpi) ? .installAddOn(xpi) : .loadTemporary(xpi)
+    }
+
+    /// The guide's second step in `b`: chrome://extensions in a Chromium
+    /// browser, the add-on file in Firefox or Zen (which asks to add it), or
+    /// about:debugging for an unsigned add-on. Calls `done` with nil once the
     /// browser is the active app (so a window shown after it stays in front),
-    /// or with why it couldn't open the page. Not for Safari, whose extension
-    /// comes with the app. Needs the main run loop running.
+    /// or with why it couldn't. Not for Safari, whose extension comes with the
+    /// app. Needs the main run loop running.
     static func openExtensionsPage(in b: Browser, done: @escaping @MainActor (String?) -> Void) {
         guard b.hostFolder != nil else { return done("\(b.name)'s Tabs extension comes with betterlink: turn it on in Safari Settings, Extensions.") }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: b.bundleId) else { return done("\(b.name) isn't installed.") }
+        let page: URL
+        switch addStep(for: b) {
+        case .loadFolder: page = extensionsPage
+        case .installAddOn(let xpi): page = xpi
+        case .loadTemporary: page = debuggingPage
+        case .noAddOn: return done("This build of betterlink has no add-on for \(b.name).")
+        }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
-        NSWorkspace.shared.open([extensionsPage], withApplicationAt: app, configuration: config) { opened, error in
-            let message = error.map { "Couldn't open chrome://extensions in \(b.name): \($0.localizedDescription)" }
+        NSWorkspace.shared.open([page], withApplicationAt: app, configuration: config) { opened, error in
+            let message = error.map { "Couldn't open \(page.isFileURL ? "the add-on" : page.absoluteString) in \(b.name): \($0.localizedDescription)" }
             Task { @MainActor in
                 if let message { return done(message) }
                 // The open's answer comes before the browser has come to the
@@ -520,13 +590,29 @@ extension TabsModel {
         }
     }
 
-    /// The guide's Open Extensions Page: the browser's Extensions page, then
-    /// the extension's folder in Finder in front of it, ready to drag.
+    /// What Finder shows in front of the browser after `openExtensionsPage`,
+    /// ready to drag or pick: the extension's folder, or the unsigned add-on
+    /// file. Nil when the browser's own prompt is all there is.
+    nonisolated static func fileToShow(for b: Browser) -> URL? {
+        switch addStep(for: b) {
+        case .loadFolder: return ExtensionCopy.folder
+        case .loadTemporary(let xpi): return xpi
+        case .installAddOn, .noAddOn: return nil
+        }
+    }
+
+    /// The guide's Open Extensions Page (Install Add-on in Firefox and Zen):
+    /// the browser's page, then what to drag or pick in Finder in front of it.
     func openExtensionsPage(in b: Browser) {
         Self.openExtensionsPage(in: b) { problem in
             let model = TabsModel.shared
             model.extensionError = problem
-            if problem == nil { model.showExtensionFolder() }
+            guard problem == nil else { return }
+            switch Self.addStep(for: b) {
+            case .loadFolder: model.showExtensionFolder()
+            case .loadTemporary(let xpi): NSWorkspace.shared.activateFileViewerSelecting([xpi])
+            case .installAddOn, .noAddOn: break
+            }
         }
     }
 

@@ -303,9 +303,9 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     expect(run(d, 'settings', 'set', '--show-log', 'off').code).toBe(0)
     expect(run(d, 'settings', 'get').json.showLog).toBe(false)
     expect(run(d, 'settings', 'set', '--show-log', 'false').code).not.toBe(0)
-    // Refused before anything is saved: no side but left and right, no Firefox.
+    // Refused before anything is saved: no side but left and right, no Arc (it has no Tabs extension).
     expect(run(d, 'sidebar', 'settings', 'set', '--side', 'auto').code).not.toBe(0)
-    expect(run(d, 'sidebar', 'settings', 'set', '--browsers', 'Firefox').code).not.toBe(0)
+    expect(run(d, 'sidebar', 'settings', 'set', '--browsers', 'Arc').code).not.toBe(0)
   })
 
   test('login set off sends enabled: false', () => {
@@ -583,7 +583,7 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
       expect(Array.isArray(b.profiles)).toBe(true)
     }
     expect(run(d, 'tabs', 'setup', '--browser', 'No Such Browser').code).not.toBe(0)
-    expect(run(d, 'tabs', 'setup', '--browser', 'Firefox').code).not.toBe(0)
+    expect(run(d, 'tabs', 'setup', '--browser', 'Arc').code).not.toBe(0)
     // With a temporary settings folder it refuses a real browser too, before writing anything.
     // Safari writes nothing (it opens Safari Settings), so it isn't run here.
     for (const b of list.filter((b: { bundleId: string }) => b.bundleId !== 'com.apple.Safari')) {

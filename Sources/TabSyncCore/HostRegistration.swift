@@ -1,7 +1,8 @@
 import Foundation
 
-/// Registers betterlink's tab host with a Chromium-family browser by writing
-/// one JSON file into that browser's NativeMessagingHosts folder. That file is
+/// Registers betterlink's tab host with a Chromium-family browser, or with
+/// Firefox and Zen, by writing one JSON file into the NativeMessagingHosts
+/// folder the browser reads. That file is
 /// the only thing outside betterlink's own folders that Tabs ever writes, and
 /// only when the user asks for it per browser.
 public enum HostRegistration {
@@ -11,6 +12,9 @@ public enum HostRegistration {
     /// copy has this id too and both match `allowed_origins`.
     public static let extensionId = "gjjllnebeeegbipppiclhlomdppbnljh"
     static var origin: String { "chrome-extension://\(extensionId)/" }
+    /// The Firefox add-on's id (browser-extension/firefox/manifest.json), which
+    /// a Mozilla helper file allows by `allowed_extensions` instead of an origin.
+    public static let geckoId = "tabs@betterlink"
 
     /// `dataFolder` is the browser's folder under ~/Library/Application Support
     /// (`Browser.dataFolder`, e.g. "Google/Chrome" or "Dia/User Data").
@@ -25,11 +29,24 @@ public enum HostRegistration {
     /// the file it found). Dia does too: on Dia 1.58.2 the extension
     /// connected only once Chrome's file allowed it, with Dia's own file in
     /// place all along (2026-11-29). So these browsers and Chrome share one file.
+    ///
+    /// Firefox reads only ~/Library/Application Support/Mozilla's, whatever
+    /// its own folder, and Zen reads that one too (zen-browser/desktop#13214:
+    /// a file in Zen's own folder is not found).
     public static func readFolder(dataFolder: String) -> String {
-        dataFolder.hasPrefix("BraveSoftware/") || dataFolder == diaFolder ? chromeFolder : dataFolder
+        if mozillaReaders.contains(dataFolder) { return mozillaFolder }
+        return dataFolder.hasPrefix("BraveSoftware/") || dataFolder == diaFolder ? chromeFolder : dataFolder
     }
     static let diaFolder = "Dia/User Data"
     static let chromeFolder = "Google/Chrome"
+    static let mozillaFolder = "Mozilla"
+    /// The data folders of the Firefox-family browsers whose extension can
+    /// reach betterlink (`Browser.dataFolder`).
+    static let mozillaReaders: Set<String> = ["Firefox", "zen"]
+
+    /// Whether the browser with this data folder reads a Mozilla helper file,
+    /// which names the add-on it allows instead of an extension origin.
+    public static func isMozilla(dataFolder: String) -> Bool { readFolder(dataFolder: dataFolder) == mozillaFolder }
 
     /// The file the browser reads, which `state` checks.
     public static func readURL(dataFolder: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
@@ -38,14 +55,14 @@ public enum HostRegistration {
 
     static func support(_ home: URL) -> URL { home.appendingPathComponent("Library/Application Support") }
 
-    public static func manifest(hostPath: String) -> Data {
-        let obj: [String: Any] = [
+    public static func manifest(hostPath: String, mozilla: Bool = false) -> Data {
+        var obj: [String: Any] = [
             "name": hostName,
             "description": "betterlink Tabs: live tab sync with the betterlink app",
             "path": hostPath,
             "type": "stdio",
-            "allowed_origins": [origin],
         ]
+        if mozilla { obj["allowed_extensions"] = [geckoId] } else { obj["allowed_origins"] = [origin] }
         return try! JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
     }
 
@@ -65,7 +82,7 @@ public enum HostRegistration {
     public static func state(dataFolder: String, hostPath: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> State {
         let own = manifestURL(dataFolder: dataFolder, home: home), read = readURL(dataFolder: dataFolder, home: home)
         if own != read, !FileManager.default.fileExists(atPath: own.path) { return .notInstalled }
-        return ownState(read, hostPath: hostPath)
+        return ownState(read, hostPath: hostPath, mozilla: isMozilla(dataFolder: dataFolder))
     }
 
     /// Writes the manifest into the browser's own folder and, for a browser
@@ -81,7 +98,7 @@ public enum HostRegistration {
         }
         for url in Set([manifestURL(dataFolder: dataFolder, home: home), readURL(dataFolder: dataFolder, home: home)]) {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try manifest(hostPath: hostPath).write(to: url, options: .atomic)
+            try manifest(hostPath: hostPath, mozilla: isMozilla(dataFolder: dataFolder)).write(to: url, options: .atomic)
         }
     }
 
@@ -122,19 +139,20 @@ public enum HostRegistration {
     public static func repair(dataFolder: String, hostPath: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
         let own = manifestURL(dataFolder: dataFolder, home: home), read = readURL(dataFolder: dataFolder, home: home)
         guard own != read, FileManager.default.fileExists(atPath: own.path), !FileManager.default.fileExists(atPath: read.path),
-              ownState(own, hostPath: hostPath) == .installed else { return false }
+              ownState(own, hostPath: hostPath, mozilla: isMozilla(dataFolder: dataFolder)) == .installed else { return false }
         do {
             try FileManager.default.createDirectory(at: read.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try manifest(hostPath: hostPath).write(to: read, options: .atomic)
+            try manifest(hostPath: hostPath, mozilla: isMozilla(dataFolder: dataFolder)).write(to: read, options: .atomic)
             return true
         } catch { return false }
     }
 
-    static func ownState(_ url: URL, hostPath: String) -> State {
+    static func ownState(_ url: URL, hostPath: String, mozilla: Bool) -> State {
         guard let d = try? Data(contentsOf: url),
               let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return .notInstalled }
         let p = obj["path"] as? String ?? ""
-        let allowed = obj["allowed_origins"] as? [String] ?? []
-        return p == hostPath && allowed.contains(origin) ? .installed : .stale(path: p)
+        let allows = mozilla ? (obj["allowed_extensions"] as? [String] ?? []).contains(geckoId)
+                             : (obj["allowed_origins"] as? [String] ?? []).contains(origin)
+        return p == hostPath && allows ? .installed : .stale(path: p)
     }
 }
