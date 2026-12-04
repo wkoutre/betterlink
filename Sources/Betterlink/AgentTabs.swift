@@ -176,7 +176,7 @@ extension AgentCommand {
     /// "on", "off", "notFound" (Safari doesn't list it), or "unsigned" (an
     /// ad-hoc build, which Safari's extension can't reach).
     static func safariState() -> String {
-        guard SafariBridge.team != nil else { return "unsigned" }
+        guard SafariBridge.appGroup != nil else { return "unsigned" }
         let done = DispatchSemaphore(value: 0)
         let result = OSAllocatedUnfairLock(initialState: "notFound")
         SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier: SafariBridge.extensionId) { state, error in

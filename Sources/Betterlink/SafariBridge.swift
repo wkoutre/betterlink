@@ -2,7 +2,6 @@ import AppKit
 import BetterlinkCore
 import os
 import SafariServices
-import Security
 import TabSyncCore
 
 /// Safari's Tabs extension, from the app's side: the relay that stands in
@@ -35,37 +34,71 @@ final class SafariBridge: ObservableObject {
     private var relay: SafariRelay?
     private var tokens: [NSObjectProtocol] = []
 
-    /// The team id this app is signed with, from its own signature. Nil for a
-    /// build signed ad hoc.
-    nonisolated static let team: String? = {
-        var code: SecCode?
-        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return nil }
-        var staticCode: SecStaticCode?
-        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return nil }
-        var info: CFDictionary?
-        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
-              let dict = info as? [String: Any], let team = dict[kSecCodeInfoTeamIdentifier as String] as? String, !team.isEmpty
-        else { return nil }
-        return team
-    }()
+    /// The app group this copy is signed into (scripts/sign.sh adds it), read
+    /// from its own signature. Nil for a build signed ad hoc, whose
+    /// extension can't reach it.
+    nonisolated static let appGroup: String? = SafariRelay.claimedAppGroup()
 
     nonisolated static var safariRunning: Bool {
         !NSRunningApplication.runningApplications(withBundleIdentifier: Browser.safariBundleId).isEmpty
     }
 
+    private var running = false
+    /// Raised by `stop()`, so a relay that finishes starting after it is closed again.
+    private var generation = 0
+
+    /// Starts the relay. Returns at once: finding the group container and
+    /// listening in it happen off the main thread, because both go through
+    /// macOS (containermanagerd, the container's protection), and the main
+    /// thread must never wait on macOS's answer. The relay is in place, and
+    /// `problem` set, when that finishes.
     func start() {
-        guard relay == nil else { return }
-        guard let team = Self.team else {
+        guard !running else { return }
+        running = true
+        guard let group = Self.appGroup else {
             state = .unsigned
             return
         }
-        let relay = SafariRelay(
-            groupSocketPath: SafariRelay.groupSocketPath(team: team),
-            safariPid: { Int(NSRunningApplication.runningApplications(withBundleIdentifier: Browser.safariBundleId).first?.processIdentifier ?? 0) },
-            onCommand: { instance, line in
-                DispatchQueue.main.async { SafariBridge.shared.dispatch(instance: instance, command: line) }
+        let generation = self.generation
+        DispatchQueue.global(qos: .utility).async {
+            // Found the one way macOS lets a signed app into its group's
+            // container without asking (`SafariRelay.groupSocketPath`).
+            guard let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
+                DispatchQueue.main.async { SafariBridge.shared.started(nil, .failed("macOS has no container for app group \(group)"), generation) }
+                return
+            }
+            let relay = SafariRelay(
+                groupSocketPath: SafariRelay.groupSocketPath(container: dir),
+                safariPid: { Int(NSRunningApplication.runningApplications(withBundleIdentifier: Browser.safariBundleId).first?.processIdentifier ?? 0) },
+                onCommand: { instance, line in
+                    DispatchQueue.main.async { SafariBridge.shared.dispatch(instance: instance, command: line) }
+                })
+            let result = relay.start()
+            DispatchQueue.main.async { SafariBridge.shared.started(relay, result, generation) }
+        }
+        if tokens.isEmpty {
+            let center = NSWorkspace.shared.notificationCenter
+            tokens.append(center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { note in
+                guard (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == Browser.safariBundleId else { return }
+                // Safari's copies went with it: their sessions end in every hub.
+                MainActor.assumeIsolated { SafariBridge.shared.relay?.closeHosts() }
             })
-        switch relay.start() {
+            tokens.append(center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+                guard (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == Browser.safariBundleId else { return }
+                // Someone may have just turned the extension on or off in Safari Settings.
+                MainActor.assumeIsolated { SafariBridge.shared.refreshState() }
+            })
+        }
+        refreshState()
+    }
+
+    /// The relay finished starting (on the main thread).
+    private func started(_ relay: SafariRelay?, _ result: SafariRelay.Start, _ generation: Int) {
+        guard running, generation == self.generation else {
+            relay?.stop()
+            return
+        }
+        switch result {
         case .listening: problem = nil
         case .taken: problem = "Another copy of betterlink is connected to Safari's extension. Quit it to connect this one."
         case .failed(let why):
@@ -73,18 +106,6 @@ final class SafariBridge: ObservableObject {
             Self.log.error("relay: \(why, privacy: .public)")
         }
         self.relay = relay
-        let center = NSWorkspace.shared.notificationCenter
-        tokens.append(center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { note in
-            guard (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == Browser.safariBundleId else { return }
-            // Safari's copies went with it: their sessions end in every hub.
-            MainActor.assumeIsolated { SafariBridge.shared.relay?.closeHosts() }
-        })
-        tokens.append(center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
-            guard (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == Browser.safariBundleId else { return }
-            // Someone may have just turned the extension on or off in Safari Settings.
-            MainActor.assumeIsolated { SafariBridge.shared.refreshState() }
-        })
-        refreshState()
         // An extension already running waits out its backoff otherwise. Only
         // while Safari is open: a message to its extension would open Safari.
         if problem == nil, Self.safariRunning { send(name: "host", userInfo: [:]) }
@@ -92,13 +113,15 @@ final class SafariBridge: ObservableObject {
 
     /// Closes the relay and its sockets (the app is quitting).
     func stop() {
+        running = false
+        generation += 1
         relay?.stop()
         relay = nil
     }
 
     /// Asks Safari whether the extension is on.
     func refreshState() {
-        guard Self.team != nil else { state = .unsigned; return }
+        guard Self.appGroup != nil else { state = .unsigned; return }
         SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier: Self.extensionId) { s, error in
             let next: State = error != nil || s == nil ? .notFound : (s!.isEnabled ? .on : .off)
             DispatchQueue.main.async { if SafariBridge.shared.state != next { SafariBridge.shared.state = next } }
