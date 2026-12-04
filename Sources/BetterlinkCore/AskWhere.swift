@@ -22,10 +22,11 @@ public enum AskWhere {
         if keys.isEmpty { defaults.removeObject(forKey: keysKey) } else { defaults.set(keys.names, forKey: keysKey) }
     }
 
-    /// What the General page offers: two keys each, none of them ⌘-only
-    /// clicks some apps use for themselves.
+    /// What the General page offers: two keys each, none with Control
+    /// (`problem`). ⇧⌘ first: apps hand a ⇧⌘-click on a link on as a link,
+    /// while some take ⌥-clicks for themselves (Slack marks a message unread).
     public static let presets: [ModifierKeys] = [
-        [.option, .shift], [.control, .option], [.control, .shift], [.option, .command], [.shift, .command], [.control, .command],
+        [.shift, .command], [.option, .shift], [.option, .command],
     ]
 
     /// Whether a link that arrived with `held` keys asks where to go.
@@ -38,6 +39,11 @@ public enum AskWhere {
         if keys.isEmpty { return nil }
         if ModifierKeys.ordered.filter({ keys.contains($0.key) }).count < 2 {
             return "Use two keys or more: one key alone is held for other reasons when a link is clicked."
+        }
+        // On a Mac a Control-click is a right-click: the app shows its menu
+        // and the link never opens, so it could never reach betterlink.
+        if keys.contains(.control) {
+            return "Leave out ⌃: a Control-click opens the app's menu instead of the link."
         }
         if modifierRules.contains(where: { $0.keys == keys }) {
             return "Holding \(keys.symbols) already opens links in a profile (Modifier Keys)."

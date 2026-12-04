@@ -28,7 +28,14 @@ struct AskWhereTests {
         #expect(AskWhere.problem([.option, .shift], modifierRules: []) == nil)
         let rule = ModifierRule(keys: [.option, .shift], profile: "Default")
         #expect(AskWhere.problem([.option, .shift], modifierRules: [rule]) != nil)
-        #expect(AskWhere.problem([.control, .option], modifierRules: [rule]) == nil)
+        #expect(AskWhere.problem([.shift, .command], modifierRules: [rule]) == nil)
+    }
+
+    @Test func controlIsRefusedBecauseAControlClickIsARightClick() {
+        #expect(AskWhere.problem([.control, .option], modifierRules: []) != nil)
+        #expect(AskWhere.problem([.control, .command], modifierRules: []) != nil)
+        // Every key the General page offers can be used.
+        for keys in AskWhere.presets { #expect(AskWhere.problem(keys, modifierRules: []) == nil) }
     }
 
     @Test func openComesFirstThenOtherProfilesThenEveryFolder() {
