@@ -194,6 +194,28 @@ struct SidebarImportTests {
         #expect(lib.profiles.first { $0.id == id }?.theme?.color == .custom(0xF25E6B))
     }
 
+    /// "Arc Data Export.md" from Settings › Advanced › Export Data (shape as
+    /// Arc 1.176 writes it, scrubbed): headings are folders by depth, bullets
+    /// are bare addresses, and Favorites hold loose pinned tabs too.
+    @Test func arcsExportFileComesInAsFoldersByHeadingDepth() throws {
+        let url = try #require(Bundle.module.url(forResource: "arc-export", withExtension: "md", subdirectory: "Fixtures"))
+        let text = try String(contentsOf: url, encoding: .utf8)
+        #expect(SidebarImport.isArcExport(text))
+        #expect(!SidebarImport.isArcExport("# Notes\n\n- https://example.com/"))
+        #expect(!SidebarImport.isArcExport("{\"roots\": {}}"))
+        let spaces = SidebarImport.arcExport(text)
+        #expect(spaces.map(\.name) == ["Space A", "Space B"])
+        #expect(spaces[0].favorites.map(\.url) == ["https://example.com/1", "https://example.com/2", "https://example.org/3"])
+        #expect(spaces[0].favorites.map(\.title) == ["example.com", "example.com", "example.org"])
+        #expect(names(spaces[0].items) == [
+            "[Title 1: example.com, [Title 2: example.com, [Title 3: [Title 4: [Title 5: example.com]]]]]",
+            "[Title 6: ]"])
+        #expect(spaces[0].notes.skipped == 1)
+        #expect(spaces[0].source == nil)
+        #expect(spaces[1].favorites.map(\.url) == ["https://example.net/7"])
+        #expect(names(spaces[1].items) == ["[Title 7: example.com]"])
+    }
+
     @Test func importingTheSameSpacesAgainCanRefillWhatTheFirstImportMade() throws {
         let url = try #require(Bundle.module.url(forResource: "arc-sidebar", withExtension: "json", subdirectory: "Fixtures"))
         let spaces = try SidebarImport.arc(try Data(contentsOf: url))

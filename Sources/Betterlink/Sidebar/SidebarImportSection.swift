@@ -61,7 +61,7 @@ struct SidebarImportSection: View {
                 Spacer()
                 Button("Import from Arc") { importArc(Self.arcFile) }
                     .disabled(!FileManager.default.fileExists(atPath: Self.arcFile.path))
-                    .help(FileManager.default.fileExists(atPath: Self.arcFile.path) ? "Reads Arc's sidebar file on this Mac" : "Arc's sidebar file isn't on this Mac")
+                    .help(FileManager.default.fileExists(atPath: Self.arcFile.path) ? "Reads Arc's sidebar file on this Mac" : "Arc's sidebar file isn't on this Mac. Import Bookmarks › From a File… takes the Arc Data Export.md Arc exports.")
             }
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -97,7 +97,7 @@ struct SidebarImportSection: View {
         } header: {
             Text("Import")
         } footer: {
-            Text("Read from files on this Mac; nothing is fetched. A bookmarks file is the bookmarks.html any browser exports.")
+            Text("Read from files on this Mac; nothing is fetched. A bookmarks file is the bookmarks.html any browser exports. From a File… also takes Arc's StorableSidebar.json or its Arc Data Export.md, each Space as a Sidebar Profile.")
                 .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -136,14 +136,16 @@ struct SidebarImportSection: View {
     }
 
     private func importArc(_ file: URL) {
-        do {
-            let spaces = try SidebarImport.arc(Self.read(file)).filter { !$0.isEmpty }
-            guard !spaces.isEmpty else { return show("Arc has no Favorites or pinned tabs to import.", failed: true) }
-            let before = lib.library.importedBefore(spaces)
-            if before.isEmpty { finishArc(spaces, replacing: false) } else { again = ArcAgain(spaces: spaces, names: before.map(\.name)) }
-        } catch {
-            show(Self.message(error), failed: true)
-        }
+        do { importArc(try SidebarImport.arc(Self.read(file))) } catch { show(Self.message(error), failed: true) }
+    }
+
+    /// Arc's sidebar file, or "Arc Data Export.md" (which has no Space ids,
+    /// so it never counts as imported before).
+    private func importArc(_ all: [ImportedSidebar]) {
+        let spaces = all.filter { !$0.isEmpty }
+        guard !spaces.isEmpty else { return show("Arc has no Favorites or pinned tabs to import.", failed: true) }
+        let before = lib.library.importedBefore(spaces)
+        if before.isEmpty { finishArc(spaces, replacing: false) } else { again = ArcAgain(spaces: spaces, names: before.map(\.name)) }
     }
 
     private func finishArc(_ spaces: [ImportedSidebar], replacing: Bool) {
@@ -206,13 +208,16 @@ struct SidebarImportSection: View {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.html, .json, .data]
+        panel.allowedContentTypes = [.html, .json, .plainText, .data]
         panel.prompt = "Import"
-        panel.message = "Choose a bookmarks.html export, or a Browser Profile's Bookmarks file."
+        panel.message = "Choose a bookmarks.html export, a Browser Profile's Bookmarks file, or Arc's StorableSidebar.json or Arc Data Export.md."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         // Arc's own file is recognized by its contents, so "From a File…" works
         // for a copy of it under any name.
-        if let data = try? Self.read(url), SidebarImport.isArc(data) { importArc(url) } else { importBookmarks(url, named: "Bookmarks") }
+        let data = try? Self.read(url)
+        if let data, SidebarImport.isArc(data) { importArc(url) }
+        else if let data, let text = String(data: data, encoding: .utf8), SidebarImport.isArcExport(text) { importArc(SidebarImport.arcExport(text)) }
+        else { importBookmarks(url, named: "Bookmarks") }
     }
 
     /// Reads a file up to 64 MB: far more than any sidebar or bookmarks file.
