@@ -623,7 +623,7 @@ struct GeneralPage: View {
                 if let problem = AskWhere.problem(model.askWhereKeys, modifierRules: model.modifierRules) {
                     Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
                 }
-                Text("Hold these keys while you click a link in another app, and a small panel asks where it goes: where it was going, another Sidebar Profile's browser, or a sidebar folder to save it in. Esc opens it as usual. This Mac only.")
+                Text("Hold these keys while you click a link in another app, such as Slack or Mail, and a small panel asks where it goes: where it was going, another Sidebar Profile's browser, or a sidebar folder to save it in. Esc opens it as usual. Links clicked inside a browser stay in that browser, and betterlink must be the default browser. This Mac only.")
                     .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }

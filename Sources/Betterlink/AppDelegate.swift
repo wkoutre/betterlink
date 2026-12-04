@@ -19,10 +19,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var routedAtLaunch = false
     private var menuBarSetting: AnyCancellable?
     private var textSizeSetting: AnyCancellable?
+    /// The last click anywhere on the Mac and the keys it was made with (`ClickKeys`).
+    private var lastClick: ClickKeys?
+    private var clickMonitor: Any?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
                                                      forEventClass: kInternetEventClass, andEventID: kAEGetURL)
+        // Clicks in other apps, for the keys a link was clicked with. Mouse
+        // events need no permission, unlike key events.
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp, .otherMouseUp]) { [weak self] e in
+            let click = ClickKeys(at: e.timestamp, keys: Self.modifierKeys(e.modifierFlags))
+            MainActor.assumeIsolated { self?.lastClick = click }
+        }
     }
 
     /// Quitting gives the browser windows the sidebar narrowed their space back.
@@ -84,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         // Read the keys first: they are only held for a moment after the click.
-        let keys = Self.heldModifierKeys()
+        let keys = linkKeys()
         guard let raw = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue else { return }
         routedAtLaunch = true
         model.open(raw, opener: opener(of: event), modifiers: keys)
@@ -92,10 +101,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     /// Local .html files: macOS hands those to the default browser too.
     func application(_ application: NSApplication, open urls: [URL]) {
-        let keys = Self.heldModifierKeys()
+        let keys = linkKeys()
         routedAtLaunch = true
         let event = NSAppleEventManager.shared().currentAppleEvent
         for url in urls { model.open(url.absoluteString, opener: event.flatMap(opener(of:)), modifiers: keys) }
+    }
+
+    /// The keys the link arriving now was clicked with (`ClickKeys`).
+    private func linkKeys() -> ModifierKeys {
+        ClickKeys.forLink(lastClick: lastClick, arrivedAt: ProcessInfo.processInfo.systemUptime, heldNow: Self.heldModifierKeys())
     }
 
     /// The modifier keys held down right now, anywhere on the Mac (the click
