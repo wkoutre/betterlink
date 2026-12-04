@@ -62,6 +62,8 @@ struct SidebarView: View {
     @State private var hovered = HoveredRow()
     @FocusState private var listFocused: Bool
     @FocusState private var newTabFocused: Bool
+    /// How far the list is scrolled; only the New Tab row reads it (StickyRowStack).
+    @State private var listScroll = ListScroll()
     /// Gives the New Tab field the keyboard back after a drag swapped it out.
     @State private var dragFocus = DragFocus()
     @State private var downKeyMonitor: Any?
@@ -147,7 +149,7 @@ struct SidebarView: View {
                             .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0] })
                             let end = SidebarProfile.Spot.items(parent: nil, index: profile.items.count)
                             // The New Tab row stays at the top once scrolled to it (#39).
-                            StickyRowStack(space: Self.listSpace, spacing: DS.Space.space2) {
+                            StickyRowStack(scroll: listScroll, content: Self.listContent, spacing: DS.Space.space2) {
                                 DropSwap(showing: allowed(end, profile), height: DS.Size.sizeRow) {
                                     dropZone("Drag here to save", at: end, profile, windowTabs)
                                 } line: {
@@ -182,6 +184,8 @@ struct SidebarView: View {
                                 .animation(Motion.quick(reduceMotion), value: Self.runKeys(runs))
                             }
                         }
+                        // Where the New Tab row finds its place in the list (StickyRowStack).
+                        .coordinateSpace(.named(Self.listContent))
                         .padding(.horizontal, DS.Space.space2)
                         // Room for the bar that says what is picked, so it never covers the last rows.
                         .padding(.bottom, DS.Space.space4 + (selection.isEmpty ? 0 : Self.selectionBarRoom)
@@ -208,8 +212,12 @@ struct SidebarView: View {
                     // and the Favorites went from five in a row to four.
                     // .never, not .hidden, which a mouse overrides.
                     .scrollIndicators(.never)
-                    // Where the New Tab row measures how far it scrolled (StickyRowStack).
-                    .coordinateSpace(.named(Self.listSpace))
+                    // How far the list is scrolled, for the New Tab row held at its top
+                    // (StickyRowStack). Kept out of this view's state, so a scroll
+                    // doesn't redraw the whole sidebar.
+                    .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, top in
+                        listScroll.top = top
+                    }
                     // One stop for the keyboard: the arrows move the cursor
                     // through the rows, Return opens, Delete closes or removes.
                     // Beside the rows, not around them: a container's focus is
@@ -1459,8 +1467,8 @@ struct SidebarView: View {
 
     /// The bar's height with its margins: the list leaves this much room below its last row.
     private static let selectionBarRoom: CGFloat = 44
-    /// The list's scroll view, for the New Tab row that stays at its top (#39).
-    private static let listSpace = "sidebar.list"
+    /// The list's content, where the New Tab row held at its top finds its place (#39).
+    private static let listContent = "sidebar.list"
     /// Room left above a tab or group row scrolled into view, for the New Tab row held over it.
     private static var newTabClearance: CGFloat { DS.Size.sizeRow + DS.Space.space2 }
 
