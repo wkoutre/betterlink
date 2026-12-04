@@ -887,6 +887,25 @@ const changelog = Cli.create('changelog', {
     run: (c) => core('changelog.list', c.options),
   })
 
+// betterlink Pro on this Mac. Only activate and deactivate talk to Polar
+// (which sells Pro), and the app does: this file still makes no request.
+const license = Cli.create('license', {
+  description: 'betterlink Pro on this Mac: the trial, a license key, or Pro from a build from source (this Mac only)',
+})
+  .command('status', {
+    description: 'Whether this Mac has Pro and why (trial and days left, license, founding user, built from source), and what Pro adds',
+    run: () => core('license.status'),
+  })
+  .command('activate', {
+    description: 'Activate a license key on this Mac. Sends the key and the kind of Mac (such as Mac15,3) to Polar, nothing else',
+    args: z.object({ key: z.string().describe('The license key from the purchase email') }),
+    run: (c) => core('license.activate', { key: c.args.key }),
+  })
+  .command('deactivate', {
+    description: "Remove the license from this Mac and free its slot, so the key can be used on another Mac",
+    run: () => core('license.deactivate'),
+  })
+
 export const cli = Cli.create('betterlink', {
   description:
     'Route every link to the right browser and profile. Change everything the betterlink window can: ' +
@@ -925,5 +944,6 @@ export const cli = Cli.create('betterlink', {
   .command(sync)
   .command(tour)
   .command(changelog)
+  .command(license)
 
 if (import.meta.main) cli.serve()

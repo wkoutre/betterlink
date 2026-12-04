@@ -216,7 +216,9 @@ extension Agent {
         let lib = try SidebarStore(folder: env.folder).update { lib in
             let p = try sidebarProfile(input, lib)
             id = p.id
+            let before = lib
             try change(&lib, p.id)
+            try requirePro(before: before, after: lib, env)
         }
         guard let p = lib.profiles.first(where: { $0.id == id }) else { return .success(nil) }
         return .success(describeProfile(p))
@@ -240,6 +242,13 @@ extension Agent {
         }
     }
 
+    /// Refuses a change Standard can't make (`ProLicense.editProblem`).
+    static func requirePro(before: SidebarLibrary, after: SidebarLibrary, _ env: AgentEnvironment,
+                           allowingNewProfiles: Bool = false) throws {
+        if let problem = ProLicense.editProblem(before: before, after: after, access: env.proAccess,
+                                                allowingNewProfiles: allowingNewProfiles) { throw fail(problem) }
+    }
+
     // MARK: Sidebar Profiles
 
     static func profilesAddSidebar(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
@@ -247,7 +256,9 @@ extension Agent {
         var made: SidebarProfile?
         _ = try SidebarStore(folder: env.folder).update { lib in
             if let problem = lib.nameProblem(name) { throw fail(problem) }
+            let before = lib
             made = lib.addProfile(named: name)
+            try requirePro(before: before, after: lib, env)
         }
         return .success(made.map(describeProfile))
     }

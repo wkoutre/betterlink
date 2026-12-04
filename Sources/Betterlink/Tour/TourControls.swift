@@ -144,7 +144,7 @@ struct TourControlView: View {
             row("Show a sidebar beside every window of an attached browser.") { toggle("Show the sidebar", $sidebar.enabled) }
         case .switchToOpenTab:
             row("Bring an open tab forward for a link from another app.") {
-                toggle("Switch to a tab that has the link", $sidebar.switchToOpenTab)
+                toggle("Switch to a tab that has the link", $sidebar.switchToOpenTab).disabled(!ProModel.shared.isPro)
             }
         case .newTabsFirst:
             row("Open new tabs under the pinned tabs, at the top of the list.") {
@@ -158,6 +158,8 @@ struct TourControlView: View {
                                               : "config.ts opens in your editor.") {
                 Button(model.configStatus == .absent ? "Create config.ts" : "Open in Editor") { model.editConfig() }
             }
+        case .proLicense:
+            ProLicenseRows()
         case .usageStats:
             row("Send one anonymous note a day. Turn it off and nothing is sent.") {
                 toggle("Share anonymous usage stats", $model.sharesUsageStats)
@@ -419,6 +421,12 @@ struct TourControlView: View {
             case .loading: return StatusBadge(text: "Loading", kind: .neutral)
             case .loaded: return StatusBadge(text: "Running", kind: .success, symbol: "checkmark")
             case .failed: return StatusBadge(text: "Not loaded", kind: .warning)
+            }
+        case .proAccess:
+            switch ProModel.shared.access {
+            case .standard: return StatusBadge(text: "Standard", kind: .neutral)
+            case .trial(let days): return StatusBadge(text: days == 1 ? "Trial, 1 day left" : "Trial, \(days) days left", kind: .neutral)
+            default: return StatusBadge(text: "Pro", kind: .success, symbol: "checkmark")
             }
         }
     }

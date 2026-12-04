@@ -798,6 +798,11 @@ extension AgentCommand {
            let problem = (favorites ?? FavoriteShortcuts.load(d)).problem(toggle: finalToggle, find: finalFind) {
             return AgentResponseJSON.failure(problem)
         }
+        // Pro features: turning them on needs Pro; turning them off never does.
+        if !ProLicense.current().isPro {
+            if reuse == true { return AgentResponseJSON.failure(ProLicense.refusal(.switchToOpenTab)) }
+            if let favorites, !favorites.isOff { return AgentResponseJSON.failure(ProLicense.refusal(.favoriteShortcuts)) }
+        }
         var picked = PickedShortcut.loadAll(d)
         var pickedGiven = false
         for p in PickedShortcut.all {

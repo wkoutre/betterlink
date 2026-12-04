@@ -633,6 +633,7 @@ struct GeneralPage: View {
                     .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            ProSection()
             DSSection("Privacy") {
                 Toggle("Share anonymous usage stats", isOn: $model.sharesUsageStats)
                 Text(UsageStats.appID(info: Bundle.main.infoDictionary ?? [:]) == nil

@@ -10,10 +10,14 @@ public struct AgentEnvironment: Sendable {
     /// Whether this Mac draws a built-in symbol by that name. The app passes
     /// AppKit's answer; nil (tests, no AppKit) checks the name's shape only.
     public let symbolExists: (@Sendable (String) -> Bool)?
+    /// Whether this Mac has betterlink Pro (`ProLicense`). Builds from source
+    /// and tests run outside a release build, so they have it.
+    public let proAccess: ProAccess
 
     public init(folder: SettingsFolder, installed: [Browser], compiler: TypeScriptCompiler? = nil,
-                symbolExists: (@Sendable (String) -> Bool)? = nil) {
+                symbolExists: (@Sendable (String) -> Bool)? = nil, proAccess: ProAccess = ProLicense.current()) {
         self.folder = folder; self.installed = installed; self.compiler = compiler; self.symbolExists = symbolExists
+        self.proAccess = proAccess
     }
 }
 

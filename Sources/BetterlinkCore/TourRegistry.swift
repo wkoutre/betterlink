@@ -31,6 +31,7 @@ public enum TourControl: String, CaseIterable, Sendable {
     case installCommand
     case askDiaAutomation
     case createConfig
+    case proLicense
     case automaticUpdates
 }
 
@@ -48,6 +49,7 @@ public enum TourProbe: String, CaseIterable, Sendable {
     case command
     case automationDia
     case config
+    case proAccess
 }
 
 /// What this Mac needs for a step to apply.
@@ -409,6 +411,16 @@ public enum TourRegistry {
                      changed: nil, symbol: "chevron.left.forwardslash.chevron.right",
                      status: .config, control: .createConfig, requires: nil,
                      cli: "betterlink config init", cliWhy: nil),
+        ]),
+        TourTopic(id: "pro", title: "betterlink Pro",
+                  summary: "Fourteen days of Pro, then Standard unless you buy a license.",
+                  symbol: "star.circle.fill", tile: .tileViolet, tier: .more, page: "general", steps: [
+            TourStep(id: "pro", revision: 1,
+                     title: "Try betterlink Pro for fourteen days",
+                     body: "Pro adds more than three Sidebar Profiles, Sidebar Profile themes, Favorites shortcuts and switching to a tab that has the link. Routing, Link Rules, Sync and the command line stay free. When the trial ends nothing is deleted, and a license key turns Pro back on.",
+                     changed: nil, symbol: "star.circle.fill",
+                     status: .proAccess, control: .proLicense, requires: nil,
+                     cli: "betterlink license status", cliWhy: nil),
         ]),
         TourTopic(id: "updates", title: "Updates",
                   summary: "betterlink checks every hour and installs updates by itself.",

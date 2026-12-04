@@ -151,7 +151,7 @@ struct SidebarImportSection: View {
     private func finishArc(_ spaces: [ImportedSidebar], replacing: Bool) {
         var made: [UUID] = []
         let refilled = replacing ? Set(lib.library.importedBefore(spaces).map(\.id)) : []
-        lib.change { made = $0.addProfiles(spaces, replacing: replacing) }
+        lib.change(allowingNewProfiles: true) { made = $0.addProfiles(spaces, replacing: replacing) }
         if let problem = lib.problem { return show(problem, failed: true) }
         let total = spaces.reduce(0) { $0 + $1.linkCount }
         let notes = spaces.reduce(ImportNotes()) { $0 + $1.notes }
