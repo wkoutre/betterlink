@@ -453,6 +453,18 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         .string()
         .optional()
         .describe('Next Tab: forward again after Previous Tab. Command or Control with a key, or "none" (the default)'),
+      tabAboveShortcut: z
+        .string()
+        .optional()
+        .describe(
+          'Tab Above: the open tab above the one you are on, in the order the sidebar shows them, wrapping at the top. Command or Control with a key ("cmd+up", the default), or "none"',
+        ),
+      tabBelowShortcut: z
+        .string()
+        .optional()
+        .describe(
+          'Tab Below: the open tab below, in the sidebar\'s order, wrapping at the bottom. Command or Control with a key ("cmd+down", the default), or "none"',
+        ),
     }),
     run: (c) => {
       const o = c.options
@@ -472,6 +484,8 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         saveTabShortcut: o.saveTabShortcut,
         recentBackShortcut: o.recentBackShortcut,
         recentForwardShortcut: o.recentForwardShortcut,
+        tabAboveShortcut: o.tabAboveShortcut,
+        tabBelowShortcut: o.tabBelowShortcut,
       })
     },
   })

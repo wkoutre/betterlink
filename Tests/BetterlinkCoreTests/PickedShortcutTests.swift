@@ -7,14 +7,44 @@ import Testing
 struct PickedShortcutTests {
     @Test func noneUntilPicked() throws {
         let d = try #require(UserDefaults(suiteName: "bl-picked-\(UUID().uuidString)"))
-        for p in PickedShortcut.all { #expect(p.load(d) == nil) }
+        for p in PickedShortcut.all { #expect(p.load(d) == p.standard) }
         let cmdD = try #require(Shortcut.parseAny("cmd+d"))
         PickedShortcut.saveTab.save(cmdD, d)
         #expect(PickedShortcut.saveTab.load(d) == cmdD)
         #expect(PickedShortcut.recentBack.load(d) == nil)
-        #expect(PickedShortcut.loadAll(d) == [.saveTab: cmdD])
+        #expect(PickedShortcut.loadAll(d) == [.saveTab: cmdD, .tabAbove: PickedShortcut.tabAbove.standard!,
+                                              .tabBelow: PickedShortcut.tabBelow.standard!])
         PickedShortcut.saveTab.save(nil, d)
         #expect(PickedShortcut.saveTab.load(d) == nil)
+    }
+
+    /// Tab Above and Tab Below are ⌘↑ and ⌘↓ until changed, and stay none
+    /// once set to none.
+    @Test func tabAboveAndBelowStartAsCommandArrows() throws {
+        let d = try #require(UserDefaults(suiteName: "bl-picked-\(UUID().uuidString)"))
+        #expect(PickedShortcut.tabAbove.load(d)?.display == "⌘↑")
+        #expect(PickedShortcut.tabBelow.load(d)?.display == "⌘↓")
+        PickedShortcut.tabAbove.save(nil, d)
+        #expect(PickedShortcut.tabAbove.load(d) == nil)
+        let ctrlUp = try #require(Shortcut.parseAny("ctrl+opt+up"))
+        PickedShortcut.tabAbove.save(ctrlUp, d)
+        #expect(PickedShortcut.tabAbove.load(d)?.display == "⌃⌥↑")
+        PickedShortcut.tabAbove.save(PickedShortcut.tabAbove.standard, d)
+        #expect(PickedShortcut.tabAbove.load(d) == PickedShortcut.tabAbove.standard)
+        // Its standard keys clash with nothing else the sidebar has.
+        for p in [PickedShortcut.tabAbove, .tabBelow] {
+            #expect(p.problem(p.standard, toggle: .sidebarDefault, find: .findTabDefault, favorites: .standard,
+                              picked: PickedShortcut.loadAll(d)) == nil)
+        }
+    }
+
+    @Test func arrowsAreReadAsWordsOrGlyphs() {
+        #expect(PickedShortcut.parse("cmd+up") == .some(PickedShortcut.tabAbove.standard))
+        #expect(PickedShortcut.parse("⌘↓") == .some(PickedShortcut.tabBelow.standard))
+        #expect(PickedShortcut.parse("ctrl+left")??.key == "←")
+        #expect(PickedShortcut.parse("cmd+right")??.keyCode == 124)
+        // An arrow alone moves the caret.
+        #expect(PickedShortcut.parse("up") == nil)
     }
 
     @Test func takesCommandOrControlWithAKey() throws {

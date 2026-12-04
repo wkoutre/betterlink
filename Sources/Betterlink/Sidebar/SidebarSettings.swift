@@ -21,7 +21,7 @@ struct SidebarSettings: Equatable, Sendable {
     var shortcut: Shortcut
     var findShortcut: Shortcut
     var favoriteShortcuts: FavoriteShortcuts
-    /// Add Tab to Favorites, Previous Tab and Next Tab, where picked.
+    /// Add Tab to Favorites, Previous Tab, Next Tab, Tab Above and Tab Below, where set.
     var picked: [PickedShortcut: Shortcut]
 
     static func load(_ d: UserDefaults) -> SidebarSettings {

@@ -172,6 +172,10 @@ struct SidebarPage: View {
                                       note: "Goes back to the tab you had in front before, in the same browser profile.")
                     PickedShortcutRow(sidebar: sidebar, which: .recentForward, label: "Next Tab",
                                       note: "Goes forward again after Previous Tab.")
+                    PickedShortcutRow(sidebar: sidebar, which: .tabAbove, label: "Tab Above",
+                                      note: "Goes to the open tab above the one you are on, in the sidebar's order rather than the browser's. From the top it goes to the bottom.")
+                    PickedShortcutRow(sidebar: sidebar, which: .tabBelow, label: "Tab Below",
+                                      note: "Goes to the open tab below, in the sidebar's order. From the bottom it goes to the top.")
                 }
             }
         } header: {
@@ -345,8 +349,9 @@ private struct SafariBrowserRow: View {
 
 /// The shortcuts that visit the first nine Favorites: ⌘1 to ⌘9, the digits
 /// with other keys, off, or one picked for each Favorite.
-/// A shortcut that is none until picked (`PickedShortcut`): Command or
-/// Control with a key, working while a browser window with a sidebar is in front.
+/// A shortcut a person picks (`PickedShortcut`), none or its standard one
+/// until then: Command or Control with a key, working while a browser window
+/// with a sidebar is in front.
 private struct PickedShortcutRow: View {
     @ObservedObject var sidebar: SidebarController
     let which: PickedShortcut
@@ -363,8 +368,12 @@ private struct PickedShortcutRow: View {
                         Button("Clear") { sidebar.picked[which] = nil }
                             .accessibilityLabel("Clear the \(label) shortcut")
                     }
+                    if let standard = which.standard, sidebar.picked[which] != standard {
+                        Button("Reset") { sidebar.picked[which] = standard }
+                            .accessibilityLabel("Reset the \(label) shortcut to \(standard.display)")
+                    }
                 }
-                Text(note + " None until you pick one.")
+                Text(which.standard == nil ? note + " None until you pick one." : note)
                     .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                     .multilineTextAlignment(.trailing)
                     .fixedSize(horizontal: false, vertical: true)

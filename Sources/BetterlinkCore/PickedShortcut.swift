@@ -1,42 +1,68 @@
 import Foundation
 
-/// The sidebar's shortcuts that are none until a person picks one: add the
-/// tab you are on to the Favorites (#30), and step back and forward through
-/// recently used tabs (#46). Like the Favorites' own shortcuts each takes
+/// The sidebar's shortcuts of one key each that a person can pick: add the
+/// tab you are on to the Favorites (#30), step back and forward through
+/// recently used tabs (#46), and go to the tab above or below in the order
+/// the sidebar shows them. Like the Favorites' own shortcuts each takes
 /// Command or Control with a key and is registered only while a browser
-/// window with a sidebar is in front, so taking one of the browser's Command
-/// shortcuts (⌘D) is a choice a person makes. Stored per Mac.
+/// window with a sidebar is in front. Most are none until picked, so taking
+/// one of the browser's Command shortcuts (⌘D) is a choice a person makes;
+/// Tab Above and Tab Below start as ⌘↑ and ⌘↓, because moving through the
+/// sidebar's list is what a person with the sidebar expects those keys to
+/// do. Stored per Mac.
 public struct PickedShortcut: Hashable, Sendable {
     /// The UserDefaults key, also the name `betterlink sidebar settings` uses.
     public let name: String
     /// What it does, for a clash message.
     public let does: String
+    /// What it is until a person picks another or none; nil: none.
+    public let standard: Shortcut?
+
+    init(name: String, does: String, standard: Shortcut? = nil) {
+        self.name = name; self.does = does; self.standard = standard
+    }
 
     public static let saveTab = PickedShortcut(name: "saveTabShortcut", does: "Add Tab to Favorites")
     public static let recentBack = PickedShortcut(name: "recentBackShortcut", does: "Previous Tab")
     public static let recentForward = PickedShortcut(name: "recentForwardShortcut", does: "Next Tab")
-    public static let all: [PickedShortcut] = [.saveTab, .recentBack, .recentForward]
+    /// The open tab above the one you are on, as the sidebar lists them (⌘↑).
+    public static let tabAbove = PickedShortcut(name: "tabAboveShortcut", does: "Tab Above",
+                                                standard: Shortcut(keyCode: 126, modifiers: Shortcut.command, key: "↑"))
+    /// The open tab below the one you are on, as the sidebar lists them (⌘↓).
+    public static let tabBelow = PickedShortcut(name: "tabBelowShortcut", does: "Tab Below",
+                                                standard: Shortcut(keyCode: 125, modifiers: Shortcut.command, key: "↓"))
+    public static let all: [PickedShortcut] = [.saveTab, .recentBack, .recentForward, .tabAbove, .tabBelow]
+
+    public static func == (a: PickedShortcut, b: PickedShortcut) -> Bool { a.name == b.name }
+    public func hash(into h: inout Hasher) { h.combine(name) }
 
     var defaultsKey: String { "sidebar.\(name)" }
+    /// Stored for one with a `standard` that a person set to none.
+    static let noneMark = "none"
 
-    /// The one picked, or nil for none (also for one stored that can no
-    /// longer be used).
+    /// The one picked, `standard` when none was ever picked, or nil for none
+    /// (also for one stored that can no longer be used).
     public func load(_ defaults: UserDefaults) -> Shortcut? {
-        defaults.data(forKey: defaultsKey)
+        guard let stored = defaults.object(forKey: defaultsKey) else { return standard }
+        return (stored as? Data)
             .flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) }
             .flatMap { $0.canVisitFavorite ? $0 : nil }
     }
 
+    /// Saves `shortcut`; nil saves none, kept as none also where there is a
+    /// `standard`.
     public func save(_ shortcut: Shortcut?, _ defaults: UserDefaults) {
         if let shortcut, let d = try? JSONEncoder().encode(shortcut) {
             defaults.set(d, forKey: defaultsKey)
+        } else if standard != nil {
+            defaults.set(Self.noneMark, forKey: defaultsKey)
         } else {
             defaults.removeObject(forKey: defaultsKey)
         }
     }
 
     /// What a person or an agent types: "none" or "off" for none (`.some(nil)`),
-    /// else a shortcut like "cmd+d" or "⌃⌥S". Nil when it can't be one.
+    /// else a shortcut like "cmd+d", "cmd+up" or "⌃⌥S". Nil when it can't be one.
     public static func parse(_ text: String) -> Shortcut?? {
         let t = text.trimmingCharacters(in: .whitespaces)
         if ["none", "off"].contains(t.lowercased()) { return .some(nil) }

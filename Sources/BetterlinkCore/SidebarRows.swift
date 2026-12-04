@@ -60,3 +60,33 @@ public enum SidebarRows {
         return new[min(i, new.count - 1)]
     }
 }
+
+extension SidebarRows {
+    /// The open tabs of `rows` in the order the sidebar shows them: a
+    /// Favorite or saved link stands for its tab when it has one in this
+    /// window (`links`), a tab's row for itself; folders, group headers and
+    /// closed links have none. Each tab once, at its first row.
+    public static func openTabs(in rows: [SidebarRowID], links: LinkResolution) -> [Int] {
+        var seen = Set<Int>()
+        return rows.compactMap { row -> Int? in
+            switch row {
+            case .tab(let id): return id
+            case .favorite(let id), .link(let id): return links.tab(for: id)
+            case .folder, .group: return nil
+            }
+        }.filter { seen.insert($0).inserted }
+    }
+
+    /// Tab Above and Tab Below (⌘↑ and ⌘↓): the open tab `step` places from
+    /// `from` in `tabs` (`openTabs`), wrapping around at the ends as the
+    /// browser's own next and previous tab do. With `from` not among them
+    /// (in a collapsed group, say): the first going down, the last going up.
+    /// Nil when there is no other tab to go to.
+    public static func stepTab(from: Int?, by step: Int, in tabs: [Int]) -> Int? {
+        guard !tabs.isEmpty, step != 0 else { return nil }
+        guard let from, let i = tabs.firstIndex(of: from) else { return step > 0 ? tabs.first : tabs.last }
+        let n = tabs.count
+        let to = tabs[((i + step) % n + n) % n]
+        return to == from ? nil : to
+    }
+}
