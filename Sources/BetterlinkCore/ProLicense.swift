@@ -108,7 +108,7 @@ public enum ProLicense {
     /// until this runs out.
     public static let offlineGrace: TimeInterval = 30 * 86_400
 
-    public static let buyURL = URL(string: "https://simplyautomated.io/betterlink/pricing")!
+    public static let buyURL = URL(string: "https://betterlink.dev/pricing")!
 
     // MARK: Builds
 
