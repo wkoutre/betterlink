@@ -64,6 +64,8 @@ struct SidebarView: View {
     @FocusState private var newTabFocused: Bool
     /// How far the list is scrolled; only the New Tab row reads it (StickyRowStack).
     @State private var listScroll = ListScroll()
+    /// Where the tab and group rows are, to scroll one into view under the held New Tab row.
+    @State private var rowPlaces = RowPlaces()
     /// Gives the New Tab field the keyboard back after a drag swapped it out.
     @State private var dragFocus = DragFocus()
     @State private var downKeyMonitor: Any?
@@ -149,7 +151,7 @@ struct SidebarView: View {
                             .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0] })
                             let end = SidebarProfile.Spot.items(parent: nil, index: profile.items.count)
                             // The New Tab row stays at the top once scrolled to it (#39).
-                            StickyRowStack(scroll: listScroll, content: Self.listContent, spacing: DS.Space.space2) {
+                            StickyRowStack(scroll: listScroll, content: Self.listContent, rowHeight: DS.Size.sizeRow, spacing: DS.Space.space2) {
                                 DropSwap(showing: allowed(end, profile), height: DS.Size.sizeRow) {
                                     dropZone("Drag here to save", at: end, profile, windowTabs)
                                 } line: {
@@ -166,7 +168,7 @@ struct SidebarView: View {
                                         case .group(let g, let inside):
                                             VStack(alignment: .leading, spacing: 1) {
                                                 groupRow(g, inside, profile, m)
-                                                    .scrollID(SidebarRowID.group(g.id), clearance: Self.newTabClearance)
+                                                    .sidebarRow(SidebarRowID.group(g.id), in: rowPlaces, space: Self.listContent)
                                                 if !g.collapsed {
                                                     ForEach(inside) { tab in
                                                         looseTabRow(tab, indented: true, profile, m, windowTabs, order, several)
@@ -218,6 +220,9 @@ struct SidebarView: View {
                     .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, top in
                         listScroll.top = top
                     }
+                    .onScrollGeometryChange(for: CGFloat.self) { $0.visibleRect.height } action: { _, h in
+                        listScroll.visible = h
+                    }
                     // One stop for the keyboard: the arrows move the cursor
                     // through the rows, Return opens, Delete closes or removes.
                     // Beside the rows, not around them: a container's focus is
@@ -242,11 +247,12 @@ struct SidebarView: View {
                     }
                     .onChange(of: rows) { old, new in
                         cursor = SidebarRows.keep(cursor, from: old, to: new)
+                        rowPlaces.keep(new)
                         // A picked row that is gone (its tab closed, its folder closed over it) is no longer picked.
                         let kept = selection.kept(in: new)
                         if kept != selection { selection = kept }
                     }
-                    .onChange(of: cursor) { _, c in if let c { scroller.scrollTo(c) } }
+                    .onChange(of: cursor) { _, c in if let c { reveal(c, scroller) } }
                     // The tab you are on changed (in the browser, by a shortcut, a
                     // link): its row comes into view, just enough to show it.
                     // Not while the pointer is over the list, which would move
@@ -254,7 +260,7 @@ struct SidebarView: View {
                     .onChange(of: SidebarRows.current(in: rows, activeTab: windowTabs.first(where: \.active)?.id,
                                                       activeLinks: m.activeLinks)) { _, row in
                         guard let row, !pointerOverList, !listFocused else { return }
-                        withAnimation(Motion.quick(reduceMotion)) { scroller.scrollTo(row) }
+                        withAnimation(Motion.quick(reduceMotion)) { reveal(row, scroller) }
                     }
                     .onHover { pointerOverList = $0 }
                 }
@@ -724,7 +730,7 @@ struct SidebarView: View {
                 }
                 .onExitCommand { renamingTab = nil }
         }
-        .scrollID(SidebarRowID.tab(tab.id), clearance: Self.newTabClearance)
+        .sidebarRow(SidebarRowID.tab(tab.id), in: rowPlaces, space: Self.listContent)
     }
 
     private func startTabRename(_ tab: BrowserTab) {
@@ -761,7 +767,7 @@ struct SidebarView: View {
         }
         .equatable()
         .onHover { hovered.set(.tab(tab.id), $0) }
-        .scrollID(SidebarRowID.tab(tab.id), clearance: Self.newTabClearance)
+        .sidebarRow(SidebarRowID.tab(tab.id), in: rowPlaces, space: Self.listContent)
         .transition(Motion.reveal(reduceMotion))
     }
 
@@ -1471,6 +1477,19 @@ struct SidebarView: View {
     private static let listContent = "sidebar.list"
     /// Room left above a tab or group row scrolled into view, for the New Tab row held over it.
     private static var newTabClearance: CGFloat { DS.Size.sizeRow + DS.Space.space2 }
+
+    /// Scrolls the list just enough to show `row`, and a tab or group row
+    /// scrolled to from below the top lands under the held New Tab row, not
+    /// behind it (#39).
+    private func reveal(_ row: SidebarRowID, _ scroller: ScrollViewProxy) {
+        if let frame = rowPlaces.frames[row],
+           let anchor = StickyRowStack<EmptyView, EmptyView>.anchor(for: frame, scrolledTo: listScroll.top,
+                                                                     visible: listScroll.visible, clearance: Self.newTabClearance) {
+            scroller.scrollTo(row, anchor: anchor)
+        } else {
+            scroller.scrollTo(row)
+        }
+    }
 
     private static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
 
