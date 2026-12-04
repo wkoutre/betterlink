@@ -1,4 +1,5 @@
 import SwiftUI
+import BetterlinkCore
 
 /// How far the sidebar's list is scrolled: the top of what shows, in the
 /// list's content. Set on every scroll by the scroll view itself
