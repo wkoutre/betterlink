@@ -72,7 +72,28 @@ final class AskWherePanel {
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        // The keyboard stays with the panel until it is answered. Another app
+        // can still take it without the person doing anything: when a second
+        // link comes while the panel is up, the first opens and its browser
+        // comes to the front, and Esc went to the browser. Take it back, on
+        // the next turn of the run loop, once AppKit has finished handing it over.
+        p.onResign = { [weak self] in
+            DispatchQueue.main.async {
+                guard let self, let panel = self.panel,
+                      Self.takesKeyboardBack(stillAsking: self.done != nil, visible: panel.isVisible,
+                                             mouseDown: NSEvent.pressedMouseButtons != 0) else { return }
+                panel.makeKey()
+            }
+        }
         return p
+    }
+
+    /// Whether the panel takes the keyboard back after another app took it:
+    /// only while it still asks and shows, and not while a mouse button is
+    /// down. A click outside is the person backing out, and the click monitor
+    /// closes the panel for it.
+    nonisolated static func takesKeyboardBack(stillAsking: Bool, visible: Bool, mouseDown: Bool) -> Bool {
+        stillAsking && visible && !mouseDown
     }
 
     /// The arrows, Return and Escape, before the text field's editor takes
