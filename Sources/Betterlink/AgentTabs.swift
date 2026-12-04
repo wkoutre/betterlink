@@ -724,6 +724,9 @@ extension AgentCommand {
             "saveTabShortcut": PickedShortcut.saveTab.load(d)?.display ?? "none",
             "recentBackShortcut": PickedShortcut.recentBack.load(d)?.display ?? "none",
             "recentForwardShortcut": PickedShortcut.recentForward.load(d)?.display ?? "none",
+            // The open tab above or below in the sidebar's order: ⌘↑ and ⌘↓ until changed.
+            "tabAboveShortcut": PickedShortcut.tabAbove.load(d)?.display ?? "none",
+            "tabBelowShortcut": PickedShortcut.tabBelow.load(d)?.display ?? "none",
             // False: this macOS no longer says which browser window is which, and no window gets a sidebar.
             "canTellWindowsApart": AXWindow.numbersWindows,
             // False: betterlink can't read a window's corner radius on this Mac (its macOS wasn't checked,
@@ -811,7 +814,7 @@ extension AgentCommand {
         for p in PickedShortcut.all {
             guard let v = input[p.name] else { continue }
             guard let text = v as? String, let s = PickedShortcut.parse(text) else {
-                return AgentResponseJSON.failure("\(p.name) must be none, or Command or Control with a letter, digit or Space (\"cmd+d\" or \"⌃⌥D\"). Quit, close, copy, paste and undo can't be used.")
+                return AgentResponseJSON.failure("\(p.name) must be none, or Command or Control with a letter, digit, Space or arrow (\"cmd+d\", \"cmd+up\" or \"⌃⌥D\"). Quit, close, copy, paste and undo can't be used.")
             }
             picked[p] = s
             pickedGiven = true
@@ -826,7 +829,7 @@ extension AgentCommand {
         }
         if enabled == nil, shown == nil, take == nil, peek == nil, first == nil, reuse == nil, side == nil, width == nil, browsers == nil, toggle == nil, find == nil, favorites == nil,
            !pickedGiven {
-            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut.")
+            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut, tabAboveShortcut, tabBelowShortcut.")
         }
         toggle?.save(d, key: "sidebar.shortcut")
         find?.save(d, key: "sidebar.findShortcut")

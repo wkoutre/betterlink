@@ -101,6 +101,10 @@ final class SidebarController: ObservableObject {
         PickedShortcut.all.enumerated().map { ($1, SidebarHotKey(number: UInt32(12 + $0))) })
     /// The tabs each browser profile had in front lately, by session.
     private var recent: [String: TabHistory] = [:]
+    /// Where Tab Above or Tab Below last went, in which window and from which
+    /// tab: until the browser reports that the tab in front changed, the next
+    /// press steps on from there, so pressing ⌘↓ twice quickly moves two rows.
+    private var stepped: (window: Int, from: Int, to: Int)?
     /// A separate domain while `BETTERLINK_HOME` is set, like the menu bar icon.
     private let defaults = MenuBarIcon.defaults()
 
@@ -143,6 +147,8 @@ final class SidebarController: ObservableObject {
         pickedHotKeys[.saveTab]?.onPress = { [weak self] in self?.saveFrontTab() }
         pickedHotKeys[.recentBack]?.onPress = { [weak self] in self?.stepRecent(back: true) }
         pickedHotKeys[.recentForward]?.onPress = { [weak self] in self?.stepRecent(back: false) }
+        pickedHotKeys[.tabAbove]?.onPress = { [weak self] in self?.stepInSidebar(by: -1) }
+        pickedHotKeys[.tabBelow]?.onPress = { [weak self] in self?.stepInSidebar(by: 1) }
         tokens.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                              object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.screensChangedAt = Date() }
@@ -257,6 +263,7 @@ final class SidebarController: ObservableObject {
         i.toggle()
         chosen.set(hidden: i.hidden, window: i.window.number, pid: i.window.target.pid)
         saveChosen()
+        updatePickedKeys()
     }
 
     /// Every window's sidebar, and those of windows still to come.
@@ -266,6 +273,7 @@ final class SidebarController: ObservableObject {
         chosen.forgetHidden()
         saveChosen()
         for i in instances.values where i.hidden != hide { i.toggle() }
+        updatePickedKeys()
     }
 
     /// The shortcut is registered only while an attached browser is the front
@@ -289,7 +297,11 @@ final class SidebarController: ObservableObject {
             let s = picked[p]
             var problem = p.problem(s, toggle: shortcut, find: findShortcut, favorites: favoriteShortcuts, picked: picked)
             if let s { hk.shortcut = s }
-            hk.setRegistered(enabled && front != nil && s != nil && problem == nil)
+            // Tab Above and Tab Below follow the list on screen, so a hidden
+            // sidebar leaves ⌘↑ and ⌘↓ to the browser.
+            let needsList = p == .tabAbove || p == .tabBelow
+            let on = front.map { !needsList || !$0.hidden } ?? false
+            hk.setRegistered(enabled && on && s != nil && problem == nil)
             if problem == nil, s != nil { problem = hk.problem }
             problems[p] = problem
         }
@@ -299,6 +311,8 @@ final class SidebarController: ObservableObject {
     /// Notes each browser profile's tab in front, for Previous and Next Tab.
     private func noteRecent(_ sessions: [BrowserSession]) {
         for s in sessions {
+            // The browser reported the tab Tab Above or Below went to, or another.
+            if let st = stepped, let a = s.store.entry(st.window)?.tabs.first(where: \.active), a.id != st.from { stepped = nil }
             guard let w = s.store.orderedWindows.first(where: \.window.focused),
                   let tab = w.tabs.first(where: \.active) else { continue }
             recent[s.socketPath, default: TabHistory()].visited(tab.id)
@@ -318,6 +332,30 @@ final class SidebarController: ObservableObject {
         recent[s.socketPath] = h
         guard let id, let tab = s.store.orderedWindows.lazy.flatMap(\.tabs).first(where: { $0.id == id }) else { return }
         TabsModel.shared.activate(tab, in: s)
+    }
+
+    /// Tab Above and Tab Below: the open tab `step` rows from the one in
+    /// front, in the order the window's sidebar shows them (Favorites, the
+    /// saved links in open folders, then the window's own tabs with their
+    /// groups), not the browser's tab order. Closed links, links in closed
+    /// folders and tabs in collapsed groups are skipped, as the list skips
+    /// them; the ends wrap around.
+    private func stepInSidebar(by step: Int) {
+        guard enabled, let i = front, !i.hidden, let f = favorites(of: i), let w = f.match.window else { return }
+        let m = f.match
+        let loose = w.tabs.filter { !m.links.claimed.contains($0.id) }
+        // Icons only, the column has no group headers: every loose tab shows.
+        let tabRows: [SidebarRowID] = i.compact
+            ? loose.map { .tab($0.id) }
+            : SidebarView.tabRows(TabGroupRuns.rows(loose, groups: w.groups))
+        let rows = SidebarRows.visible(f.profile, active: m.activeLinks, tabRows: tabRows)
+        let active = w.tabs.first(where: \.active)?.id
+        var from = active
+        if let st = stepped, st.window == w.id, st.from == active { from = st.to }
+        guard let to = SidebarRows.stepTab(from: from, by: step, in: SidebarRows.openTabs(in: rows, links: m.links)),
+              let tab = m.byId[to] else { return }
+        stepped = (w.id, active ?? -1, to)
+        TabsModel.shared.activate(tab, in: m.session)
     }
 
     /// The tab you are on in the window in front becomes a Favorite of its

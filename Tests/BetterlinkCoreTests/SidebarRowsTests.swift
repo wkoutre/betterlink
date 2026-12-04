@@ -71,6 +71,48 @@ import Testing
 
     /// Chromium browsers, Firefox and Zen reach betterlink through the tab
     /// helper, Safari through the extension inside the app; Arc has none.
+    /// Tab Above and Tab Below (⌘↑ ⌘↓) go through the open tabs in the
+    /// sidebar's order, not the browser's: a Favorite's and a saved link's
+    /// tab where they show, then the window's own tabs.
+    @Test func tabAboveAndBelowFollowTheSidebarsOrder() {
+        let (p, f) = profile(expanded: true)
+        // Browser order: 7, fav's 1, 8, b's 2. a is closed.
+        let links = LinkResolution(links: p.allLinks, tabs: [
+            OpenTab(id: 7, url: "https://seven.example"), OpenTab(id: 1, url: fav.url),
+            OpenTab(id: 8, url: "https://eight.example"), OpenTab(id: 2, url: b.url),
+        ])
+        let rows = SidebarRows.visible(p, active: [], tabs: [7, 8])
+        #expect(rows == [.favorite(fav.id), .folder(f), .link(a.id), .link(b.id), .tab(7), .tab(8)])
+        let order = SidebarRows.openTabs(in: rows, links: links)
+        #expect(order == [1, 2, 7, 8])
+        #expect(SidebarRows.stepTab(from: 7, by: -1, in: order) == 2) // the row above, not the browser's 8's left
+        #expect(SidebarRows.stepTab(from: 2, by: 1, in: order) == 7)
+        // The ends wrap, as the browser's next and previous tab do.
+        #expect(SidebarRows.stepTab(from: 1, by: -1, in: order) == 8)
+        #expect(SidebarRows.stepTab(from: 8, by: 1, in: order) == 1)
+        // Not among them: the first going down, the last going up.
+        #expect(SidebarRows.stepTab(from: 99, by: 1, in: order) == 1)
+        #expect(SidebarRows.stepTab(from: nil, by: -1, in: order) == 8)
+        // Nowhere else to go.
+        #expect(SidebarRows.stepTab(from: 1, by: 1, in: [1]) == nil)
+        #expect(SidebarRows.stepTab(from: nil, by: 1, in: []) == nil)
+    }
+
+    /// A closed folder's open links fold away with it, and so do they for the
+    /// keys: only the link of the tab you are on peeks out.
+    @Test func tabAboveAndBelowSkipWhatAClosedFolderHides() {
+        let (p, f) = profile(expanded: false)
+        let links = LinkResolution(links: p.allLinks, tabs: [
+            OpenTab(id: 3, url: a.url), OpenTab(id: 2, url: b.url), OpenTab(id: 7, url: "https://seven.example"),
+        ])
+        // On b's tab: b peeks out of the closed folder, a's tab doesn't.
+        let rows = SidebarRows.visible(p, active: [b.id], tabRows: [.tab(7)])
+        #expect(rows == [.favorite(fav.id), .folder(f), .link(b.id), .tab(7)])
+        #expect(SidebarRows.openTabs(in: rows, links: links) == [2, 7])
+        // A collapsed group's header stands for no tab.
+        #expect(SidebarRows.openTabs(in: [.group(5), .tab(9), .tab(9)], links: LinkResolution()) == [9])
+    }
+
     @Test func chromiumFirefoxAndSafariHostTheSidebar() {
         let safari = Browser.known(bundleId: "com.apple.Safari")!
         #expect(safari.hostsSidebar)
