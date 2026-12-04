@@ -51,11 +51,13 @@ test("the package holds the manifest, the background page, the shared scripts an
   }
 });
 
-// The hello goes out as soon as the port opens, waiting on nothing: a
-// storage.local call made while the page loaded never settled in a live
-// test, and the hello that waited on it never came.
+// The hello goes out as soon as the port opens. In a live test it never
+// came: Firefox threw on the window events' filter, which stopped the page
+// before its id was set, and the first tab event's connect() then threw
+// building the hello.
 test("the background page greets the host at once, with its version and a stable id", async () => {
-  const listeners = () => ({ addListener() {}, removeListener() {} });
+  // Firefox's window events refuse a filter (Firefox 161, live).
+  const listeners = () => ({ addListener(fn, filter) { if (filter !== undefined) throw new Error("Incorrect argument types"); }, removeListener() {} });
   const sent = [];
   const api = (name) => new Proxy({}, {
     get: (t, k) => (typeof k === "string" && k.startsWith("on") ? listeners() : async () => []),

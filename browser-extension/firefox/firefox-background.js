@@ -20,19 +20,19 @@ async function diskVersion() {
   return browser.runtime.getManifest().version;
 }
 
+// This copy's id: the random one Firefox gave the add-on in this profile
+// (its moz-extension:// host), which stays the same across restarts and is
+// read without waiting. Not from storage.local: a call made while the page
+// loads would hold up the hello, and a value has to be ready before
+// anything can reach connect() (a tab event can, through send). Firefox
+// runs one process per profile, and betterlink finds the profile from that
+// process, so this only tells two copies apart.
+const instance = "betterlink-instance-" + new URL(browser.runtime.getURL("/")).host;
+
 // No icon lookup: Firefox has no favicon store an add-on can read. A tab
 // whose icon Firefox already holds as a data: URL sends it in favIconUrl.
 const bridge = createBridge(browser, send, () => Date.now(), async () => "", diskVersion);
 bridge.attach();
-
-// This copy's id: the random one Firefox gave the add-on in this profile
-// (its moz-extension:// host), which stays the same across restarts and is
-// read without waiting. Not from storage.local: a call made while the page
-// loads never settled in a live test (Firefox 146, macOS 27), and the hello
-// waited on it, so betterlink never learned the add-on's version. Firefox
-// runs one process per profile, and betterlink finds the profile from that
-// process, so this only tells two copies apart.
-const instance = "betterlink-instance-" + new URL(browser.runtime.getURL("/")).host;
 
 function connect() {
   if (port) return;
