@@ -210,10 +210,56 @@ struct SafariRelayTests {
         close(probe)
     }
 
-    @Test func theGroupSocketSitsInTheAppGroupsContainer() {
-        #expect(SafariRelay.appGroup(team: "JJDAHS4TUV") == "JJDAHS4TUV.com.wkoutre.betterlink")
-        let path = SafariRelay.groupSocketPath(team: "JJDAHS4TUV", home: "/Users/someone")
+    @Test func theGroupSocketSitsInTheContainerMacOSGives() {
+        let dir = URL(fileURLWithPath: "/Users/someone/Library/Group Containers/JJDAHS4TUV.com.wkoutre.betterlink")
+        let path = SafariRelay.groupSocketPath(container: dir)
         #expect(path == "/Users/someone/Library/Group Containers/JJDAHS4TUV.com.wkoutre.betterlink/tabs.sock")
         #expect(path.utf8.count < 104)
+    }
+
+    /// The app starts the relay off the main thread, so a quit can stop it
+    /// before it listens: it must not listen after that.
+    @Test func aRelayStoppedBeforeItStartsNeverListens() {
+        let p = Place(), c = Commands()
+        let r = relay(p, c)
+        r.stop()
+        #expect(r.start() == .failed("stopped"))
+        #expect(!FileManager.default.fileExists(atPath: p.group))
+    }
+
+#if canImport(Security)
+    /// The test runner is signed without the app group, so it claims none
+    /// (and an ad-hoc betterlink shows "needs a signed copy" without ever
+    /// touching a group container).
+    @Test func anUnsignedProcessClaimsNoAppGroup() {
+        #expect(SafariRelay.claimedAppGroup() == nil)
+    }
+#endif
+
+    /// macOS 15 asks "would like to access data from other apps", and holds
+    /// the call until someone answers, when a Developer ID app reaches its
+    /// group container by a path it built itself instead of through
+    /// `containerURL(forSecurityApplicationGroupIdentifier:)` (#176). And the
+    /// app's main thread never waits on the container.
+    @Test func nothingBuildsTheGroupContainerPathByHand() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let sources = root.appendingPathComponent("Sources")
+        let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+        var swift = 0
+        for case let url as URL in files where url.pathExtension == "swift" {
+            swift += 1
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for line in text.split(separator: "\n") where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                #expect(!line.contains("Group Containers"), "\(url.lastPathComponent): \(line)")
+            }
+        }
+        #expect(swift > 50)
+        let bridge = try String(contentsOf: sources.appendingPathComponent("Betterlink/SafariBridge.swift"), encoding: .utf8)
+        let start = try #require(bridge.range(of: "func start()"))
+        let body = bridge[start.upperBound...]
+        let background = try #require(body.range(of: "DispatchQueue.global("))
+        let lookup = try #require(body.range(of: "containerURL(forSecurityApplicationGroupIdentifier:"))
+        let listen = try #require(body.range(of: "relay.start()"))
+        #expect(background.lowerBound < lookup.lowerBound && lookup.lowerBound < listen.lowerBound)
     }
 }

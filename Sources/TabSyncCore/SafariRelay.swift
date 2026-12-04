@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Security)
+import Security
+#endif
 #if canImport(Darwin)
 import Darwin
 #else
@@ -28,14 +31,31 @@ import Glibc
 /// Nothing here polls: every socket is read by a thread blocked in accept or
 /// read.
 public final class SafariRelay: @unchecked Sendable {
-    /// The app group both the app and its Safari extension are signed with:
-    /// the team id, then betterlink's bundle id.
-    public static func appGroup(team: String) -> String { "\(team).com.wkoutre.betterlink" }
-
-    /// The socket the app extension connects to, in the app group's container.
-    public static func groupSocketPath(team: String, home: String = NSHomeDirectory()) -> String {
-        "\(home)/Library/Group Containers/\(appGroup(team: team))/tabs.sock"
+    /// The socket the app extension connects to, in the app group's
+    /// container. `container` must come from
+    /// `FileManager.containerURL(forSecurityApplicationGroupIdentifier:)`,
+    /// never a path put together by hand: since macOS 15 a group container is
+    /// protected, and macOS lets a Developer ID app in without asking only when
+    /// it claims the group in its signature AND found the container through
+    /// that call. Touching the folder any other way shows "would like to
+    /// access data from other apps" and holds the call until someone answers.
+    public static func groupSocketPath(container: URL) -> String {
+        container.appendingPathComponent("tabs.sock").path
     }
+
+#if canImport(Security)
+    /// The app group this process is signed into (the first one its
+    /// `com.apple.security.application-groups` entitlement claims), or nil
+    /// for a build signed ad hoc or without the group. Read from the running
+    /// process's own signature, so it is the group macOS will check, not one
+    /// guessed from a certificate.
+    public static func claimedAppGroup() -> String? {
+        guard let task = SecTaskCreateFromSelf(nil),
+              let groups = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil) as? [String]
+        else { return nil }
+        return groups.first { !$0.isEmpty }
+    }
+#endif
 
     /// What the browser is called in a session (`BrowserSession.browser`).
     public static let browserName = "Safari"
@@ -57,6 +77,9 @@ public final class SafariRelay: @unchecked Sendable {
     /// The group socket file this relay made, to remove only that one.
     private var groupIno: ino_t = 0
     private var hosts: [String: Host] = [:]
+    /// Set by `stop()`: a `start()` that runs after it (the app starts the
+    /// relay off the main thread, so a quit can come first) listens no more.
+    private var stopped = false
 
     /// `onCommand` gets every command an app sends one copy of the extension,
     /// as its JSON line, on the relay's queue. `safariPid` is Safari's process,
@@ -77,6 +100,7 @@ public final class SafariRelay: @unchecked Sendable {
     /// of the app); one nobody answers on is a crashed one's and is replaced.
     public func start() -> Start {
         q.sync {
+            guard !stopped else { return .failed("stopped") }
             guard group == nil else { return .listening }
             let dir = (groupPath as NSString).deletingLastPathComponent
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
@@ -97,6 +121,7 @@ public final class SafariRelay: @unchecked Sendable {
     /// Stops listening and closes every host socket.
     public func stop() {
         q.sync {
+            stopped = true
             if let g = group {
                 var st = stat()
                 if stat(groupPath, &st) == 0, st.st_ino == groupIno { unlink(groupPath) }

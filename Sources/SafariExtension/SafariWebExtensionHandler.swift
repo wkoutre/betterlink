@@ -26,10 +26,8 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     /// The relay's socket in the app group's container. The group is the one
     /// this app extension is signed with (scripts/sign.sh writes it).
     static let socketPath: String? = {
-        guard let task = SecTaskCreateFromSelf(nil),
-              let groups = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil) as? [String],
-              let group = groups.first,
+        guard let group = SafariRelay.claimedAppGroup(),
               let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
-        return dir.appendingPathComponent("tabs.sock").path
+        return SafariRelay.groupSocketPath(container: dir)
     }()
 }
