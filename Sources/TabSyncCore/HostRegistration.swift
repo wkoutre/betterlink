@@ -53,6 +53,19 @@ public enum HostRegistration {
         manifestURL(dataFolder: readFolder(dataFolder: dataFolder), home: home)
     }
 
+    /// The browser's own file, the mark of its own Set Up (`state`). For a
+    /// Chromium browser it sits where that browser would read it
+    /// (`manifestURL`). For Firefox and Zen it sits beside the shared file in
+    /// Mozilla's folder: macOS 27 keeps other apps out of Firefox's own data
+    /// folder (writes there fail with EPERM, verified live on macOS 27.2.1),
+    /// and neither browser reads a file in its own folder anyway.
+    public static func markURL(dataFolder: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        guard isMozilla(dataFolder: dataFolder) else { return manifestURL(dataFolder: dataFolder, home: home) }
+        let name = dataFolder.replacingOccurrences(of: "/", with: "-")
+        return support(home).appendingPathComponent(mozillaFolder)
+            .appendingPathComponent("NativeMessagingHosts/betterlink-setup/\(name).json")
+    }
+
     static func support(_ home: URL) -> URL { home.appendingPathComponent("Library/Application Support") }
 
     public static func manifest(hostPath: String, mozilla: Bool = false) -> Data {
@@ -80,26 +93,42 @@ public enum HostRegistration {
     /// file, the mark of its own Set Up: Uninstall there then reads as not
     /// set up, though the shared file stays for the other browser.
     public static func state(dataFolder: String, hostPath: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> State {
-        let own = manifestURL(dataFolder: dataFolder, home: home), read = readURL(dataFolder: dataFolder, home: home)
+        let own = markURL(dataFolder: dataFolder, home: home), read = readURL(dataFolder: dataFolder, home: home)
         if own != read, !FileManager.default.fileExists(atPath: own.path) { return .notInstalled }
         return ownState(read, hostPath: hostPath, mozilla: isMozilla(dataFolder: dataFolder))
     }
 
-    /// Writes the manifest into the browser's own folder and, for a browser
-    /// that reads another's (`readFolder`), into that one too, so it works
-    /// today and if the browser starts reading its own. Refuses when the
+    /// Writes the manifest where the browser reads it and, for a browser that
+    /// reads another's (`readFolder`), its mark too (`markURL`), so a Chromium
+    /// browser works today and if it starts reading its own folder. Refuses when the
     /// browser's data folder does not exist (the browser was never run), so
     /// we never create a browser's folder for a browser that isn't used.
     public static func install(dataFolder: String, hostPath: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
         let browserDir = support(home).appendingPathComponent(dataFolder)
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: browserDir.path, isDirectory: &isDir), isDir.boolValue else {
-            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: browserDir.path])
+            throw NeverRun(folder: browserDir.path)
         }
-        for url in Set([manifestURL(dataFolder: dataFolder, home: home), readURL(dataFolder: dataFolder, home: home)]) {
+        for url in Set([markURL(dataFolder: dataFolder, home: home), readURL(dataFolder: dataFolder, home: home)]) {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try manifest(hostPath: hostPath, mozilla: isMozilla(dataFolder: dataFolder)).write(to: url, options: .atomic)
         }
+    }
+
+    /// `install` refused: the browser's data folder isn't there, so the
+    /// browser was never run on this Mac.
+    public struct NeverRun: Error, Equatable {
+        public let folder: String
+    }
+
+    /// What Set Up says when `install` throws: a browser never run is told to
+    /// open it once; anything else (macOS refusing a write, a full disk)
+    /// says what went wrong and nothing more.
+    public static func failureText(browser: String, _ error: Error) -> String {
+        if error is NeverRun { return "Open \(browser) once first, so its folder exists, then set it up." }
+        var why = error.localizedDescription
+        while why.hasSuffix(".") { why.removeLast() }
+        return "Couldn't set up \(browser): \(why)."
     }
 
     /// What `uninstall` did.
@@ -115,7 +144,7 @@ public enum HostRegistration {
     /// data folders (`Browser.dataFolder`) to weigh.
     @discardableResult
     public static func uninstall(dataFolder: String, sharers: [String] = [], home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> Removal {
-        let own = manifestURL(dataFolder: dataFolder, home: home), read = readURL(dataFolder: dataFolder, home: home)
+        let own = markURL(dataFolder: dataFolder, home: home), read = readURL(dataFolder: dataFolder, home: home)
         if own != read, FileManager.default.fileExists(atPath: own.path) { try FileManager.default.removeItem(at: own) }
         let users = sharers.filter { $0 != dataFolder && readFolder(dataFolder: $0) == readFolder(dataFolder: dataFolder) && isSetUp(dataFolder: $0, home: home) }
         if !users.isEmpty { return .keptFor(users) }
@@ -128,7 +157,7 @@ public enum HostRegistration {
     /// owner by having been run (its data folder holds Local State).
     static func isSetUp(dataFolder: String, home: URL) -> Bool {
         if readFolder(dataFolder: dataFolder) != dataFolder {
-            return FileManager.default.fileExists(atPath: manifestURL(dataFolder: dataFolder, home: home).path)
+            return FileManager.default.fileExists(atPath: markURL(dataFolder: dataFolder, home: home).path)
         }
         return FileManager.default.fileExists(atPath: support(home).appendingPathComponent(dataFolder).appendingPathComponent("Local State").path)
     }
@@ -137,7 +166,7 @@ public enum HostRegistration {
     /// is there, the read one isn't): writes the read one. Run at launch.
     @discardableResult
     public static func repair(dataFolder: String, hostPath: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
-        let own = manifestURL(dataFolder: dataFolder, home: home), read = readURL(dataFolder: dataFolder, home: home)
+        let own = markURL(dataFolder: dataFolder, home: home), read = readURL(dataFolder: dataFolder, home: home)
         guard own != read, FileManager.default.fileExists(atPath: own.path), !FileManager.default.fileExists(atPath: read.path),
               ownState(own, hostPath: hostPath, mozilla: isMozilla(dataFolder: dataFolder)) == .installed else { return false }
         do {

@@ -229,7 +229,7 @@ extension AgentCommand {
             } else { try HostRegistration.install(dataFolder: folder, hostPath: TabsModel.hostPath) }
         } catch {
             return AgentResponseJSON.failure(remove ? "Couldn't remove \(browser.name)'s tab helper file: \(error.localizedDescription)"
-                                                    : "Couldn't set up \(browser.name): \(error.localizedDescription). Open \(browser.name) once first, so its folder exists.")
+                                                    : HostRegistration.failureText(browser: browser.name, error))
         }
         return AgentResponseJSON.success([
             "browser": browser.name, "bundleId": browser.bundleId, "helper": helperState(browser),

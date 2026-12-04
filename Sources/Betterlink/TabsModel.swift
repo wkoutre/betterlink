@@ -181,8 +181,9 @@ final class TabsModel: ObservableObject {
     nonisolated static func readProfile(instance: String, browserPid: Int, _ browser: Browser, _ root: URL) -> (ProfileRef, String, UInt32?)? {
         if browser.family == .firefox {
             // Firefox and Zen: the profile whose lock the browser process holds.
-            guard let ini = FileManager.default.contents(atPath: root.appendingPathComponent("profiles.ini").path).flatMap({ String(data: $0, encoding: .utf8) }),
-                  let name = FirefoxProfile.name(openPaths: openPaths(pid: pid_t(browserPid)), profilesINI: ini, root: root) else { return nil }
+            // profiles.ini may be unreadable (FirefoxProfile says why).
+            let ini = FileManager.default.contents(atPath: root.appendingPathComponent("profiles.ini").path).flatMap { String(data: $0, encoding: .utf8) }
+            guard let name = FirefoxProfile.name(openPaths: openPaths(pid: pid_t(browserPid)), profilesINI: ini, root: root) else { return nil }
             // Firefox picks a profile by its name (BrowserProfile.directory).
             return (ProfileRef(browser: browser.bundleId, directory: name), name, nil)
         }
@@ -454,7 +455,7 @@ final class TabsModel: ObservableObject {
             }
             registrationError = nil
         } catch {
-            registrationError = "Couldn't update \(b.name): \(error.localizedDescription)"
+            registrationError = on ? HostRegistration.failureText(browser: b.name, error) : "Couldn't update \(b.name): \(error.localizedDescription)"
         }
         registrationVersion += 1
     }
