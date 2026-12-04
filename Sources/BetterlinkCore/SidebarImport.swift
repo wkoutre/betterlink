@@ -223,6 +223,82 @@ public enum SidebarImport {
         return out
     }
 
+    // MARK: - Arc's export
+
+    /// Whether `text` is the "Arc Data Export.md" Arc writes from Settings ›
+    /// Advanced › Export Data: a Space's name as the first heading, and a
+    /// Favorites section under it.
+    public static func isArcExport(_ text: String) -> Bool {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard let first = lines.first, first.hasPrefix("# ") else { return false }
+        return lines.contains("## Favorites")
+    }
+
+    /// Arc's "Arc Data Export.md", for someone who has only that file (Arc
+    /// removed, or exported on another Mac or on Windows). One import per
+    /// Space (`# Name`). Its `## Favorites` list holds the Favorites and the
+    /// pinned tabs not in a folder, which the file doesn't tell apart, so all
+    /// of them become Favorites. Every other heading is a folder, one level
+    /// deeper per `#`. Lines are bare addresses (`- https://…`) with no
+    /// titles, so each link is named by its site. Reading Arc's own sidebar
+    /// file (`arc(_:)`) keeps more: titles, and pinned tabs apart from Favorites.
+    public static func arcExport(_ text: String) -> [ImportedSidebar] {
+        var out: [ImportedSidebar] = []
+        var budget = limit
+        // The folders open at each depth under the current Space; nil is its top level.
+        var space: ImportedSidebar?
+        var inFavorites = false
+        var stack: [(depth: Int, folder: SidebarFolder)] = []
+
+        func closeFolders(to depth: Int) {
+            while let last = stack.last, last.depth >= depth {
+                stack.removeLast()
+                let item = SidebarItem.folder(last.folder)
+                if stack.isEmpty { space?.items.append(item) } else { stack[stack.count - 1].folder.items.append(item) }
+            }
+        }
+        func closeSpace() {
+            closeFolders(to: 0)
+            if let s = space { out.append(s) }
+            space = nil
+        }
+
+        for raw in text.split(whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("#") {
+                let level = line.prefix { $0 == "#" }.count
+                let name = line.dropFirst(level).trimmingCharacters(in: .whitespaces)
+                guard level <= 6, line.dropFirst(level).first == " " || name.isEmpty else { continue }
+                if level == 1 {
+                    closeSpace()
+                    space = ImportedSidebar(name: name.isEmpty ? "Space \(out.count + 1)" : name)
+                    inFavorites = false
+                    continue
+                }
+                guard space != nil else { continue }
+                closeFolders(to: level)
+                if level == 2 && name == "Favorites" && stack.isEmpty && (space?.items.isEmpty ?? true) {
+                    inFavorites = true
+                    continue
+                }
+                inFavorites = false
+                stack.append((level, SidebarFolder(name: name.isEmpty ? "Folder" : name, expanded: false)))
+            } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
+                guard space != nil else { continue }
+                let address = String(line.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                guard isWeb(address), URLComponents(string: address)?.host != nil else { space?.notes.skipped += 1; continue }
+                guard budget > 0 else { continue }
+                budget -= 1
+                let link = SavedLink(title: URLComponents(string: address)?.host ?? address, url: address)
+                if inFavorites { space?.favorites.append(link) }
+                else if stack.isEmpty { space?.items.append(.link(link)) }
+                else { stack[stack.count - 1].folder.items.append(.link(link)) }
+            }
+        }
+        closeSpace()
+        return out
+    }
+
     // MARK: - Chromium bookmarks
 
     /// A Chromium profile's `Bookmarks` file (Chrome, Brave, Edge, Dia, Arc):
