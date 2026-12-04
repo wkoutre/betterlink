@@ -31,6 +31,18 @@ struct AskWhereTests {
         #expect(AskWhere.problem([.shift, .command], modifierRules: [rule]) == nil)
     }
 
+    @Test func backingOutOpensNothingAndOnlyAnUnansweredLinkOpensAsUsual() {
+        let open = AskWhere.Choice(kind: .open, title: "Open", detail: nil, opensIn: personal)
+        let other = AskWhere.Choice(kind: .sidebarProfile(UUID()), title: "Work", detail: nil, opensIn: work)
+        // Esc or a click elsewhere: the link isn't opened anywhere.
+        #expect(AskWhere.opensIn(.cancelled, routed: personal) == nil)
+        // Picked rows open where they say.
+        #expect(AskWhere.opensIn(.chose(open), routed: personal) == personal)
+        #expect(AskWhere.opensIn(.chose(other), routed: personal) == work)
+        // A second link came before anyone answered: the first isn't lost.
+        #expect(AskWhere.opensIn(.replaced, routed: personal) == personal)
+    }
+
     @Test func controlIsRefusedBecauseAControlClickIsARightClick() {
         #expect(AskWhere.problem([.control, .option], modifierRules: []) != nil)
         #expect(AskWhere.problem([.control, .command], modifierRules: []) != nil)

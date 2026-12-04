@@ -177,28 +177,32 @@ final class AppModel: ObservableObject {
     }
 
     /// Shows the Ask Where panel for a link, then opens it where the person
-    /// chose. Closing the panel any way but a choice opens it where it would
-    /// have gone: a link is never lost.
+    /// chose, or not at all when they back out (`AskWhere.opensIn`).
     private func ask(_ raw: String, _ opener: String?, _ keys: ModifierKeys, routed: Decision, profile: BrowserProfile, argument: String) {
         let catalog = catalog, browsers = Set(browsers.map(\.bundleId))
         let lib = SidebarLibraryModel.shared.library
         let choices = AskWhere.choices(library: lib, routed: profile.ref) { catalog.profile($0) != nil && browsers.contains($0.browser) }
         AskWherePanel.shared.show(link: argument, choices: choices, profileName: { [weak self] ref in
             self?.catalog.profile(ref)?.name ?? ref.directory
-        }) { [weak self] choice in
+        }) { [weak self] outcome in
             guard let self else { return }
-            guard let choice, choice.kind != .open, let target = self.catalog.profile(choice.opensIn) else {
+            let target = AskWhere.opensIn(outcome, routed: profile.ref)
+            guard let target else {
+                self.record(raw, opener, nil, "Holding \(keys.symbols) asked where: cancelled, not opened.")
+                return
+            }
+            guard case .chose(let choice) = outcome, choice.kind != .open, let into = self.catalog.profile(target) else {
                 self.go(Decision(action: routed.action, reason: "Asked where, opened as usual. " + routed.reason, chosenBy: routed.chosenBy), raw, opener)
                 return
             }
-            var reason = "Holding \(keys.symbols) asked where: opened in \(target.name)."
+            var reason = "Holding \(keys.symbols) asked where: opened in \(into.name)."
             if case .folder(let sp, let folder) = choice.kind {
                 SidebarLibraryModel.shared.change(profile: sp) {
                     $0.insert(AskWhere.savedLink(for: argument), at: .items(parent: folder, index: .max))
                 }
-                reason = "Holding \(keys.symbols) asked where: saved to \(choice.title) and opened in \(target.name)."
+                reason = "Holding \(keys.symbols) asked where: saved to \(choice.title) and opened in \(into.name)."
             }
-            self.go(Decision(action: .open(profile: target, argument: argument), reason: reason, chosenBy: .keys(keys)), raw, opener)
+            self.go(Decision(action: .open(profile: into, argument: argument), reason: reason, chosenBy: .keys(keys)), raw, opener)
         }
     }
 

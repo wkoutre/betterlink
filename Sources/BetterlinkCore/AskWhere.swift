@@ -107,6 +107,28 @@ public enum AskWhere {
         return out + folders
     }
 
+    /// How the panel closed.
+    public enum Outcome: Equatable, Sendable {
+        /// A row was picked (Return or a click).
+        case chose(Choice)
+        /// Esc, or a click anywhere else: the person backed out.
+        case cancelled
+        /// Another link arrived while it was showing; nobody answered for this one.
+        case replaced
+    }
+
+    /// Where the link opens after the panel closed, or nil when it doesn't
+    /// open at all. Backing out is a choice too: the link isn't opened.
+    /// A link nobody answered for, because another one came, opens where it
+    /// was going, so it isn't lost.
+    public static func opensIn(_ outcome: Outcome, routed: ProfileRef) -> ProfileRef? {
+        switch outcome {
+        case .chose(let c): c.kind == .open ? routed : c.opensIn
+        case .cancelled: nil
+        case .replaced: routed
+        }
+    }
+
     /// Every folder in `items`, depth first, as "Parent › Child".
     static func folderLabels(_ items: [SidebarItem], prefix: String) -> [(UUID, String)] {
         items.flatMap { item -> [(UUID, String)] in
