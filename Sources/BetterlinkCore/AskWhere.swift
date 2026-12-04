@@ -113,7 +113,8 @@ public enum AskWhere {
         case chose(Choice)
         /// Esc, or a click anywhere else: the person backed out.
         case cancelled
-        /// Another link arrived while it was showing; nobody answered for this one.
+        /// Another link arrived, without a click, while it was showing; nobody
+        /// answered for this one.
         case replaced
     }
 

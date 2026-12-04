@@ -14,10 +14,13 @@ final class AskWherePanel {
     private let state = AskWhereState()
     private var done: ((AskWhere.Outcome) -> Void)?
     private var keys: Any?
+    private var clicks: Any?
 
     /// Shows the panel near the pointer, like Find Tab without taking the
     /// app in front out of the front. A link that comes while it is showing
-    /// sends the first one on as usual, then asks about the new one.
+    /// without a click sends the first one on as usual, then asks about the
+    /// new one (a link clicked in another app is a click outside, which
+    /// backs out of the first).
     func show(link: String, choices: [AskWhere.Choice], profileName: @escaping (ProfileRef) -> String,
               then: @escaping (AskWhere.Outcome) -> Void) {
         finish(.replaced)
@@ -69,15 +72,22 @@ final class AskWherePanel {
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        // Clicking anywhere else backs out, as Esc does.
-        p.onResign = { [weak self] in self?.finish(.cancelled) }
         return p
     }
 
-    /// The arrows, Return and Escape, before the text field's editor takes them.
+    /// The arrows, Return and Escape, before the text field's editor takes
+    /// them; and a click anywhere outside the panel, which backs out as Esc
+    /// does. A click, not the panel losing focus: opening a link brings its
+    /// browser to the front, which takes focus from a panel just shown for
+    /// the next link, and nobody chose to cancel that one.
     private func watchKeys(_ on: Bool) {
         if let keys { NSEvent.removeMonitor(keys); self.keys = nil }
+        if let clicks { NSEvent.removeMonitor(clicks); self.clicks = nil }
         guard on else { return }
+        // Global: only clicks in other apps, never on the panel itself.
+        clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finish(.cancelled) }
+        }
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let self, let panel = self.panel, e.window === panel else { return e }
             switch e.keyCode {
