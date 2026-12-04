@@ -137,8 +137,9 @@ build: fetch icon cli
 	install_name_tool -add_rpath @executable_path/../Frameworks $(CONTENTS)/MacOS/Betterlink
 	cp Info.plist $(CONTENTS)/Info.plist
 	# Only release builds (scripts/release.sh sets UPDATES=1) keep the update
-	# key; a local build never updates itself into a release.
-	if [ "$(UPDATES)" != 1 ]; then /usr/libexec/PlistBuddy -c 'Set :SUPublicEDKey ""' $(CONTENTS)/Info.plist; fi
+	# key and the usage stats app ID; a local build never updates itself into
+	# a release and never sends usage stats (docs/analytics.md).
+	if [ "$(UPDATES)" != 1 ]; then /usr/libexec/PlistBuddy -c 'Set :SUPublicEDKey ""' -c 'Set :BetterlinkTelemetryDeckAppID ""' $(CONTENTS)/Info.plist; fi
 	cp .build/AppIcon.icns $(CONTENTS)/Resources/AppIcon.icns
 	cp Vendor/typescript/typescript.js Vendor/typescript/LICENSE.txt Vendor/typescript/ThirdPartyNoticeText.txt $(CONTENTS)/Resources/typescript/
 	cp Vendor/typescript/lib/lib.*.d.ts $(CONTENTS)/Resources/typescript/lib/
