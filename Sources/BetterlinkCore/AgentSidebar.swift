@@ -562,11 +562,37 @@ extension Agent {
             guard let d = FileManager.default.contents(atPath: url.path) else { throw fail("Can't read \(url.path).") }
             return d
         }
+        // A second import of the same Spaces refills what the first made
+        // with `replace`, and adds copies without it. `link` shows each new
+        // Sidebar Profile for the browser profile of its name, as the
+        // Sidebar page offers to after an import; `suggested` says which.
         func arc(_ data: Data) throws -> AgentResponse {
-            let spaces = try SidebarImport.arc(data)
+            let spaces = try SidebarImport.arc(data).filter { !$0.isEmpty }
+            let replacing = try bool(input, "replace") ?? false
+            let linking = try bool(input, "link") ?? false
+            let named = try catalog(env).profiles.filter { p in env.installed.contains { $0.bundleId == p.browser } }
+                .map { (ref: $0.ref, name: $0.name) }
             var made: [UUID] = []
-            let lib = try SidebarStore(folder: env.folder).update { made = $0.addProfiles(spaces) }
-            return .success(["imported": lib.profiles.filter { made.contains($0.id) }.map(describeProfile)])
+            var suggested: [(profile: UUID, ref: ProfileRef)] = []
+            var before: [String] = []
+            let lib = try SidebarStore(folder: env.folder).update { lib in
+                let earlier = lib.importedBefore(spaces)
+                before = earlier.map(\.name)
+                made = lib.addProfiles(spaces, replacing: replacing)
+                // Only new ones: a refilled Sidebar Profile was offered when it was new.
+                let refilled = replacing ? Set(earlier.map(\.id)) : []
+                suggested = lib.suggestedLinks(for: made.filter { !refilled.contains($0) }, browserProfiles: named)
+                if linking { for s in suggested { lib.link(s.ref, to: s.profile) } }
+            }
+            let notes = spaces.reduce(ImportNotes()) { $0 + $1.notes }
+            return .success([
+                "imported": made.compactMap { id in lib.profiles.first { $0.id == id } }.map(describeProfile),
+                "importedBefore": before,
+                "replaced": replacing && !before.isEmpty,
+                "suggested": suggested.map { ["sidebarProfile": $0.profile.uuidString, "browser": $0.ref.browser, "browserProfile": $0.ref.directory] },
+                "linked": linking && !suggested.isEmpty,
+                "todayTabs": notes.today, "splitViews": notes.splitViews, "skipped": notes.skipped,
+            ])
         }
         func bookmarks(_ data: Data, from url: URL, named name: String) throws -> AgentResponse {
             let imported: ImportedSidebar

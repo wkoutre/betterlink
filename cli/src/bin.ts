@@ -571,6 +571,8 @@ const sidebar = Cli.create('sidebar', {
       path: z.string().optional().describe('With from file'),
       browser: z.string().optional().describe('With from browser'),
       browserProfile: z.string().optional().describe('With from browser: "Default", "Profile 1"'),
+      replace: z.boolean().optional().describe('Arc: refill the Sidebar Profiles an earlier import of the same Spaces made, instead of adding copies'),
+      link: z.boolean().optional().describe('Arc: show each new Sidebar Profile for the browser profile with its name (see suggested)'),
       ...sidebarProfileOption,
     }),
     run: (c) => core('sidebar.import', c.options),

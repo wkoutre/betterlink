@@ -101,7 +101,7 @@ public enum Agent {
 
     private static func store(_ env: AgentEnvironment) -> RuleStore { RuleStore(folder: env.folder) }
 
-    private static func catalog(_ env: AgentEnvironment, _ contents: RuleStore.Contents? = nil) throws -> ProfileCatalog {
+    static func catalog(_ env: AgentEnvironment, _ contents: RuleStore.Contents? = nil) throws -> ProfileCatalog {
         let c = try contents ?? store(env).load()
         return ProfileCatalog(profiles: c.profiles ?? []).addingPlain(installed: env.installed)
     }

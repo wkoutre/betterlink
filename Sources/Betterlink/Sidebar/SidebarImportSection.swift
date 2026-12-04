@@ -14,6 +14,22 @@ struct SidebarImportSection: View {
     @State private var result: String?
     @State private var failed = false
     @State private var sources: [BookmarkSource] = []
+    /// Spaces imported before: asks whether to refill what that import made.
+    @State private var again: ArcAgain?
+    /// Browser profiles named like the imported Spaces: asks once to show them there.
+    @State private var links: [SuggestedLink] = []
+
+    struct ArcAgain {
+        var spaces: [ImportedSidebar]
+        var names: [String]
+    }
+
+    struct SuggestedLink {
+        var profile: UUID
+        var ref: ProfileRef
+        /// "Work in Google Chrome": the browser profile has the same name.
+        var label: String
+    }
 
     /// A browser profile's Bookmarks file.
     struct BookmarkSource: Identifiable, Equatable {
@@ -38,7 +54,7 @@ struct SidebarImportSection: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Arc")
-                    Text("Each Space becomes a Sidebar Profile with its Favorites, pinned tabs and folders.")
+                    Text("Each Space becomes a Sidebar Profile with its Favorites, pinned tabs, folders and color, and its Today tabs in a closed folder. macOS asks once whether betterlink may read Arc's data.")
                         .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -85,6 +101,22 @@ struct SidebarImportSection: View {
                 .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .confirmationDialog(again.map { $0.names.count == 1 ? "You imported \u{201C}\($0.names[0])\u{201D} from Arc before."
+                                                            : "You imported \($0.names.count) of these Spaces from Arc before." } ?? "",
+                            isPresented: Binding(get: { again != nil }, set: { if !$0 { again = nil } }), presenting: again) { a in
+            Button("Replace") { finishArc(a.spaces, replacing: true) }
+            Button("Add Copies") { finishArc(a.spaces, replacing: false) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Replace fills those Sidebar Profiles with the Spaces as Arc has them now, keeping their names and browser profiles. Add Copies makes new ones beside them.")
+        }
+        .confirmationDialog("Show the imported Spaces for the browser profiles with their names?",
+                            isPresented: Binding(get: { !links.isEmpty }, set: { if !$0 { links = [] } })) {
+            Button("Show Them") { linkSpaces(links) }
+            Button("Not Now", role: .cancel) {}
+        } message: {
+            Text(links.map(\.label).joined(separator: "\n") + "\n\nYou can change this from the \u{2699} at the top of the sidebar.")
+        }
         .onAppear { sources = Self.findSources(model.browsers) }
         .onChange(of: model.browsers) { sources = Self.findSources(model.browsers) }
     }
@@ -105,16 +137,47 @@ struct SidebarImportSection: View {
 
     private func importArc(_ file: URL) {
         do {
-            let spaces = try SidebarImport.arc(Self.read(file))
-            let fresh = spaces.filter { !$0.isEmpty }
-            guard !fresh.isEmpty else { return show("Arc has no Favorites or pinned tabs to import.", failed: true) }
-            lib.change { $0.addProfiles(spaces) }
-            if let problem = lib.problem { return show(problem, failed: true) }
-            let links = fresh.reduce(0) { $0 + $1.linkCount }
-            show("Imported \(count(links, "link")) from \(count(fresh.count, "Arc Space")) as \(fresh.count == 1 ? "a Sidebar Profile" : "Sidebar Profiles"). Pick one from the ⚙ at the top of the sidebar.", failed: false)
+            let spaces = try SidebarImport.arc(Self.read(file)).filter { !$0.isEmpty }
+            guard !spaces.isEmpty else { return show("Arc has no Favorites or pinned tabs to import.", failed: true) }
+            let before = lib.library.importedBefore(spaces)
+            if before.isEmpty { finishArc(spaces, replacing: false) } else { again = ArcAgain(spaces: spaces, names: before.map(\.name)) }
         } catch {
             show(Self.message(error), failed: true)
         }
+    }
+
+    private func finishArc(_ spaces: [ImportedSidebar], replacing: Bool) {
+        var made: [UUID] = []
+        let refilled = replacing ? Set(lib.library.importedBefore(spaces).map(\.id)) : []
+        lib.change { made = $0.addProfiles(spaces, replacing: replacing) }
+        if let problem = lib.problem { return show(problem, failed: true) }
+        let total = spaces.reduce(0) { $0 + $1.linkCount }
+        let notes = spaces.reduce(ImportNotes()) { $0 + $1.notes }
+        let fresh = made.filter { !refilled.contains($0) }
+        var text = "Imported \(count(total, "link")) from \(count(spaces.count, "Arc Space"))."
+        if !refilled.isEmpty { text += " \(count(refilled.count, "Sidebar Profile")) from the earlier import \(refilled.count == 1 ? "was" : "were") refilled." }
+        if !fresh.isEmpty { text += " \(fresh.count == 1 ? "1 new Sidebar Profile" : "\(fresh.count) new Sidebar Profiles")." }
+        if notes.today > 0 { text += " \(count(notes.today, "Today tab")) went into \u{201C}\(SidebarImport.todayFolder)\u{201D} folders." }
+        if notes.splitViews > 0 { text += " \(count(notes.splitViews, "split view")) came over as \(notes.splitViews == 1 ? "its" : "their") tabs." }
+        if notes.skipped > 0 { text += " \(count(notes.skipped, "item")) without a web address (easels, notes, files, Arc pages) stayed behind." }
+        show(text + " Pick one from the \u{2699} at the top of the sidebar.", failed: false)
+
+        let named = model.catalog.profiles
+            .filter { p in model.browsers.contains { $0.bundleId == p.browser } }
+            .map { p in (ref: p.ref, name: p.name) }
+        // Asked once per Space: a refilled one was offered when it was new.
+        links = lib.library.suggestedLinks(for: fresh, browserProfiles: named).compactMap { s in
+            guard let sp = lib.library.profiles.first(where: { $0.id == s.profile }) else { return nil }
+            let browser = Browser.known(bundleId: s.ref.browser)?.name ?? s.ref.browser
+            return SuggestedLink(profile: s.profile, ref: s.ref, label: "\(sp.name) in \(browser)")
+        }
+    }
+
+    private func linkSpaces(_ links: [SuggestedLink]) {
+        lib.change { l in
+            for s in links { l.link(s.ref, to: s.profile) }
+        }
+        if let problem = lib.problem { show(problem, failed: true) }
     }
 
     private func importBookmarks(_ file: URL, named name: String) {

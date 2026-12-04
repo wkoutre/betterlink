@@ -91,6 +91,10 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
     /// reset sets the standard one), and left out of sidebar.json until then,
     /// so a file from before themes reads the same. Use `look` to read it.
     public var theme: SidebarTheme?
+    /// The Arc Space it was imported from ("arc:" and the Space's id), so a
+    /// second import can refill it instead of adding a copy. Kept on this
+    /// Mac only (not synced), and left out of sidebar.json when there is none.
+    public var source: String?
 
     public init(id: UUID = UUID(), name: String, browserProfiles: [ProfileRef] = [],
                 favorites: [SavedLink] = [], items: [SidebarItem] = [], theme: SidebarTheme? = nil) {
