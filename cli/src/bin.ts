@@ -571,6 +571,8 @@ const sidebar = Cli.create('sidebar', {
       path: z.string().optional().describe('With from file'),
       browser: z.string().optional().describe('With from browser'),
       browserProfile: z.string().optional().describe('With from browser: "Default", "Profile 1"'),
+      replace: z.boolean().optional().describe('Arc: refill the Sidebar Profiles an earlier import of the same Spaces made, instead of adding copies'),
+      link: z.boolean().optional().describe('Arc: show each new Sidebar Profile for the browser profile with its name (see suggested)'),
       ...sidebarProfileOption,
     }),
     run: (c) => core('sidebar.import', c.options),
@@ -603,7 +605,13 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
   .command('list', { description: 'Every connected browser window and its tabs', run: () => core('tabs.list') })
   .command('extension', {
     description: 'Where the Tabs extension is on this Mac, for Load unpacked in a browser (it updates with betterlink)',
-    run: () => core('tabs.extension'),
+    options: z.object({
+      open: z
+        .string()
+        .optional()
+        .describe('A browser ("Google Chrome"): also open its chrome://extensions and show the folder in Finder (the setup guide\'s Open Extensions Page)'),
+    }),
+    run: (c) => core('tabs.extension', c.options.open === undefined ? {} : { open: c.options.open }),
   })
   .command('helpers', {
     description: "Each installed browser the sidebar can attach to, whether its tab helper is set up (for Safari, whether its extension is on), and which of its profiles have the Tabs extension connected",

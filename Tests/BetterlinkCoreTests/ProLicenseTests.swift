@@ -190,6 +190,9 @@ struct ProLicenseTests {
         linked.link(ProfileRef(browser: "com.google.Chrome", directory: "Default"), to: d)
         #expect(ProLicense.editProblem(before: before, after: linked, access: .standard) == nil)
 
+        // An import may refill a Sidebar Profile it made, locked or not.
+        #expect(ProLicense.editProblem(before: before, after: renamed, access: .standard, allowingNewProfiles: true) == nil)
+
         var removed = lib
         removed.removeProfile(d)
         #expect(ProLicense.editProblem(before: before, after: removed, access: .standard) == nil)

@@ -89,10 +89,14 @@ fi
 # Something that keeps the app busy is over the limits in every look. A look
 # over the limits prints what the app was doing, so the log names it.
 for look in 1 2 3; do
-  .build/measure-resources --max-cpu 1 --max-wakeups 5 15 "${pids[@]}" && exit 0
+  rc=0
+  .build/measure-resources --max-cpu 1 --max-wakeups 5 15 "${pids[@]}" || rc=$?
+  [ "$rc" -eq 0 ] && exit 0
+  # Someone used the Mac during the look (exit 3): its numbers say nothing about idle.
+  [ "$rc" -eq 3 ] && continue
   echo "::group::What the app was doing after look $look"
   sample "${pids[1]}" 3 -file "$work/sample.txt" > /dev/null 2>&1 && cat "$work/sample.txt" || echo "(no sample)"
   echo "::endgroup::"
 done
-echo "Still busy after three looks."
+echo "No quiet look within the limits after three looks."
 exit 1

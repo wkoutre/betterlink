@@ -179,7 +179,7 @@ public enum ProLicense {
     /// which applies what a Pro Mac changed as it always has.
     ///
     /// Without Pro: no Sidebar Profile past the third can be added (an
-    /// import may, `allowingNewProfiles`), the ones past the third keep what
+    /// import may, `allowingNewProfiles`, and may refill those it made), the ones past the third keep what
     /// they hold but can't be renamed or edited (a delete is fine), and no
     /// profile can be given a theme other than the standard one. Which
     /// browser profiles show a Sidebar Profile, its folders' icons and which
@@ -197,7 +197,7 @@ public enum ProLicense {
             let theme = p.theme ?? .standard
             if theme != .standard, theme != (was?.theme ?? .standard) { return refusal(.profileThemes) }
         }
-        for (i, p) in before.profiles.enumerated() where isLocked(profileAt: i, access: access) {
+        for (i, p) in before.profiles.enumerated() where !allowingNewProfiles && isLocked(profileAt: i, access: access) {
             guard let now = after.profiles.first(where: { $0.id == p.id }) else { continue }
             if Content(p) != Content(now) { return refusal(.moreSidebarProfiles) }
         }

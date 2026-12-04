@@ -95,11 +95,15 @@ struct SidebarImportTests {
         let personal = spaces[0]
         #expect(personal.favorites.map(\.title) == ["Mail", "Cal"])
         #expect(personal.favorites.map(\.url) == ["https://mail.example/", "https://calendar.example/"])
-        // Pinned only, in Arc's order: Today's tabs, the easel, the internal
-        // page and the missing item are left out; the split view is its two tabs;
-        // the folder that lists its own parent doesn't loop.
-        #expect(names(personal.items) == ["News", "[Trips: Flights, [Folder: https://hotel.example/]]", "Left", "Right"])
-        #expect(personal.linkCount == 7)
+        // Pinned in Arc's order, then Today's tabs in a closed folder of their
+        // own: the easel, the internal page and the missing item are left out;
+        // the split view is its two tabs; the folder that lists its own parent
+        // doesn't loop.
+        #expect(names(personal.items) == ["News", "[Trips: Flights, [Folder: https://hotel.example/]]", "Left", "Right",
+                                          "[Today in Arc: Only open today]"])
+        #expect(personal.linkCount == 8)
+        #expect(personal.notes.splitViews == 1 && personal.notes.today == 1)
+        #expect(personal.notes.skipped >= 2, "the easel and the internal page are counted")
 
         let work = spaces[1]
         #expect(work.favorites.map(\.title) == ["Tracker"], "a Space gets the Favorites of its own profile")
@@ -163,6 +167,82 @@ struct SidebarImportTests {
             "[Title 12: [Title 4: [Title 3: Saved 5, Title 16]]]",
         ])
         #expect(spaces.map(\.linkCount) == [7, 7])
+
+        // Arc's own folder icons become built-in symbols like them.
+        guard case .folder(let code) = spaces[1].items[1], case .folder(let bulb) = spaces[1].items[2] else {
+            Issue.record("no folders"); return
+        }
+        #expect(code.icon == .symbol("chevron.left.forwardslash.chevron.right"))
+        #expect(bulb.icon == .symbol("lightbulb"))
+        // Neither Space has a color of its own in this file.
+        #expect(spaces.allSatisfy { $0.theme == nil })
+    }
+
+    /// The color Arc blends a Space's window from becomes its Sidebar
+    /// Profile's theme (values as Arc 1.176 writes them).
+    @Test func aSpacesColorBecomesItsTheme() {
+        let space: [String: Any] = ["customInfo": ["windowTheme": ["background": ["single": ["_0": ["isVibrant": true,
+            "style": ["color": ["_0": ["blendedSingleColor": ["_0": [
+                "color": ["red": 0.949, "green": 0.369, "blue": 0.42, "alpha": 1, "colorSpace": "extendedSRGB"],
+                "modifiers": ["intensityFactor": 0.8652, "noiseFactor": 0, "overlay": "grain"]]]]]]]]]]]]
+        #expect(SidebarImport.spaceColor(space) == 0xF25E6B)
+        #expect(SidebarImport.spaceColor(["customInfo": ["iconType": ["emoji_v2": "x"]]]) == nil)
+        var lib = SidebarLibrary(profiles: [SidebarProfile(name: "Mine", favorites: [SavedLink(title: "m", url: "https://m.example/")])])
+        var imp = ImportedSidebar(name: "Red", favorites: [SavedLink(title: "r", url: "https://r.example/")])
+        imp.theme = SidebarTheme(color: .custom(0xF25E6B))
+        let id = lib.addProfiles([imp])[0]
+        #expect(lib.profiles.first { $0.id == id }?.theme?.color == .custom(0xF25E6B))
+    }
+
+    @Test func importingTheSameSpacesAgainCanRefillWhatTheFirstImportMade() throws {
+        let url = try #require(Bundle.module.url(forResource: "arc-sidebar", withExtension: "json", subdirectory: "Fixtures"))
+        let spaces = try SidebarImport.arc(try Data(contentsOf: url))
+        #expect(spaces.allSatisfy { $0.source?.hasPrefix("arc:") == true })
+        var lib = SidebarLibrary(profiles: [SidebarProfile(name: "Mine", items: [.link(SavedLink(title: "x", url: "https://x.example/"))])])
+        let first = lib.addProfiles(spaces)
+        #expect(lib.importedBefore(spaces).map(\.id) == first)
+
+        // The person changed one in betterlink, then imports again.
+        let a = try #require(lib.profiles.firstIndex { $0.id == first[0] })
+        lib.profiles[a].name = "Reading"
+        lib.profiles[a].items = []
+        let ref = ProfileRef(browser: "com.google.Chrome", directory: "Profile 2")
+        lib.profiles[a].browserProfiles = [ref]
+
+        // Add: a copy beside it, as before.
+        var added = lib
+        let copies = added.addProfiles(spaces)
+        #expect(Set(copies).isDisjoint(with: first) && added.profiles.count == 5)
+        // Copies are snapshots: only the first import is refilled later.
+        #expect(copies.allSatisfy { id in added.profiles.first { $0.id == id }?.source == nil })
+
+        // Replace: the same Sidebar Profiles, filled again, keeping the person's name and links.
+        let refilled = lib.addProfiles(spaces, replacing: true)
+        #expect(refilled == first && lib.profiles.count == 3)
+        let again = try #require(lib.profiles.first { $0.id == first[0] })
+        #expect(again.name == "Reading" && again.browserProfiles == [ref])
+        #expect(names(again.items) == names(spaces[0].items))
+        #expect(again.favorites.count == 3)
+    }
+
+    @Test func aSpaceIsSuggestedForTheBrowserProfileOfTheSameName() {
+        let chromeWork = ProfileRef(browser: "com.google.Chrome", directory: "Profile 1")
+        let braveWork = ProfileRef(browser: "com.brave.Browser", directory: "Default")
+        let chromeHome = ProfileRef(browser: "com.google.Chrome", directory: "Default")
+        let linked = ProfileRef(browser: "com.google.Chrome", directory: "Profile 3")
+        var lib = SidebarLibrary(profiles: [SidebarProfile(name: "Old", browserProfiles: [linked], favorites: [SavedLink(title: "o", url: "https://o.example/")])])
+        let ids = lib.addProfiles([
+            ImportedSidebar(name: "Work", favorites: [SavedLink(title: "a", url: "https://a.example/")]),
+            ImportedSidebar(name: "Hôme", favorites: [SavedLink(title: "b", url: "https://b.example/")]),
+            ImportedSidebar(name: "Side", favorites: [SavedLink(title: "c", url: "https://c.example/")]),
+            ImportedSidebar(name: "Old one", favorites: [SavedLink(title: "d", url: "https://d.example/")]),
+        ])
+        let found = lib.suggestedLinks(for: ids, browserProfiles: [
+            (chromeWork, "Work"), (braveWork, "work"), (chromeHome, "home"), (linked, "Side"),
+        ])
+        // One browser profile each, never one a Sidebar Profile already shows.
+        #expect(found.map(\.profile) == [ids[0], ids[1]])
+        #expect(found.map(\.ref) == [chromeWork, chromeHome])
     }
 
     @Test func arcsFileIsKnownByItsContentsNotItsName() {
