@@ -5,22 +5,25 @@ import SwiftUI
 /// The small panel a link held with the Ask Where keys opens (`AskWhere`):
 /// the link, a field to narrow the list, and where it can go. Up and Down
 /// move, Return picks, a click picks. Escape, or clicking anywhere else,
-/// opens the link where it would have gone: closing it never loses a link.
+/// backs out: the link isn't opened (`AskWhere.opensIn`).
 @MainActor
 final class AskWherePanel {
     static let shared = AskWherePanel()
 
     private var panel: FindTabPanel.Panel?
     private let state = AskWhereState()
-    private var done: ((AskWhere.Choice?) -> Void)?
+    private var done: ((AskWhere.Outcome) -> Void)?
     private var keys: Any?
+    private var clicks: Any?
 
     /// Shows the panel near the pointer, like Find Tab without taking the
     /// app in front out of the front. A link that comes while it is showing
-    /// sends the first one on as usual, then asks about the new one.
+    /// without a click sends the first one on as usual, then asks about the
+    /// new one (a link clicked in another app is a click outside, which
+    /// backs out of the first).
     func show(link: String, choices: [AskWhere.Choice], profileName: @escaping (ProfileRef) -> String,
-              then: @escaping (AskWhere.Choice?) -> Void) {
-        finish(nil)
+              then: @escaping (AskWhere.Outcome) -> Void) {
+        finish(.replaced)
         done = then
         state.all = choices
         state.query = ""
@@ -28,7 +31,7 @@ final class AskWherePanel {
         let p = panel ?? makePanel()
         panel = p
         p.contentView = NSHostingView(rootView: AskWhereView(state: state, link: link, profileName: profileName) { [weak self] in
-            self?.finish($0)
+            self?.finish(.chose($0))
         })
         let size = NSSize(width: DS.scaled(380), height: DS.scaled(380))
         let mouse = NSEvent.mouseLocation
@@ -42,8 +45,8 @@ final class AskWherePanel {
         watchKeys(true)
     }
 
-    /// Closes the panel and hands on the choice (nil: open as usual). Once.
-    private func finish(_ choice: AskWhere.Choice?) {
+    /// Closes the panel and hands on how it closed. Once.
+    private func finish(_ outcome: AskWhere.Outcome) {
         // Taken first: hiding the panel resigns its key status, which comes
         // back here.
         let done = self.done
@@ -51,7 +54,7 @@ final class AskWherePanel {
         watchKeys(false)
         panel?.orderOut(nil)
         guard let done else { return }
-        done(choice)
+        done(outcome)
         // After whatever closed it (a click on a row) has finished with the view.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.done == nil else { return }
@@ -69,22 +72,31 @@ final class AskWherePanel {
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        // Clicking anywhere else: open it as usual.
-        p.onResign = { [weak self] in self?.finish(nil) }
         return p
     }
 
-    /// The arrows, Return and Escape, before the text field's editor takes them.
+    /// The arrows, Return and Escape, before the text field's editor takes
+    /// them; and a click anywhere outside the panel, which backs out as Esc
+    /// does. A click, not the panel losing focus: opening a link brings its
+    /// browser to the front, which takes focus from a panel just shown for
+    /// the next link, and nobody chose to cancel that one.
     private func watchKeys(_ on: Bool) {
         if let keys { NSEvent.removeMonitor(keys); self.keys = nil }
+        if let clicks { NSEvent.removeMonitor(clicks); self.clicks = nil }
         guard on else { return }
+        // Global: only clicks in other apps, never on the panel itself.
+        clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finish(.cancelled) }
+        }
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             guard let self, let panel = self.panel, e.window === panel else { return e }
             switch e.keyCode {
             case 125: self.state.move(1); return nil // ↓
             case 126: self.state.move(-1); return nil // ↑
-            case 53: self.finish(nil); return nil // ⎋
-            case 36, 76: self.finish(self.state.current); return nil // ↩, enter
+            case 53: self.finish(.cancelled); return nil // ⎋
+            case 36, 76: // ↩, enter
+                if let c = self.state.current { self.finish(.chose(c)) }
+                return nil
             default: return e
             }
         }
@@ -112,7 +124,7 @@ private struct AskWhereView: View {
     @ObservedObject var state: AskWhereState
     let link: String
     let profileName: (ProfileRef) -> String
-    let pick: (AskWhere.Choice?) -> Void
+    let pick: (AskWhere.Choice) -> Void
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -139,7 +151,7 @@ private struct AskWhereView: View {
                 }
                 .onChange(of: state.selected) { _, n in if shown.indices.contains(n) { scroll.scrollTo(shown[n].id) } }
             }
-            Text("Return picks · Esc opens it as usual")
+            Text("Return picks · Esc cancels")
                 .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
         }
         .padding(DS.Space.space3)

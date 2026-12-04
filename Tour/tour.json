@@ -169,10 +169,10 @@
         },
         {
           "id": "ask-where",
-          "revision": 2,
+          "revision": 3,
           "title": "Hold keys to choose where a link goes",
-          "body": "Pick keys here, then hold them while you click a link in another app, such as Slack or Mail. A small panel lists where the link was going, your other Sidebar Profiles and their folders; a folder saves the link there and opens it. Esc opens it as usual. Links clicked inside a browser stay in that browser.",
-          "changed": "A quick click now asks too, even if you let go of the keys at once. Keys with ⌃ are gone: a Control-click opens the app's menu, not the link.",
+          "body": "Pick keys here, then hold them while you click a link in another app, such as Slack or Mail. A small panel lists where the link was going, your other Sidebar Profiles and their folders; a folder saves the link there and opens it. Esc cancels without opening it. Links clicked inside a browser stay in that browser.",
+          "changed": "Esc, or a click outside the panel, now cancels: the link isn't opened.",
           "control": "askWhere",
           "cli": "betterlink ask set --keys option,shift",
           "covers": {
