@@ -21,6 +21,7 @@ enum AgentCommand {
         "updates.get", "updates.set",
         "analytics.get", "analytics.set",
         "toast.get", "toast.set",
+        "ask.get", "ask.set",
         "text-size.get", "text-size.set",
         "sync.get", "sync.set", "sync.add", "sync.merge",
     ]
@@ -254,6 +255,20 @@ enum AgentCommand {
             d.synchronize()
             return AgentResponseJSON.success(["shown": LinkToast.isShown(in: d), "position": LinkToast.position(in: d).rawValue,
                                               "note": "This Mac only."])
+        case "ask.get":
+            return AgentResponseJSON.success(askWhere(AskWhere.keys(in: MenuBarIcon.defaults())))
+        case "ask.set":
+            guard let names = input["keys"] as? [String], let keys = ModifierKeys(names: names) else {
+                return AgentResponseJSON.failure("Give keys: a list of control, option, shift and command (two or more), or [] to turn it off.")
+            }
+            let mods = (try? RuleStore(folder: SettingsFolder.resolve()).load().modifierRules ?? []) ?? []
+            if let problem = AskWhere.problem(keys, modifierRules: mods) { return AgentResponseJSON.failure(problem) }
+            let d = MenuBarIcon.defaults()
+            AskWhere.setKeys(keys, in: d)
+            d.synchronize()  // the running app reads it as soon as it is notified
+            var out = askWhere(keys)
+            out["note"] = "This Mac only."
+            return AgentResponseJSON.success(out)
         case "text-size.get":
             return AgentResponseJSON.success(textSize(TextSize.current(in: MenuBarIcon.defaults())))
         case "text-size.set":
@@ -307,6 +322,11 @@ enum AgentCommand {
     }
 
     /// A text size as the commands report it.
+    /// Ask Where's keys: their names and symbols, and whether it is on.
+    private static func askWhere(_ keys: ModifierKeys) -> [String: Any] {
+        ["on": !keys.isEmpty, "keys": keys.names, "symbols": keys.symbols]
+    }
+
     private static func textSize(_ size: TextSize) -> [String: Any] {
         ["size": size.rawValue, "points": Int(size.points), "sizes": TextSize.allCases.map(\.rawValue)]
     }

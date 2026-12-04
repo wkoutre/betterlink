@@ -577,8 +577,8 @@ extension Agent {
         // with `replace`, and adds copies without it. `link` shows each new
         // Sidebar Profile for the browser profile of its name, as the
         // Sidebar page offers to after an import; `suggested` says which.
-        func arc(_ data: Data) throws -> AgentResponse {
-            let spaces = try SidebarImport.arc(data).filter { !$0.isEmpty }
+        func arc(_ all: [ImportedSidebar]) throws -> AgentResponse {
+            let spaces = all.filter { !$0.isEmpty }
             let replacing = try bool(input, "replace") ?? false
             let linking = try bool(input, "link") ?? false
             let named = try catalog(env).profiles.filter { p in env.installed.contains { $0.bundleId == p.browser } }
@@ -618,12 +618,15 @@ extension Agent {
         case "arc":
             let file = home.appendingPathComponent("Arc/StorableSidebar.json")
             guard FileManager.default.fileExists(atPath: file.path) else { throw fail("Arc's sidebar file isn't on this Mac.") }
-            return try arc(try read(file))
+            return try arc(try SidebarImport.arc(try read(file)))
         case "file":
             guard let path = try nonEmpty(input, "path") else { throw fail("Give path: the file to import.") }
             let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
             let data = try read(url)
-            return SidebarImport.isArc(data) ? try arc(data) : try bookmarks(data, from: url, named: "Bookmarks")
+            if SidebarImport.isArc(data) { return try arc(try SidebarImport.arc(data)) }
+            // "Arc Data Export.md", from Arc's Settings › Advanced › Export Data.
+            if let text = String(data: data, encoding: .utf8), SidebarImport.isArcExport(text) { return try arc(SidebarImport.arcExport(text)) }
+            return try bookmarks(data, from: url, named: "Bookmarks")
         case "browser":
             let ref = try browserProfile(input, env)
             guard let b = Browser.known(bundleId: ref.browser), b.family == .chromium, let folder = b.dataFolder else {

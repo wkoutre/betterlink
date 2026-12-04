@@ -67,6 +67,15 @@ final class AppModel: ObservableObject {
             LinkToast.setPosition(linkToastPosition, in: MenuBarIcon.defaults())
         }
     }
+    /// Holding these keys while clicking a link shows where it can go
+    /// (`AskWhere`); [] when off. Per Mac (UserDefaults), like the link toast.
+    @Published var askWhereKeys: ModifierKeys = AskWhere.keys(in: MenuBarIcon.defaults()) {
+        didSet {
+            guard askWhereKeys != oldValue else { return }
+            AskWhere.setKeys(askWhereKeys, in: MenuBarIcon.defaults())
+            note(askWhereKeys.isEmpty ? "Ask where turned off." : "Holding \(askWhereKeys.symbols) now asks where a link goes.")
+        }
+    }
     /// How large betterlink draws its text, in the window and in the sidebar.
     /// Per Mac (UserDefaults, see TextSize), like the link toast. Views read it
     /// through the design tokens (TextScale), so a new size shows at once.
@@ -156,7 +165,45 @@ final class AppModel: ObservableObject {
     func open(_ raw: String, opener: String?, modifiers: ModifierKeys = []) {
         guard initialLoadDone else { waiting.append((raw, opener, modifiers)); return }
         refreshCatalog()
-        let decision = router.decide(raw, opener: opener, modifiers: modifiers)
+        if AskWhere.asks(held: modifiers, keys: askWhereKeys) {
+            // Where it would have gone without the keys is the first choice.
+            let routed = router.decide(raw, opener: opener)
+            if case .open(let profile, let argument) = routed.action, ["http://", "https://"].contains(where: argument.lowercased().hasPrefix) {
+                ask(raw, opener, modifiers, routed: routed, profile: profile, argument: argument)
+                return
+            }
+        }
+        go(router.decide(raw, opener: opener, modifiers: modifiers), raw, opener)
+    }
+
+    /// Shows the Ask Where panel for a link, then opens it where the person
+    /// chose. Closing the panel any way but a choice opens it where it would
+    /// have gone: a link is never lost.
+    private func ask(_ raw: String, _ opener: String?, _ keys: ModifierKeys, routed: Decision, profile: BrowserProfile, argument: String) {
+        let catalog = catalog, browsers = Set(browsers.map(\.bundleId))
+        let lib = SidebarLibraryModel.shared.library
+        let choices = AskWhere.choices(library: lib, routed: profile.ref) { catalog.profile($0) != nil && browsers.contains($0.browser) }
+        AskWherePanel.shared.show(link: argument, choices: choices, profileName: { [weak self] ref in
+            self?.catalog.profile(ref)?.name ?? ref.directory
+        }) { [weak self] choice in
+            guard let self else { return }
+            guard let choice, choice.kind != .open, let target = self.catalog.profile(choice.opensIn) else {
+                self.go(Decision(action: routed.action, reason: "Asked where, opened as usual. " + routed.reason, chosenBy: routed.chosenBy), raw, opener)
+                return
+            }
+            var reason = "Holding \(keys.symbols) asked where: opened in \(target.name)."
+            if case .folder(let sp, let folder) = choice.kind {
+                SidebarLibraryModel.shared.change(profile: sp) {
+                    $0.insert(AskWhere.savedLink(for: argument), at: .items(parent: folder, index: .max))
+                }
+                reason = "Holding \(keys.symbols) asked where: saved to \(choice.title) and opened in \(target.name)."
+            }
+            self.go(Decision(action: .open(profile: target, argument: argument), reason: reason, chosenBy: .keys(keys)), raw, opener)
+        }
+    }
+
+    /// Opens a link as `decision` says.
+    private func go(_ decision: Decision, _ raw: String, _ opener: String?) {
         switch decision.action {
         case .refuse:
             record(raw, opener, nil, decision.reason)
@@ -523,6 +570,9 @@ final class AppModel: ObservableObject {
                 if toast != self.showsLinkToast { self.showsLinkToast = toast }
                 let where_ = LinkToast.position(in: MenuBarIcon.defaults())
                 if where_ != self.linkToastPosition { self.linkToastPosition = where_ }
+                // And `betterlink ask set`.
+                let ask = AskWhere.keys(in: MenuBarIcon.defaults())
+                if ask != self.askWhereKeys { self.askWhereKeys = ask }
                 // And `betterlink text-size set`.
                 let size = TextSize.current(in: MenuBarIcon.defaults())
                 if size != self.textSize { self.textSize = size }

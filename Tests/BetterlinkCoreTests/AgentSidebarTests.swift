@@ -284,6 +284,17 @@ struct AgentSidebarTests {
         #expect((r2.data as? [String: Any])?["replaced"] as? Bool == true)
     }
 
+    @Test func arcsExportFileImportsAsSpaces() throws {
+        let f = try folder()
+        let fixture = try #require(Bundle.module.url(forResource: "arc-export", withExtension: "md", subdirectory: "Fixtures"))
+        let file = f.directory.appendingPathComponent("Arc Data Export.md")
+        try FileManager.default.copyItem(at: fixture, to: file)
+        let r = call("sidebar.import", ["from": "file", "path": file.path], in: f)
+        #expect(r.ok, "\(r.error ?? "")")
+        #expect(try lib(f).profiles.map(\.name) == ["Space A", "Space B"])
+        #expect((r.data as? [String: Any])?["skipped"] as? Int == 1)
+    }
+
     // MARK: Review round 1
 
     @Test func closeOthersSparesSavedLinksTabsAndHeldTabs() {

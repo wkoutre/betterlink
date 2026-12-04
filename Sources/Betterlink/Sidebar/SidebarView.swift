@@ -62,6 +62,10 @@ struct SidebarView: View {
     @State private var hovered = HoveredRow()
     @FocusState private var listFocused: Bool
     @FocusState private var newTabFocused: Bool
+    /// How far the list is scrolled; only the New Tab row reads it (StickyRowStack).
+    @State private var listScroll = ListScroll()
+    /// Where the tab and group rows are, to scroll one into view under the held New Tab row.
+    @State private var rowPlaces = RowPlaces()
     /// Gives the New Tab field the keyboard back after a drag swapped it out.
     @State private var dragFocus = DragFocus()
     @State private var downKeyMonitor: Any?
@@ -146,38 +150,44 @@ struct SidebarView: View {
                             // which comes and goes with tabs: animate it in place too (review F1).
                             .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0] })
                             let end = SidebarProfile.Spot.items(parent: nil, index: profile.items.count)
-                            DropSwap(showing: allowed(end, profile), height: DS.Size.sizeRow) {
-                                dropZone("Drag here to save", at: end, profile, windowTabs)
-                            } line: {
-                                newTabField(m, clearing: TabClear.closing(windowTabs, claimed: m.links.claimed))
-                            }
-                            // Not lazy either, for the same reason: closing a folder brings tab rows up from below.
-                            VStack(alignment: .leading, spacing: 1) {
-                                // Tabs that are open saved links show in their folder instead.
-                                ForEach(runs) { run in
-                                    switch run {
-                                    case .tab(let tab):
-                                        looseTabRow(tab, indented: false, profile, m, windowTabs, order, several)
-                                    case .group(let g, let inside):
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            groupRow(g, inside, profile, m)
-                                                .id(SidebarRowID.group(g.id))
-                                            if !g.collapsed {
-                                                ForEach(inside) { tab in
-                                                    looseTabRow(tab, indented: true, profile, m, windowTabs, order, several)
+                            // The New Tab row stays at the top once scrolled to it (#39).
+                            StickyRowStack(scroll: listScroll, content: Self.listContent, rowHeight: DS.Size.sizeRow, spacing: DS.Space.space2) {
+                                DropSwap(showing: allowed(end, profile), height: DS.Size.sizeRow) {
+                                    dropZone("Drag here to save", at: end, profile, windowTabs)
+                                } line: {
+                                    newTabField(m, clearing: TabClear.closing(windowTabs, claimed: m.links.claimed))
+                                }
+                            } below: {
+                                // Not lazy either, for the same reason: closing a folder brings tab rows up from below.
+                                VStack(alignment: .leading, spacing: 1) {
+                                    // Tabs that are open saved links show in their folder instead.
+                                    ForEach(runs) { run in
+                                        switch run {
+                                        case .tab(let tab):
+                                            looseTabRow(tab, indented: false, profile, m, windowTabs, order, several)
+                                        case .group(let g, let inside):
+                                            VStack(alignment: .leading, spacing: 1) {
+                                                groupRow(g, inside, profile, m)
+                                                    .sidebarRow(SidebarRowID.group(g.id), in: rowPlaces, space: Self.listContent)
+                                                if !g.collapsed {
+                                                    ForEach(inside) { tab in
+                                                        looseTabRow(tab, indented: true, profile, m, windowTabs, order, several)
+                                                    }
                                                 }
                                             }
+                                            .clipped()
+                                            .transition(Motion.reveal(reduceMotion))
                                         }
-                                        .clipped()
-                                        .transition(Motion.reveal(reduceMotion))
                                     }
                                 }
+                                // Tabs opening, closing, moving and switching animate in place,
+                                // and so does a group opening or closing.
+                                .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0, $0.groupId] })
+                                .animation(Motion.quick(reduceMotion), value: Self.runKeys(runs))
                             }
-                            // Tabs opening, closing, moving and switching animate in place,
-                            // and so does a group opening or closing.
-                            .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0, $0.groupId] })
-                            .animation(Motion.quick(reduceMotion), value: Self.runKeys(runs))
                         }
+                        // Where the New Tab row finds its place in the list (StickyRowStack).
+                        .coordinateSpace(.named(Self.listContent))
                         .padding(.horizontal, DS.Space.space2)
                         // Room for the bar that says what is picked, so it never covers the last rows.
                         .padding(.bottom, DS.Space.space4 + (selection.isEmpty ? 0 : Self.selectionBarRoom)
@@ -204,6 +214,15 @@ struct SidebarView: View {
                     // and the Favorites went from five in a row to four.
                     // .never, not .hidden, which a mouse overrides.
                     .scrollIndicators(.never)
+                    // How far the list is scrolled, for the New Tab row held at its top
+                    // (StickyRowStack). Kept out of this view's state, so a scroll
+                    // doesn't redraw the whole sidebar.
+                    .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, top in
+                        listScroll.top = top
+                    }
+                    .onScrollGeometryChange(for: CGFloat.self) { $0.visibleRect.height } action: { _, h in
+                        listScroll.visible = h
+                    }
                     // One stop for the keyboard: the arrows move the cursor
                     // through the rows, Return opens, Delete closes or removes.
                     // Beside the rows, not around them: a container's focus is
@@ -228,11 +247,12 @@ struct SidebarView: View {
                     }
                     .onChange(of: rows) { old, new in
                         cursor = SidebarRows.keep(cursor, from: old, to: new)
+                        rowPlaces.keep(new)
                         // A picked row that is gone (its tab closed, its folder closed over it) is no longer picked.
                         let kept = selection.kept(in: new)
                         if kept != selection { selection = kept }
                     }
-                    .onChange(of: cursor) { _, c in if let c { scroller.scrollTo(c) } }
+                    .onChange(of: cursor) { _, c in if let c { reveal(c, scroller) } }
                     // The tab you are on changed (in the browser, by a shortcut, a
                     // link): its row comes into view, just enough to show it.
                     // Not while the pointer is over the list, which would move
@@ -240,7 +260,7 @@ struct SidebarView: View {
                     .onChange(of: SidebarRows.current(in: rows, activeTab: windowTabs.first(where: \.active)?.id,
                                                       activeLinks: m.activeLinks)) { _, row in
                         guard let row, !pointerOverList, !listFocused else { return }
-                        withAnimation(Motion.quick(reduceMotion)) { scroller.scrollTo(row) }
+                        withAnimation(Motion.quick(reduceMotion)) { reveal(row, scroller) }
                     }
                     .onHover { pointerOverList = $0 }
                 }
@@ -714,7 +734,7 @@ struct SidebarView: View {
                 }
                 .onExitCommand { renamingTab = nil }
         }
-        .id(SidebarRowID.tab(tab.id))
+        .sidebarRow(SidebarRowID.tab(tab.id), in: rowPlaces, space: Self.listContent)
     }
 
     private func startTabRename(_ tab: BrowserTab) {
@@ -751,7 +771,7 @@ struct SidebarView: View {
         }
         .equatable()
         .onHover { hovered.set(.tab(tab.id), $0) }
-        .id(SidebarRowID.tab(tab.id))
+        .sidebarRow(SidebarRowID.tab(tab.id), in: rowPlaces, space: Self.listContent)
         .transition(Motion.reveal(reduceMotion))
     }
 
@@ -1457,6 +1477,23 @@ struct SidebarView: View {
 
     /// The bar's height with its margins: the list leaves this much room below its last row.
     private static let selectionBarRoom: CGFloat = 44
+    /// The list's content, where the New Tab row held at its top finds its place (#39).
+    private static let listContent = "sidebar.list"
+    /// Room left above a tab or group row scrolled into view, for the New Tab row held over it.
+    private static var newTabClearance: CGFloat { DS.Size.sizeRow + DS.Space.space2 }
+
+    /// Scrolls the list just enough to show `row`, and a tab or group row
+    /// scrolled to from below the top lands under the held New Tab row, not
+    /// behind it (#39).
+    private func reveal(_ row: SidebarRowID, _ scroller: ScrollViewProxy) {
+        if let frame = rowPlaces.frames[row],
+           let anchor = StickyRowStack<EmptyView, EmptyView>.anchor(for: frame, scrolledTo: listScroll.top,
+                                                                     visible: listScroll.visible, clearance: Self.newTabClearance) {
+            scroller.scrollTo(row, anchor: anchor)
+        } else {
+            scroller.scrollTo(row)
+        }
+    }
 
     private static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
 
@@ -2528,7 +2565,9 @@ private struct FocusRing: ViewModifier {
     @Environment(\.sidebarColors) private var pal
     func body(content: Content) -> some View {
         content.overlay {
-            if on { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(pal.focus, lineWidth: 2) }
+            // Drawn only: a shape takes the clicks over its whole inside, ring
+            // or not, so the row the keyboard was on ignored the mouse (#112).
+            if on { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(pal.focus, lineWidth: 2).allowsHitTesting(false) }
         }
     }
 }
