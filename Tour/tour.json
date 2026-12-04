@@ -305,13 +305,13 @@
         },
         {
           "id": "sidebar-extension",
-          "revision": 2,
-          "changed": "The extension now also reads your tab groups, so the sidebar can show them.",
+          "revision": 3,
+          "changed": "Set Up now walks you through the rest: it opens chrome://extensions with the extension's folder beside it, and turns green once the extension connects.",
           "title": "Add the Tabs extension",
-          "body": "The extension tells betterlink about tabs and tab groups the moment they change. In the browser, open chrome://extensions, turn on Developer mode, then drag the extension's folder from Finder onto the page. Do this once per browser profile, and leave Developer mode on.",
+          "body": "The extension tells betterlink about tabs and tab groups the moment they change. Open Extensions Page opens chrome://extensions in the browser and the extension's folder in Finder. Turn on Developer mode, then drag the folder onto the page. Do this once per browser profile, and leave Developer mode on.",
           "status": "tabsExtension",
           "control": "showExtension",
-          "cli": "betterlink tabs extension",
+          "cli": "betterlink tabs extension --open \"Google Chrome\"",
           "covers": {
             "permissions": ["browser-extension"]
           }

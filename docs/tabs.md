@@ -109,9 +109,9 @@ The extension is not in the Chrome Web Store yet (docs/tabs-store.md), so it is 
 
 Once per browser profile:
 
-1. Sidebar page › Browsers › **Show in Finder**, with **Show the sidebar** on (or `betterlink tabs extension`, which prints the folder).
-2. In the browser, open chrome://extensions and turn on Developer mode.
-3. Drag the `extension` folder from Finder onto that page. (Load unpacked works too: press ⌘⇧G in its file picker and paste the path, because `~/Library` is hidden.)
+1. Sidebar page › Browsers › the browser's **Set Up…** (or **Finish Setup…**), with **Show the sidebar** on. It writes the helper file and opens the setup guide; its **Open Extensions Page** opens chrome://extensions in that browser and the folder in Finder beside it (`betterlink tabs extension --open "Google Chrome"` does the same; without `--open` it only prints the folder). The sidebar's own **Set Up Tabs…**, shown while it has no tabs, opens the same guide.
+2. On that page, turn on Developer mode.
+3. Drag the `extension` folder from Finder onto the page. The guide's last step turns green the moment the extension connects (`TabsSetupGuide`, unit tested). (Load unpacked works too: press ⌘⇧G in its file picker and paste the path, because `~/Library` is hidden.)
 
 Leave Developer mode on: the browser turns an unpacked extension off without it. No browser lets an app do these steps for you on a Mac it doesn't manage.
 
