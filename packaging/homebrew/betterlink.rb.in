@@ -8,7 +8,7 @@ cask "betterlink" do
   url "https://github.com/wkoutre/betterlink/releases/download/v#{version}/betterlink-#{version}.zip"
   name "betterlink"
   desc "Link router that opens each link in a chosen browser profile"
-  homepage "https://github.com/wkoutre/betterlink"
+  homepage "https://betterlink.dev"
 
   livecheck do
     url :url
