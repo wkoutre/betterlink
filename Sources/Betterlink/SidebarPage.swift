@@ -266,7 +266,7 @@ private struct SidebarBrowserRow: View {
     var body: some View {
         let state = tabs.state(browser)
         let connections = tabs.connections(browser)
-        let line = connections.line(browser: browser.name, helperSetUp: state == .installed)
+        let line = connections.line(browser: browser.name, helperSetUp: state == .installed, addOn: browser.family == .firefox)
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: DS.Space.space3) {
                 Text(browser.name)

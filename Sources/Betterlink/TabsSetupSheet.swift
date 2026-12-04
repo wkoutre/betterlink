@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import BetterlinkCore
 import TabSyncCore
@@ -21,7 +22,7 @@ struct TabsSetupSheet: View {
                 Text("Set Up Tabs for \(browser.name)")
                     .font(DS.TextStyle.title2).tracking(DS.TextStyle.title2Tracking)
                     .foregroundStyle(DS.Palette.text)
-                Text("The sidebar shows a window's tabs once the Tabs extension in \(browser.name) talks to betterlink. Each step turns green as it's done.")
+                Text("The sidebar shows a window's tabs once the Tabs \(browser.family == .firefox ? "add-on" : "extension") in \(browser.name) talks to betterlink. Each step turns green as it's done.")
                     .foregroundStyle(DS.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -35,20 +36,35 @@ struct TabsSetupSheet: View {
                 }
             }
 
-            step(.addExtension, guide, title: "Add the Tabs extension",
-                 text: "Open Extensions Page opens chrome://extensions in \(browser.name) with the extension's folder in Finder beside it. Turn on Developer mode at the top right of the page, then drag the folder onto the page. Do this once in each profile, and leave Developer mode on.") {
-                Button("Open Extensions Page") { tabs.openExtensionsPage(in: browser) }
-                    .buttonStyle(DSButtonStyle(kind: guide.current == .addExtension ? .primary : .secondary))
-                    .disabled(tabs.extensionVersion == nil)
-                Button("Show Folder") { tabs.showExtensionFolder() }
-                    .buttonStyle(.dsGhost)
-                    .disabled(tabs.extensionVersion == nil)
+            let add = TabsModel.addStep(for: browser)
+            let addTitle = add == .loadFolder ? "Open Extensions Page" : "Install Add-on"
+            step(.addExtension, guide, title: add == .loadFolder ? "Add the Tabs extension" : "Add the Tabs add-on",
+                 text: addText(add)) {
+                switch add {
+                case .loadFolder:
+                    Button("Open Extensions Page") { tabs.openExtensionsPage(in: browser) }
+                        .buttonStyle(DSButtonStyle(kind: guide.current == .addExtension ? .primary : .secondary))
+                        .disabled(tabs.extensionVersion == nil)
+                    Button("Show Folder") { tabs.showExtensionFolder() }
+                        .buttonStyle(.dsGhost)
+                        .disabled(tabs.extensionVersion == nil)
+                case .installAddOn:
+                    Button("Install Add-on") { tabs.openExtensionsPage(in: browser) }
+                        .buttonStyle(DSButtonStyle(kind: guide.current == .addExtension ? .primary : .secondary))
+                case .loadTemporary(let xpi):
+                    Button("Open about:debugging") { tabs.openExtensionsPage(in: browser) }
+                        .buttonStyle(DSButtonStyle(kind: guide.current == .addExtension ? .primary : .secondary))
+                    Button("Show File") { NSWorkspace.shared.activateFileViewerSelecting([xpi]) }
+                        .buttonStyle(.dsGhost)
+                case .noAddOn:
+                    EmptyView()
+                }
             }
 
             step(.connect, guide, title: guide.current == nil ? "Connected" : "Connect",
-                 text: guide.connectLine(browser: browser.name)) {
-                if guide.current == .connect {
-                    Button("Open Extensions Page") { tabs.openExtensionsPage(in: browser) }.buttonStyle(.dsPrimary)
+                 text: guide.connectLine(browser: browser.name, addOn: browser.family == .firefox)) {
+                if guide.current == .connect, add != .noAddOn {
+                    Button(add == .loadFolder ? "Open Extensions Page" : addTitle) { tabs.openExtensionsPage(in: browser) }.buttonStyle(.dsPrimary)
                 }
             }
 
@@ -74,6 +90,20 @@ struct TabsSetupSheet: View {
         .background(DS.Palette.canvas)
         .font(DS.TextStyle.body)
         .onAppear { tabs.start() }
+    }
+
+    /// What the second step says: Chromium loads a folder, Firefox and Zen an add-on file.
+    private func addText(_ add: TabsModel.AddStep) -> String {
+        switch add {
+        case .loadFolder:
+            return "Open Extensions Page opens chrome://extensions in \(browser.name) with the extension's folder in Finder beside it. Turn on Developer mode at the top right of the page, then drag the folder onto the page. Do this once in each profile, and leave Developer mode on."
+        case .installAddOn:
+            return "Install Add-on opens betterlink's Tabs add-on in \(browser.name), which asks whether to add it. Click Add, then allow it in private windows if you use them. Do this once in each profile."
+        case .loadTemporary:
+            return "This betterlink's add-on isn't signed by Mozilla, so \(browser.name) keeps it only until it quits. Open about:debugging, click Load Temporary Add-on, and choose the file Show File points to."
+        case .noAddOn:
+            return "This build of betterlink has no add-on for \(browser.name)."
+        }
     }
 
     private func step<Buttons: View>(_ s: TabsSetupGuide.Step, _ guide: TabsSetupGuide, title: String, text: String,

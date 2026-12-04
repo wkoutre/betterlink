@@ -221,6 +221,7 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
       emit("tabReplaced", { tabId: addedTabId, removedTabId, tab });
     }],
     [chrome.windows.onCreated, (w) => {
+      if (!WINDOW_TYPES.includes(w.type)) return; // where the filter couldn't be given (attach)
       told.add(w.id);
       emit("windowCreated", windowBody(w));
     }, windowFilter],
@@ -247,8 +248,15 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
     listeners.push([chrome.windows.onBoundsChanged, (w) => emit("windowBounds", { windowId: w.id, ...bounds(w) })]);
   }
 
+  // Firefox takes no filter on its window events: it throws "Incorrect
+  // argument types" (Firefox 161, live), which stopped its background page
+  // before it said hello. There the listener goes on unfiltered, and the
+  // listeners check the window's type themselves where it matters.
   function attach() {
-    for (const [ev, fn, filter] of listeners) filter ? ev.addListener(fn, filter) : ev.addListener(fn);
+    for (const [ev, fn, filter] of listeners) {
+      if (!filter) { ev.addListener(fn); continue; }
+      try { ev.addListener(fn, filter); } catch { ev.addListener(fn); }
+    }
   }
   function detach() {
     for (const [ev, fn] of listeners) ev.removeListener(fn);

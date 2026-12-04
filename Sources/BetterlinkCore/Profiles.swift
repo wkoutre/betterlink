@@ -84,9 +84,10 @@ public struct Browser: Equatable, Hashable, Sendable, Identifiable {
 
     /// How the Tabs extension in a browser reaches betterlink.
     public enum TabRoute: Equatable, Sendable {
-        /// A Chromium browser starts betterlink-tabhost over native messaging,
-        /// from the helper file betterlink writes into the browser's data
-        /// folder (`HostRegistration`); profiles are read from that folder.
+        /// A Chromium browser, or Firefox or Zen, starts betterlink-tabhost
+        /// over native messaging, from the helper file betterlink writes where
+        /// the browser reads it (`HostRegistration`); profiles are read from
+        /// the browser's data folder.
         case nativeHost(dataFolder: String)
         /// Safari runs the extension that ships inside betterlink.app (an app
         /// extension) and has no helper file or profile folder: the app relays
@@ -98,9 +99,9 @@ public struct Browser: Equatable, Hashable, Sendable, Identifiable {
     public static let safariBundleId = "com.apple.Safari"
 
     /// How this browser's Tabs extension reaches betterlink, or nil when it
-    /// has none (Firefox, Arc).
+    /// has none (Arc).
     public var tabRoute: TabRoute? {
-        if family == .chromium, let dataFolder { return .nativeHost(dataFolder: dataFolder) }
+        if family != .plain, let dataFolder { return .nativeHost(dataFolder: dataFolder) }
         if bundleId == Self.safariBundleId { return .safariExtension }
         return nil
     }
@@ -118,8 +119,9 @@ public struct Browser: Equatable, Hashable, Sendable, Identifiable {
     /// Whether the sidebar attaches to this browser before anyone picks: the
     /// Chromium browsers. Safari is on every Mac and its extension is off
     /// until a person turns it on, so it waits for its Attach switch:
-    /// otherwise every Safari window would get an empty sidebar.
-    public var attachesByDefault: Bool { hostFolder != nil }
+    /// otherwise every Safari window would get an empty sidebar. Firefox and
+    /// Zen wait for theirs too: their add-on is installed separately.
+    public var attachesByDefault: Bool { family == .chromium && hostFolder != nil }
 
     /// Of `bundleIds`, the browsers the sidebar can attach to. A saved list
     /// may name one that can't (Firefox, an unknown id).

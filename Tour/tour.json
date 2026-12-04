@@ -303,10 +303,10 @@
         },
         {
           "id": "sidebar-helper",
-          "revision": 2,
+          "revision": 3,
           "title": "Set up the tab helper",
-          "body": "For a Chromium browser, Set Up writes one small file where the browser looks for it, so the browser can start betterlink's tab helper, and Uninstall removes it. Do it for each one the sidebar should attach to. Once the Tabs extension is added, the browser's row names each profile it is connected in.",
-          "changed": "Each browser's row now names the profiles that have the Tabs extension connected, and says when one runs an older copy that needs reloading.",
+          "body": "For a Chromium browser, Firefox or Zen, Set Up writes one small file where the browser looks for it, so the browser can start betterlink's tab helper, and Uninstall removes it. Do it for each one the sidebar should attach to. Once the Tabs extension is added, the browser's row names each profile it is connected in.",
+          "changed": "Firefox and Zen now work with the sidebar: Set Up writes the file they read, and the setup guide installs the Tabs add-on in them.",
           "status": "tabsHelper",
           "control": "sidebarBrowsers",
           "cli": "betterlink tabs setup --browser \"Google Chrome\"",

@@ -76,7 +76,8 @@ extension AgentCommand {
     /// Where browsers load the Tabs extension from on this Mac, after making
     /// sure this app's copy is there (the Sidebar page's Show in Finder).
     /// With `open` (a browser), also opens its chrome://extensions and shows
-    /// the folder in Finder: the setup guide's Open Extensions Page.
+    /// the folder in Finder, or in Firefox and Zen opens the add-on to install:
+    /// the setup guide's Open Extensions Page (Install Add-on).
     static func tabsExtension(_ input: [String: Any] = [:]) -> Data {
         var openIn: Browser?
         if let v = input["open"] {
@@ -84,7 +85,7 @@ extension AgentCommand {
             guard let b = Browser.known.first(where: { $0.bundleId.lowercased() == wanted.lowercased() || $0.name.lowercased() == wanted.lowercased() }) else {
                 return AgentResponseJSON.failure("No browser \"\(wanted)\" betterlink knows (browsers list).")
             }
-            guard b.hostsSidebar else { return AgentResponseJSON.failure("The sidebar can't attach to \(b.name): it works with Chromium browsers and Safari.") }
+            guard b.hostsSidebar else { return AgentResponseJSON.failure("The sidebar can't attach to \(b.name): it works with Chromium browsers, Firefox, Zen and Safari.") }
             guard b.hostFolder != nil else {
                 return AgentResponseJSON.failure("\(b.name)'s Tabs extension comes with betterlink, so there is nothing to load: tabs setup --browser \"\(b.name)\" opens Safari Settings, where you turn it on.")
             }
@@ -104,6 +105,10 @@ extension AgentCommand {
             "id": HostRegistration.extensionId,
             "load": "Once per browser profile: open chrome://extensions, turn on Developer mode, click Load unpacked and choose this folder. Leave Developer mode on. The extension then updates with betterlink.",
         ]
+        // Firefox and Zen install an add-on file instead (tabs extension --open Firefox).
+        if let xpi = TabsModel.addOnFile {
+            out["firefox"] = ["path": xpi.path, "id": HostRegistration.geckoId, "signed": TabsModel.isSigned(addOn: xpi)] as [String: Any]
+        }
         if let b = openIn {
             // The agent runs on the main thread; the open waits on its run loop.
             let problem: String?? = MainActor.assumeIsolated {
@@ -113,9 +118,9 @@ extension AgentCommand {
                 while answer == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
                 return answer
             }
-            guard let problem else { return AgentResponseJSON.failure("\(b.name) didn't open chrome://extensions in time.") }
+            guard let problem else { return AgentResponseJSON.failure("\(b.name) didn't come forward in time.") }
             if let problem { return AgentResponseJSON.failure(problem) }
-            NSWorkspace.shared.activateFileViewerSelecting([folder])
+            if let show = TabsModel.fileToShow(for: b) { NSWorkspace.shared.activateFileViewerSelecting([show]) }
             out["opened"] = b.name
         }
         return AgentResponseJSON.success(out)
@@ -162,7 +167,7 @@ extension AgentCommand {
             ]
             if b.tabRoute == .safariExtension {
                 row["status"] = safariStatus(helper, connected: c.profiles.count)
-            } else if let line = c.line(browser: b.name, helperSetUp: helper == "setUp") { row["status"] = line }
+            } else if let line = c.line(browser: b.name, helperSetUp: helper == "setUp", addOn: b.family == .firefox) { row["status"] = line }
             return row
         }
     }
@@ -188,9 +193,7 @@ extension AgentCommand {
         guard let instance = s.instance, let folder = b.hostFolder else { return nil }
         let root = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support").appendingPathComponent(folder)
-        guard let dir = ProfileLocator.directory(instance: instance, dataFolder: root) else { return nil }
-        let state = FileManager.default.contents(atPath: root.appendingPathComponent("Local State").path)
-        return state.flatMap { ProfileCatalog.parse(localStateJSON: $0, browser: b.bundleId).profiles.first { $0.directory == dir }?.name } ?? dir
+        return TabsModel.readProfile(instance: instance, browserPid: s.browserPid, b, root)?.1
     }
 
     /// Writes (or removes) the one file that lets a browser start betterlink's
@@ -203,7 +206,7 @@ extension AgentCommand {
             return AgentResponseJSON.failure("No browser \"\(wanted)\" betterlink knows (browsers list).")
         }
         guard browser.hostsSidebar else {
-            return AgentResponseJSON.failure("The sidebar can't attach to \(browser.name): it works with Chromium browsers and Safari.")
+            return AgentResponseJSON.failure("The sidebar can't attach to \(browser.name): it works with Chromium browsers, Firefox, Zen and Safari.")
         }
         guard let folder = browser.hostFolder else { return setUpSafari(input) }
         // The file goes into the browser's own folder, which a temporary
@@ -226,7 +229,7 @@ extension AgentCommand {
             } else { try HostRegistration.install(dataFolder: folder, hostPath: TabsModel.hostPath) }
         } catch {
             return AgentResponseJSON.failure(remove ? "Couldn't remove \(browser.name)'s tab helper file: \(error.localizedDescription)"
-                                                    : "Couldn't set up \(browser.name): \(error.localizedDescription). Open \(browser.name) once first, so its folder exists.")
+                                                    : HostRegistration.failureText(browser: browser.name, error))
         }
         return AgentResponseJSON.success([
             "browser": browser.name, "bundleId": browser.bundleId, "helper": helperState(browser),
@@ -494,7 +497,7 @@ extension AgentCommand {
                 // A browser profile that can't be told shows the catch-all, on screen and here.
                 let refs = picked.map(\.1).filter { asked.insert($0.socketPath).inserted }.map { s -> ProfileRef? in
                     guard let instance = s.instance, let place = TabsModel.profileFolder(of: s) else { return nil }
-                    return TabsModel.readProfile(instance: instance, place.browser, place.root)?.0
+                    return TabsModel.readProfile(instance: instance, browserPid: s.browserPid, place.browser, place.root)?.0
                 }
                 if let id = lib.shownProfile(for: refs) { input["profile"] = id.uuidString }
             }
@@ -767,7 +770,7 @@ extension AgentCommand {
                     return AgentResponseJSON.failure("No browser \"\(b)\" betterlink knows (browsers list).")
                 }
                 guard known.hostsSidebar else {
-                    return AgentResponseJSON.failure("The sidebar can't attach to \(known.name): it works with Chromium browsers and Safari.")
+                    return AgentResponseJSON.failure("The sidebar can't attach to \(known.name): it works with Chromium browsers, Firefox, Zen and Safari.")
                 }
                 ids.append(known.bundleId)
             }

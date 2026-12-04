@@ -69,28 +69,31 @@ import Testing
         #expect(SidebarRows.keep(nil, from: old, to: old) == nil)
     }
 
-    /// Chromium browsers reach betterlink through the tab helper, Safari
-    /// through the extension inside the app; Firefox and Arc have none.
-    @Test func chromiumAndSafariHostTheSidebar() {
+    /// Chromium browsers, Firefox and Zen reach betterlink through the tab
+    /// helper, Safari through the extension inside the app; Arc has none.
+    @Test func chromiumFirefoxAndSafariHostTheSidebar() {
         let safari = Browser.known(bundleId: "com.apple.Safari")!
         #expect(safari.hostsSidebar)
         #expect(safari.tabRoute == .safariExtension)
         #expect(safari.hostFolder == nil)
-        #expect(!Browser.known(bundleId: "org.mozilla.firefox")!.hostsSidebar)
+        #expect(Browser.known(bundleId: "org.mozilla.firefox")!.tabRoute == .nativeHost(dataFolder: "Firefox"))
+        #expect(Browser.known(bundleId: "app.zen-browser.zen")!.tabRoute == .nativeHost(dataFolder: "zen"))
         #expect(!Browser.known(bundleId: "company.thebrowser.Browser")!.hostsSidebar)
         let chrome = Browser.known(bundleId: "com.google.Chrome")!
         #expect(chrome.hostsSidebar)
         #expect(chrome.tabRoute == .nativeHost(dataFolder: "Google/Chrome"))
         #expect(chrome.hostFolder == "Google/Chrome")
-        #expect(Browser.sidebarHosts(["com.apple.Safari", "com.google.Chrome", "org.mozilla.firefox", "unknown.app"])
-                == ["com.apple.Safari", "com.google.Chrome"])
+        #expect(Browser.sidebarHosts(["com.apple.Safari", "com.google.Chrome", "org.mozilla.firefox", "company.thebrowser.Browser", "unknown.app"])
+                == ["com.apple.Safari", "com.google.Chrome", "org.mozilla.firefox"])
     }
 
     /// Safari is on every Mac with its extension off, so the sidebar waits
-    /// for its Attach switch instead of giving every Safari window an empty one.
+    /// for its Attach switch instead of giving every Safari window an empty
+    /// one. Firefox and Zen's add-on is installed on its own, so they wait too.
     @Test func onlyChromiumBrowsersAttachBeforeAnyonePicks() {
         #expect(!Browser.known(bundleId: "com.apple.Safari")!.attachesByDefault)
         #expect(Browser.known(bundleId: "com.google.Chrome")!.attachesByDefault)
         #expect(!Browser.known(bundleId: "org.mozilla.firefox")!.attachesByDefault)
+        #expect(!Browser.known(bundleId: "app.zen-browser.zen")!.attachesByDefault)
     }
 }

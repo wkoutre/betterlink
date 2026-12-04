@@ -96,4 +96,14 @@ struct ConnectionsTests {
         #expect(c.line(browser: "Google Chrome", helperSetUp: true)
             == "Connected: Unnamed profile 1 (0.2.0), Unnamed profile 2 (0.3.4). Reload the Tabs extension in chrome://extensions for Unnamed profile 1 (0.2.0), which runs an older copy than betterlink's, or load the folder Show in Finder opens.")
     }
+
+    /// Firefox and Zen install the add-on from a file: no chrome://extensions.
+    @Test func firefoxIsToldToInstallTheAddOn() {
+        let none = ExtensionConnections(running: true, sessions: [], folderVersion: "0.4.0")
+        #expect(none.line(browser: "Zen", helperSetUp: true, addOn: true)
+            == "No Tabs add-on is connected in Zen. Install it in each profile from the setup guide.")
+        let old = ExtensionConnections(running: true, sessions: [("Work", "0.3.0")], folderVersion: "0.4.0")
+        #expect(old.line(browser: "Firefox", helperSetUp: true, addOn: true)
+            == "Connected: Work (0.3.0). Install the add-on again from the setup guide for Work (0.3.0), which runs an older copy than betterlink's.")
+    }
 }
