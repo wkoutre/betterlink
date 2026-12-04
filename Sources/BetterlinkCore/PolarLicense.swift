@@ -9,9 +9,9 @@ import FoundationNetworking
 /// entered: activate once, validate about once a week, deactivate on request.
 /// Nothing about links, rules, tabs or the Mac's name is sent.
 public enum PolarLicense {
-    /// Polar's id for the organization that sells betterlink. Public; set
-    /// once Nick's Polar organization exists.
-    public static let organizationID = "00000000-0000-0000-0000-000000000000"
+    /// Polar's id for the organization that sells betterlink. Public: it
+    /// only says which seller a key belongs to.
+    public static let organizationID = "b44520df-2d72-478a-a9b4-61a168867bbc"
     public static let api = URL(string: "https://api.polar.sh/v1/customer-portal/license-keys/")!
 
     public enum Failure: Error, Equatable, Sendable {
