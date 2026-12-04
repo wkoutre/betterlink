@@ -2524,7 +2524,9 @@ private struct FocusRing: ViewModifier {
     @Environment(\.sidebarColors) private var pal
     func body(content: Content) -> some View {
         content.overlay {
-            if on { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(pal.focus, lineWidth: 2) }
+            // Drawn only: a shape takes the clicks over its whole inside, ring
+            // or not, so the row the keyboard was on ignored the mouse (#112).
+            if on { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(pal.focus, lineWidth: 2).allowsHitTesting(false) }
         }
     }
 }
