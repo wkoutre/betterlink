@@ -1,9 +1,15 @@
 // What a process costs over a while, from the kernel's own counters:
 //   swiftc -O scripts/measure-resources.swift -o .build/measure-resources
-//   .build/measure-resources [--max-cpu <%>] [--max-wakeups <per second>] <seconds> <pid> [<pid> ...]
+//   .build/measure-resources [--max-cpu <%>] [--max-wakeups <per second>] [--input-ok] <seconds> <pid> [<pid> ...]
 // Prints CPU (% of one core), wakeups per second and memory for each pid, and
 // fails when one is over a maximum or gone.
+// A keyboard, mouse or trackpad event during the window (someone at the Mac,
+// or on it through screen sharing) makes the numbers say nothing about idle:
+// a pointer moving over a sidebar alone costs it tens of wakeups a second. Such
+// a window exits 3 and is not compared with the maximums, unless --input-ok
+// says the input is part of what is measured.
 // docs/resources.md has the scenarios and the budgets.
+import CoreGraphics
 import Darwin
 import Foundation
 
@@ -28,9 +34,15 @@ func option(_ name: String) -> Double? {
     return v
 }
 let maxCPU = option("--max-cpu"), maxWakeups = option("--max-wakeups")
+let inputOK = args.contains("--input-ok")
+args.removeAll { $0 == "--input-ok" }
+/// Seconds since the last keyboard, mouse or trackpad event in this login session.
+func sinceInput() -> Double {
+    CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+}
 var failed = false
 guard let first = args.first, let span = Double(first), args.count > 1 else {
-    print("usage: measure-resources [--max-cpu <%>] [--max-wakeups <per second>] <seconds> <pid> [<pid> ...]"); exit(2)
+    print("usage: measure-resources [--max-cpu <%>] [--max-wakeups <per second>] [--input-ok] <seconds> <pid> [<pid> ...]"); exit(2)
 }
 let pids = args.dropFirst().map { a -> pid_t in
     guard let p = pid_t(a) else { print("\(a) is not a pid"); exit(2) }
@@ -39,13 +51,20 @@ let pids = args.dropFirst().map { a -> pid_t in
 let before = pids.map(usage), start = Date()
 Thread.sleep(forTimeInterval: span)
 let took = Date().timeIntervalSince(start)
+let quiet = sinceInput()
+let disturbed = !inputOK && quiet < took
 for (pid, b) in zip(pids, before) {
     guard let b, let a = usage(pid) else { print("\(pid): gone"); failed = true; continue }
     let cpu = seconds(a.ri_user_time + a.ri_system_time) - seconds(b.ri_user_time + b.ri_system_time)
     let wakes = Double(a.ri_interrupt_wkups - b.ri_interrupt_wkups) + Double(a.ri_pkg_idle_wkups - b.ri_pkg_idle_wkups)
     print(String(format: "%d: cpu %.2f%%  wakeups %.1f/s  memory %.1f MB", pid, cpu / took * 100, wakes / took,
                  Double(a.ri_phys_footprint) / 1_048_576))
+    if disturbed { continue }
     if let maxCPU, cpu / took * 100 > maxCPU { print("\(pid): over \(maxCPU)% CPU"); failed = true }
     if let maxWakeups, wakes / took > maxWakeups { print("\(pid): over \(maxWakeups) wakeups/s"); failed = true }
+}
+if disturbed, !failed {
+    print(String(format: "input %.0f s ago, inside the %.0f s window: someone was using this Mac, so this is not an idle measurement", quiet, took))
+    exit(3)
 }
 exit(failed ? 1 : 0)
