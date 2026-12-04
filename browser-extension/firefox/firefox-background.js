@@ -25,21 +25,14 @@ async function diskVersion() {
 const bridge = createBridge(browser, send, () => Date.now(), async () => "", diskVersion);
 bridge.attach();
 
-// A random id kept in this profile's add-on storage. Firefox runs one process
-// per profile, and betterlink finds the profile from that process, so this
-// only tells two copies apart.
-async function instanceId() {
-  try {
-    const got = await browser.storage.local.get("betterlinkInstance");
-    if (got.betterlinkInstance) return got.betterlinkInstance;
-    const id = "betterlink-instance-" + crypto.randomUUID();
-    await browser.storage.local.set({ betterlinkInstance: id });
-    return id;
-  } catch {
-    return "";
-  }
-}
-const instance = instanceId();
+// This copy's id: the random one Firefox gave the add-on in this profile
+// (its moz-extension:// host), which stays the same across restarts and is
+// read without waiting. Not from storage.local: a call made while the page
+// loads never settled in a live test (Firefox 146, macOS 27), and the hello
+// waited on it, so betterlink never learned the add-on's version. Firefox
+// runs one process per profile, and betterlink finds the profile from that
+// process, so this only tells two copies apart.
+const instance = "betterlink-instance-" + new URL(browser.runtime.getURL("/")).host;
 
 function connect() {
   if (port) return;
@@ -60,19 +53,16 @@ function connect() {
     port = null;
     reconnect.failed();
   });
-  instance.then((id) => {
-    if (port !== p) return;
-    send({
-      type: "hello",
-      protocol: PROTOCOL,
-      extension: browser.runtime.getManifest().version,
-      ops: opsFor(browser),
-      userAgent: navigator.userAgent,
-      brands: [],
-      instance: id,
-    });
-    bridge.snapshot();
+  send({
+    type: "hello",
+    protocol: PROTOCOL,
+    extension: browser.runtime.getManifest().version,
+    ops: opsFor(browser),
+    userAgent: navigator.userAgent,
+    brands: [],
+    instance,
   });
+  bridge.snapshot();
 }
 
 connect();

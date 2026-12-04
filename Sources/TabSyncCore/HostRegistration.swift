@@ -145,7 +145,14 @@ public enum HostRegistration {
     @discardableResult
     public static func uninstall(dataFolder: String, sharers: [String] = [], home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> Removal {
         let own = markURL(dataFolder: dataFolder, home: home), read = readURL(dataFolder: dataFolder, home: home)
-        if own != read, FileManager.default.fileExists(atPath: own.path) { try FileManager.default.removeItem(at: own) }
+        if own != read, FileManager.default.fileExists(atPath: own.path) {
+            try FileManager.default.removeItem(at: own)
+            // Firefox's and Zen's marks have a folder of their own: gone with the last.
+            let marks = own.deletingLastPathComponent()
+            if isMozilla(dataFolder: dataFolder), (try? FileManager.default.contentsOfDirectory(atPath: marks.path))?.isEmpty == true {
+                try? FileManager.default.removeItem(at: marks)
+            }
+        }
         let users = sharers.filter { $0 != dataFolder && readFolder(dataFolder: $0) == readFolder(dataFolder: dataFolder) && isSetUp(dataFolder: $0, home: home) }
         if !users.isEmpty { return .keptFor(users) }
         if FileManager.default.fileExists(atPath: read.path) { try FileManager.default.removeItem(at: read) }

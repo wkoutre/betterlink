@@ -246,7 +246,7 @@ struct TabStoreTests {
         }
         #expect(try HostRegistration.uninstall(dataFolder: "Firefox", sharers: ["Firefox", "zen"], home: home) == .removed)
         #expect(!FileManager.default.fileExists(atPath: read.path))
-        #expect(!FileManager.default.fileExists(atPath: HostRegistration.markURL(dataFolder: "Firefox", home: home).path))
+        #expect(!FileManager.default.fileExists(atPath: HostRegistration.markURL(dataFolder: "Firefox", home: home).deletingLastPathComponent().path))
     }
 
     @Test func setUpSaysWhyItFailed() throws {

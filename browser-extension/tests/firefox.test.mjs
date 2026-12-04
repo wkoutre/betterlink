@@ -15,8 +15,9 @@ const firefox = read("browser-extension/firefox/manifest.json");
 test("the add-on keeps the Chromium extension's version, icons and permissions", () => {
   assert.equal(firefox.version, chromium.version);
   assert.deepEqual(firefox.icons, chromium.icons);
-  // Chrome's favicon store is the one permission Firefox has no such thing for.
-  assert.deepEqual(firefox.permissions, chromium.permissions.filter((p) => p !== "favicon"));
+  // Chrome's favicon store Firefox has no such thing for, and the add-on keeps
+  // nothing in storage (its id is its moz-extension:// host).
+  assert.deepEqual(firefox.permissions, chromium.permissions.filter((p) => p !== "favicon" && p !== "storage"));
 });
 
 test("the add-on id is the one betterlink's helper file allows", () => {
@@ -47,5 +48,33 @@ test("the package holds the manifest, the background page, the shared scripts an
     assert.match(script, /from "\.\.\/reconnect\.js"/);
   } finally {
     rmSync(out, { recursive: true, force: true });
+  }
+});
+
+// The hello goes out as soon as the port opens, waiting on nothing: a
+// storage.local call made while the page loaded never settled in a live
+// test, and the hello that waited on it never came.
+test("the background page greets the host at once, with its version and a stable id", async () => {
+  const listeners = () => ({ addListener() {}, removeListener() {} });
+  const sent = [];
+  const api = (name) => new Proxy({}, {
+    get: (t, k) => (typeof k === "string" && k.startsWith("on") ? listeners() : async () => []),
+  });
+  const browser = new Proxy({
+    runtime: {
+      getManifest: () => ({ version: firefox.version }),
+      getURL: (p) => "moz-extension://4d6f0c1e-1111-4222-8333-944455556666" + p,
+      connectNative: () => ({ postMessage: (m) => sent.push(m), onMessage: listeners(), onDisconnect: listeners() }),
+    },
+    storage: { local: { get: () => new Promise(() => {}), set: () => new Promise(() => {}) } },
+  }, { get: (t, k) => (k in t ? t[k] : (t[k] = api(k))) });
+  globalThis.browser = browser;
+  try {
+    await import(join(root, "browser-extension/firefox/firefox-background.js") + "?greet");
+    assert.equal(sent[0]?.type, "hello");
+    assert.equal(sent[0].extension, firefox.version);
+    assert.equal(sent[0].instance, "betterlink-instance-4d6f0c1e-1111-4222-8333-944455556666");
+  } finally {
+    delete globalThis.browser;
   }
 });
