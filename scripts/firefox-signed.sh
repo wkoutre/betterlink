@@ -8,9 +8,12 @@
 # is refused. So a signed file is reused, not signed again:
 #   1. already in signed/  -> nothing to do
 #   2. an earlier GitHub Release carries it as an asset -> download it
-#   3. otherwise, with AMO_JWT_ISSUER and AMO_JWT_SECRET set -> sign it now
-#      (scripts/package-firefox.sh), and the release uploads it as an asset
-#      for the next run to reuse
+#   3. with AMO_JWT_ISSUER and AMO_JWT_SECRET set, ask Mozilla about this
+#      version (scripts/amo-version.py): signed -> download it; uploaded but
+#      not approved yet (an earlier run timed out waiting) -> warn, ship
+#      unsigned, a later run picks it up; unknown -> sign it now
+#      (scripts/package-firefox.sh)
+# The release uploads a signed file as an asset for the next run to reuse.
 # Without a key and without an earlier signed copy it warns and exits 0: the
 # app then carries the unsigned add-on, as before.
 # Needs gh (GH_TOKEN) for step 2 and npx for step 3.
@@ -43,6 +46,20 @@ if [ -z "${AMO_JWT_ISSUER:-}" ] || [ -z "${AMO_JWT_SECRET:-}" ]; then
   echo "::warning::No signed Firefox add-on $version and no AMO_JWT_ISSUER/AMO_JWT_SECRET: the app carries the unsigned add-on."
   exit 0
 fi
+
+guid="$(python3 -c 'import json; print(json.load(open("browser-extension/firefox/manifest.json"))["browser_specific_settings"]["gecko"]["id"])')"
+if ! state="$(python3 scripts/amo-version.py "$guid" "$version" "$target")"; then
+  echo "::warning::Could not ask Mozilla about Firefox add-on $version (see above): the app carries the unsigned add-on."
+  exit 0
+fi
+case "$state" in
+  signed)
+    echo "Downloaded the add-on $version Mozilla signed: $target"
+    exit 0 ;;
+  pending)
+    echo "::warning::Mozilla has Firefox add-on $version but has not signed it yet: the app carries the unsigned add-on; a later release picks up the signed one."
+    exit 0 ;;
+esac
 
 out="$(mktemp -d)"
 # A refused signing must not stop the app's release: warn, ship unsigned.

@@ -63,6 +63,7 @@ test: fetch
 	python3 scripts/gen-tour.py --check
 	python3 scripts/check-tour-pr.py --self-test
 	python3 scripts/gen-changelog.py --self-test
+	python3 scripts/amo-version.py --self-test
 	$(SWIFTPM_LOCK) swift test $(SWIFT_JOBS) $(SWIFT_TEST_FLAGS)
 
 # The betterlink command (cli/), compiled with Bun into one executable that
