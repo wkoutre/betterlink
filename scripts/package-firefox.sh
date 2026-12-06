@@ -9,6 +9,9 @@
 # Mozilla has signed: with AMO_JWT_ISSUER and AMO_JWT_SECRET set (an
 # addons.mozilla.org API key), the file is sent to Mozilla to be signed as an
 # unlisted add-on and the signed copy replaces it.
+#
+# web-ext 8.3 to 8.8 uploaded the file as "blob" under the runner's Node
+# (undici 7), so AMO refused it as "Unsupported file type"; 8.9 and later name it.
 set -eu
 cd "$(dirname "$0")/.."
 out="${1:-dist}"
@@ -30,7 +33,7 @@ rm -f "$xpi"
 
 if [ -n "${AMO_JWT_ISSUER:-}" ] && [ -n "${AMO_JWT_SECRET:-}" ]; then
   signed="$(mktemp -d)"
-  npx --yes web-ext@8.3.0 sign --source-dir "$stage" --artifacts-dir "$signed" --channel unlisted \
+  npx --yes web-ext@10.8.0 sign --source-dir "$stage" --artifacts-dir "$signed" --channel unlisted \
     --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET" >&2
   found="$(find "$signed" -name '*.xpi' | head -n 1)"
   [ -n "$found" ] || { echo "Mozilla returned no signed add-on." >&2; exit 1; }
