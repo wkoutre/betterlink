@@ -14,6 +14,8 @@ Derived from [Finch](https://github.com/expelledboy/finch) (MIT). It fixes three
 | Brave ignores the chosen profile when it is already running. | Passes the profile and the link together on a fresh Brave command line. The link comes after `--`. |
 | A missing browser hands the link back to the system, which is Finch itself. A broken config drops links silently. | Never hands a link back to the system. A broken `config.ts` keeps the last version that worked and shows the error. |
 
+betterlink is an independent project. It is not affiliated with, endorsed by, sponsored by or otherwise connected to The Browser Company, the maker of Arc, or to any other browser maker it works with. Arc is a trademark of The Browser Company; other browser names are trademarks of their owners.
+
 ## Install
 
 Requires macOS 15 or later on Apple silicon.
