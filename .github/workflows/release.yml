@@ -75,6 +75,17 @@ jobs:
           bun-version: 1.4.4
           no-cache: true # a release build must not restore a cache others can write
       - run: ./scripts/check-bun.sh # the build of Bun we pinned, by checksum
+      # GitHub may refuse an anonymous clone of a public repository (Sparkle)
+      # while it sees unusual traffic ("could not read Username"; see
+      # github.blog/changelog/2026-10-19-some-git-over-https-may-temporarily-require-authentication).
+      # So the packages are fetched once here with this run's token, for this
+      # step only, and the build after it finds them checked out.
+      - name: Fetch the Swift packages
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ github.token }}@github.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/
+        run: swift package resolve --only-use-versions-from-resolved-file
       - run: make test
       - run: make test-cli
       - run: ./scripts/release.sh
@@ -132,6 +143,17 @@ jobs:
           bun-version: 1.4.4
           no-cache: true
       - run: ./scripts/check-bun.sh # the build of Bun we pinned, by checksum
+      # GitHub may refuse an anonymous clone of a public repository (Sparkle)
+      # while it sees unusual traffic ("could not read Username"; see
+      # github.blog/changelog/2026-10-19-some-git-over-https-may-temporarily-require-authentication).
+      # So the packages are fetched once here with this run's token, for this
+      # step only, and the build after it finds them checked out.
+      - name: Fetch the Swift packages
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ github.token }}@github.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/
+        run: swift package resolve --only-use-versions-from-resolved-file
       - run: ./.github/test-part.sh "$PART"
         env:
           PART: ${{ matrix.part }}
@@ -226,6 +248,17 @@ jobs:
           bun-version: 1.4.4
           no-cache: true # a release build must not restore a cache others can write
       - run: ./scripts/check-bun.sh # the build of Bun we pinned, by checksum
+      # GitHub may refuse an anonymous clone of a public repository (Sparkle)
+      # while it sees unusual traffic ("could not read Username"; see
+      # github.blog/changelog/2026-10-19-some-git-over-https-may-temporarily-require-authentication).
+      # So the packages are fetched once here with this run's token, for this
+      # step only, and the build after it finds them checked out.
+      - name: Fetch the Swift packages
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ github.token }}@github.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/
+        run: swift package resolve --only-use-versions-from-resolved-file
 
       - name: Check the version matches Info.plist
         env:
