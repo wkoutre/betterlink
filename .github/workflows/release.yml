@@ -261,6 +261,16 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           printf '%s' "$NOTARY_KEY_P8" | base64 --decode > "$RUNNER_TEMP/notary.p8"
 
+      - name: Sign the Firefox add-on
+        # Reuses the signed copy from an earlier release when the add-on's
+        # version hasn't changed (Mozilla signs a version only once), else
+        # sends it to Mozilla to sign as unlisted. The Makefile bundles it.
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/firefox-signed.sh
+
       - name: Build, sign, notarize
         env:
           SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
@@ -285,6 +295,11 @@ jobs:
           # (scripts/gen-changelog.py), so the page and the window agree.
           python3 scripts/gen-changelog.py --markdown "$VERSION" > "$RUNNER_TEMP/notes.md"
           files="dist/betterlink-$VERSION.zip dist/betterlink-macos.zip dist/SHA256SUMS dist/betterlink.rb dist/appcast.xml"
+          # The signed Firefox add-on rides along so the next release can
+          # reuse it (scripts/firefox-signed.sh).
+          for xpi in browser-extension/firefox/signed/*.xpi; do
+            [ -f "$xpi" ] && files="$files $xpi"
+          done
           # Upload everything to a draft first, then publish in one step, so
           # the appcast never goes live before the zip it points at. Each try
           # starts from what GitHub has now, so a call that answered 500 but
