@@ -81,12 +81,17 @@ jobs:
       # while it sees unusual traffic ("could not read Username"; see
       # github.blog/changelog/2026-10-19-some-git-over-https-may-temporarily-require-authentication).
       # So the packages are fetched once here with this run's token, for this
-      # step only, and the build after it finds them checked out.
+      # step only, and the build after it finds them checked out. No
+      # credential helper: macOS git would save the token in the keychain,
+      # where SwiftPM then finds it for github.com and waits on a keychain
+      # prompt nobody answers while downloading Sparkle's binary.
       - name: Fetch the Swift packages
         env:
-          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_COUNT: "2"
           GIT_CONFIG_KEY_0: url.https://x-access-token:${{ github.token }}@github.com/.insteadOf
           GIT_CONFIG_VALUE_0: https://github.com/
+          GIT_CONFIG_KEY_1: credential.helper
+          GIT_CONFIG_VALUE_1: ""
         run: swift package resolve --only-use-versions-from-resolved-file
       - run: ./.github/test-part.sh "$PART"
         env:
@@ -125,12 +130,17 @@ jobs:
       # while it sees unusual traffic ("could not read Username"; see
       # github.blog/changelog/2026-10-19-some-git-over-https-may-temporarily-require-authentication).
       # So the packages are fetched once here with this run's token, for this
-      # step only, and the build after it finds them checked out.
+      # step only, and the build after it finds them checked out. No
+      # credential helper: macOS git would save the token in the keychain,
+      # where SwiftPM then finds it for github.com and waits on a keychain
+      # prompt nobody answers while downloading Sparkle's binary.
       - name: Fetch the Swift packages
         env:
-          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_COUNT: "2"
           GIT_CONFIG_KEY_0: url.https://x-access-token:${{ github.token }}@github.com/.insteadOf
           GIT_CONFIG_VALUE_0: https://github.com/
+          GIT_CONFIG_KEY_1: credential.helper
+          GIT_CONFIG_VALUE_1: ""
         run: swift package resolve --only-use-versions-from-resolved-file
       - run: swift build --product betterlink-tabhost && swift build --product betterlink-tabs
       - run: npm ci && npx playwright install --with-deps chromium
