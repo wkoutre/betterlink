@@ -79,9 +79,15 @@ if [ -n "$browser" ]; then
   # The sidebar is a second window of the app, beside the browser's. Without
   # it the sidebar never attached (no Accessibility for what started this
   # script, or no browser window), and it is not in what is measured.
-  probe="$(.build/idle-probe "${pids[1]}")"
+  # How long that takes depends on the machine (a CI Mac after a cold Chrome
+  # launch took longer than the fixed wait above), so wait for it, up to 60 s.
+  for _ in $(seq 30); do
+    probe="$(.build/idle-probe "${pids[1]}")"
+    windows="$(awk '/^windows/ { print $2 }' <<< "$probe")"
+    [ "${windows:-0}" -ge 2 ] && break
+    sleep 2
+  done
   echo "$probe"
-  windows="$(awk '/^windows/ { print $2 }' <<< "$probe")"
   [ "${windows:-0}" -ge 2 ] || { echo "The sidebar never attached to $bundle."; exit 1; }
 fi
 # Three looks of 15 s; one within the limits passes. A CI machine can take a

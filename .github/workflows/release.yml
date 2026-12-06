@@ -75,6 +75,23 @@ jobs:
           bun-version: 1.4.4
           no-cache: true # a release build must not restore a cache others can write
       - run: ./scripts/check-bun.sh # the build of Bun we pinned, by checksum
+      # GitHub may refuse an anonymous clone of a public repository (Sparkle)
+      # while it sees unusual traffic ("could not read Username"; see
+      # github.blog/changelog/2026-10-19-some-git-over-https-may-temporarily-require-authentication).
+      # So the packages are fetched once here with this run's token, for this
+      # step only, and the build after it finds them checked out. No
+      # credential helper: macOS git would save the token in the keychain,
+      # where SwiftPM then finds it for github.com and waits on a keychain
+      # prompt nobody answers while downloading Sparkle's binary.
+      - name: Fetch the Swift packages
+        timeout-minutes: 10 # it takes under a minute; a hang shouldn't burn the job's 30
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ github.token }}@github.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/
+          GIT_CONFIG_KEY_1: credential.helper
+          GIT_CONFIG_VALUE_1: ""
+        run: swift package resolve --only-use-versions-from-resolved-file
       - run: make test
       - run: make test-cli
       - run: ./scripts/release.sh
@@ -132,6 +149,23 @@ jobs:
           bun-version: 1.4.4
           no-cache: true
       - run: ./scripts/check-bun.sh # the build of Bun we pinned, by checksum
+      # GitHub may refuse an anonymous clone of a public repository (Sparkle)
+      # while it sees unusual traffic ("could not read Username"; see
+      # github.blog/changelog/2026-10-19-some-git-over-https-may-temporarily-require-authentication).
+      # So the packages are fetched once here with this run's token, for this
+      # step only, and the build after it finds them checked out. No
+      # credential helper: macOS git would save the token in the keychain,
+      # where SwiftPM then finds it for github.com and waits on a keychain
+      # prompt nobody answers while downloading Sparkle's binary.
+      - name: Fetch the Swift packages
+        timeout-minutes: 10 # it takes under a minute; a hang shouldn't burn the job's 30
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ github.token }}@github.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/
+          GIT_CONFIG_KEY_1: credential.helper
+          GIT_CONFIG_VALUE_1: ""
+        run: swift package resolve --only-use-versions-from-resolved-file
       - run: ./.github/test-part.sh "$PART"
         env:
           PART: ${{ matrix.part }}
@@ -226,6 +260,23 @@ jobs:
           bun-version: 1.4.4
           no-cache: true # a release build must not restore a cache others can write
       - run: ./scripts/check-bun.sh # the build of Bun we pinned, by checksum
+      # GitHub may refuse an anonymous clone of a public repository (Sparkle)
+      # while it sees unusual traffic ("could not read Username"; see
+      # github.blog/changelog/2026-10-19-some-git-over-https-may-temporarily-require-authentication).
+      # So the packages are fetched once here with this run's token, for this
+      # step only, and the build after it finds them checked out. No
+      # credential helper: macOS git would save the token in the keychain,
+      # where SwiftPM then finds it for github.com and waits on a keychain
+      # prompt nobody answers while downloading Sparkle's binary.
+      - name: Fetch the Swift packages
+        timeout-minutes: 10 # it takes under a minute; a hang shouldn't burn the job's 30
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ github.token }}@github.com/.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/
+          GIT_CONFIG_KEY_1: credential.helper
+          GIT_CONFIG_VALUE_1: ""
+        run: swift package resolve --only-use-versions-from-resolved-file
 
       - name: Check the version matches Info.plist
         env:
