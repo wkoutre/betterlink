@@ -13,6 +13,12 @@ public enum PolarLicense {
     /// only says which seller a key belongs to.
     public static let organizationID = "b44520df-2d72-478a-a9b4-61a168867bbc"
     public static let api = URL(string: "https://api.polar.sh/v1/customer-portal/license-keys/")!
+    /// The Polar API version every request asks for. Without it Polar answers
+    /// with its current default, which changes on its own schedule (2027-01
+    /// becomes the default on 2027-01-11), so the answers parsed below could
+    /// change shape under a shipped app. Move it only after checking the new
+    /// version's license key answers against `parseActivate`/`parseValidate`.
+    public static let apiVersion = "2026-10"
 
     public enum Failure: Error, Equatable, Sendable {
         /// Polar says the key is unknown, revoked, disabled or expired.
@@ -52,6 +58,7 @@ public enum PolarLicense {
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.setValue("application/json", forHTTPHeaderField: "Accept")
+        r.setValue(apiVersion, forHTTPHeaderField: "Polar-Version")
         r.timeoutInterval = 20
         r.httpBody = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         return r

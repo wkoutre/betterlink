@@ -115,6 +115,15 @@ struct ProLicenseTests {
         #expect(v == ["key": "K", "organization_id": PolarLicense.organizationID, "activation_id": "A"])
     }
 
+    @Test func everyRequestPinsThePolarAPIVersion() {
+        let requests = [
+            PolarLicense.activateRequest(key: "K", label: "L"),
+            PolarLicense.validateRequest(key: "K", activationID: "A"),
+            PolarLicense.deactivateRequest(key: "K", activationID: "A"),
+        ]
+        for r in requests { #expect(r.value(forHTTPHeaderField: "Polar-Version") == "2026-10") }
+    }
+
     @Test func pastedKeysAreCleaned() {
         #expect(PolarLicense.cleanKey("  \"BL-1234\"\n") == "BL-1234")
         #expect(PolarLicense.cleanKey("two words") == nil)
