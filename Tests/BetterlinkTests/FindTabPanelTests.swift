@@ -1,3 +1,4 @@
+import CoreGraphics
 import Testing
 @testable import Betterlink
 
@@ -6,13 +7,18 @@ import Testing
 struct FindTabPanelTests {
     let m = FindTabPanel.Metrics(width: 560, header: 56, row: 44, listInset: 8, message: 64, footer: 32)
 
+    /// The field, a line, the list or message, a line, the keys.
+    let chrome: CGFloat = 56 + 1 + 1 + 32
+
     @Test func withNothingToShowItIsTheFieldTheMessageAndTheKeys() {
-        #expect(FindTabPanel.height(rows: 0, metrics: m, limit: 1000) == 56 + 1 + 64 + 1 + 32)
+        let message: CGFloat = 64
+        #expect(FindTabPanel.height(rows: 0, metrics: m, limit: 1000) == chrome + message)
     }
 
     @Test func growsWithTheResultsThenScrolls() {
-        #expect(FindTabPanel.height(rows: 1, metrics: m, limit: 1000) == 56 + 1 + 44 + 16 + 1 + 32)
-        #expect(FindTabPanel.height(rows: 3, metrics: m, limit: 1000) == 56 + 1 + 3 * 44 + 16 + 1 + 32)
+        let row: CGFloat = 44, insets: CGFloat = 16
+        #expect(FindTabPanel.height(rows: 1, metrics: m, limit: 1000) == chrome + row + insets)
+        #expect(FindTabPanel.height(rows: 3, metrics: m, limit: 1000) == chrome + 3 * row + insets)
         // Past `visibleRows` the list scrolls: the panel stops growing.
         let full = FindTabPanel.height(rows: m.visibleRows, metrics: m, limit: 1000)
         #expect(FindTabPanel.height(rows: 30, metrics: m, limit: 1000) == full)
