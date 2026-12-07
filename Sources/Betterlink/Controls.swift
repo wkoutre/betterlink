@@ -173,23 +173,36 @@ struct DSSearchField: View {
                 .foregroundStyle(DS.Palette.text)
                 .focused($focused)
                 .accessibilityLabel(label)
+            // Holds the clear button's place, so the text stops short of it.
+            if !text.isEmpty { clearGlyph.hidden() }
+        }
+        .modifier(FieldChrome(focused: focused, height: DS.Size.sizeControlLg, horizontalPadding: DS.Space.space3))
+        // Over the field, not in its row: inside the row, clicks along the
+        // field's vertical midline missed the button (traced live on
+        // MAC-MINI-24, 2026-12-07: AppKit delivered them to the hosting view,
+        // SwiftUI never reported the button hovered or pressed on that line,
+        // while an overlay outside the row gets every point).
+        .overlay(alignment: .trailing) {
             if !text.isEmpty {
                 Button {
                     text = ""
                     focused = true
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(DS.TextStyle.body)
-                        .foregroundStyle(DS.Palette.textTertiary)
-                        .contentShape(Rectangle())
+                    clearGlyph.contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .focusable(false)
                 .accessibilityLabel("Clear")
+                .padding(.trailing, DS.Space.space3)
             }
         }
-        .modifier(FieldChrome(focused: focused, height: DS.Size.sizeControlLg, horizontalPadding: DS.Space.space3))
         .onAppear { focused = true }
+    }
+
+    private var clearGlyph: some View {
+        Image(systemName: "xmark.circle.fill")
+            .font(DS.TextStyle.body)
+            .foregroundStyle(DS.Palette.textTertiary)
     }
 }
 
