@@ -104,11 +104,14 @@ struct DSIconButton: View {
 private struct FieldChrome: ViewModifier {
     var focused: Bool
     var invalid: Bool = false
+    /// The field's height: `sizeControl` unless a larger field is wanted.
+    var height: CGFloat? = nil
+    var horizontalPadding: CGFloat = 9
     @State private var hovering = false
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, 9)
-            .frame(height: DS.scaled(28))
+            .padding(.horizontal, horizontalPadding)
+            .frame(height: height ?? DS.Size.sizeControl)
             .background(RoundedRectangle(cornerRadius: DS.Radius.radiusSm, style: .continuous).fill(DS.Palette.canvas))
             .overlay(RoundedRectangle(cornerRadius: DS.Radius.radiusSm, style: .continuous)
                 .strokeBorder(invalid ? DS.Palette.danger : focused ? DS.Palette.focusRing
@@ -143,6 +146,50 @@ struct DSTextField: View {
             .focused($focused)
             .modifier(FieldChrome(focused: focused, invalid: invalid))
             .accessibilityLabel(label)
+    }
+}
+
+// MARK: SearchField
+
+/// A search field: a magnifying glass, what is typed, and a button that
+/// clears it once there is text. Large (`sizeControlLg`) for a panel that is
+/// all search, like Find Tab. Takes the keyboard when it appears.
+struct DSSearchField: View {
+    let label: String
+    @Binding var text: String
+    var prompt: String = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: DS.Space.space2) {
+            Image(systemName: "magnifyingglass")
+                .font(DS.TextStyle.bodyStrong)
+                .foregroundStyle(focused ? DS.Palette.accentText : DS.Palette.textTertiary)
+                .accessibilityHidden(true)
+            TextField(label, text: $text, prompt: Text(prompt).font(DS.TextStyle.body).foregroundStyle(DS.Palette.textPlaceholder))
+                .textFieldStyle(.plain)
+                .labelsHidden()
+                .font(DS.TextStyle.body)
+                .foregroundStyle(DS.Palette.text)
+                .focused($focused)
+                .accessibilityLabel(label)
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                    focused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(DS.TextStyle.body)
+                        .foregroundStyle(DS.Palette.textTertiary)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .accessibilityLabel("Clear")
+            }
+        }
+        .modifier(FieldChrome(focused: focused, height: DS.Size.sizeControlLg, horizontalPadding: DS.Space.space3))
+        .onAppear { focused = true }
     }
 }
 
