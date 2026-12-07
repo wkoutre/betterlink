@@ -251,9 +251,9 @@ private struct FindTabView: View {
     /// The keys that work here, at the bottom like a menu's shortcuts.
     private var keys: some View {
         HStack(spacing: DS.Space.space4) {
-            KeyHint(keys: ["↑", "↓"], says: "Move")
-            KeyHint(keys: ["↩"], says: "Switch to tab")
-            KeyHint(keys: ["esc"], says: "Close")
+            FindKeyHint(keys: ["↑", "↓"], says: "Move")
+            FindKeyHint(keys: ["↩"], says: "Switch to tab")
+            FindKeyHint(keys: ["esc"], says: "Close")
             Spacer(minLength: 0)
         }
         .padding(.horizontal, DS.Space.space4)
@@ -262,21 +262,13 @@ private struct FindTabView: View {
     }
 }
 
-/// A key or two in small caps boxes, and what it does.
-private struct KeyHint: View {
+/// A key or two in the app's key caps (`KeyHint`), and what it does.
+private struct FindKeyHint: View {
     let keys: [String]
     let says: String
     var body: some View {
         HStack(spacing: DS.Space.space1) {
-            ForEach(keys, id: \.self) { key in
-                Text(key)
-                    .font(DS.TextStyle.caption)
-                    .foregroundStyle(DS.Palette.textSecondary)
-                    .frame(minWidth: DS.scaled(18), minHeight: DS.scaled(18))
-                    .padding(.horizontal, DS.Space.space1)
-                    .background(RoundedRectangle(cornerRadius: DS.Radius.radiusSm, style: .continuous).fill(DS.Palette.raised))
-                    .overlay(RoundedRectangle(cornerRadius: DS.Radius.radiusSm, style: .continuous).strokeBorder(DS.Palette.border))
-            }
+            ForEach(keys, id: \.self) { KeyHint($0) }
             Text(says).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
         }
         .accessibilityElement(children: .ignore)
