@@ -51,6 +51,31 @@ import Testing
         #expect(look(first, s, ledger: ledger) != plain)
     }
 
+    /// A Favorite clicked in a second window of the same profile opens a new
+    /// tab in that window; the tab already open in the first window is left
+    /// alone, even when the link holds it (Nick, 2026-12-07).
+    @Test func aSavedLinkOpensInTheClickedWindowNotAnotherOne() {
+        let meet = SavedLink(title: "Meet", url: "https://meet.google.com/")
+        let p = SidebarProfile(name: "Work", favorites: [meet])
+        let one = SnapshotWindow(id: 1, focused: false, tabs: [Tab(id: 10, windowId: 1, title: "Meet", url: "https://meet.google.com/", active: true)],
+                                 left: 0, top: 31, width: 748, height: 1259)
+        let two = SnapshotWindow(id: 2, focused: true, tabs: [Tab(id: 20, windowId: 2, title: "Docs", url: "https://docs.example/", active: true)],
+                                 left: 800, top: 31, width: 748, height: 1259)
+        let s = session([one, two])
+        let second = WindowPairing.Found.window(.init(session: "/a", windowId: 2))
+
+        // At its address only, and held by the link: either way, a new tab here.
+        #expect(look(second, s).match?.resolving(p).open(meet) == .openHere(windowId: 2))
+        var ledger = HoldLedger()
+        ledger.hold(10, for: meet.id, in: "work")
+        #expect(look(second, s, ledger: ledger).match?.resolving(p).open(meet) == .openHere(windowId: 2))
+
+        // From the first window's sidebar, its own tab.
+        let here = look(first, s, ledger: ledger).match?.resolving(p)
+        #expect(here?.open(meet) == here?.tab(for: meet).map { .switchTo($0) })
+        #expect(here?.tab(for: meet)?.id == 10)
+    }
+
     @Test func aWindowWithNoTabsToShowSaysWhy() {
         #expect(look(.notConnected, nil) == .notConnected)
         #expect(look(.unseen, session([window(1, "Inbox")])) == .unseen)

@@ -1635,39 +1635,29 @@ final class SidebarInstance: ObservableObject {
         if let p = peekPanel, p.isVisible, p.isKeyWindow { p.reenter(at: .init(relation: .above, window: window.number)) }
     }
 
-    /// Switches to the saved link's tab when it has one in this window (or in
-    /// another window of the same profile), else opens it here. Either way
-    /// that tab is the link's from now on, wherever it navigates. A click on
-    /// a Favorite or saved link, and a Favorite's shortcut, come here.
+    /// Switches to the saved link's tab when it has one in this window, else
+    /// opens it here (`SidebarLook.Match.open`). Either way that tab is the
+    /// link's from now on, wherever it navigates. A click on a Favorite or
+    /// saved link, and a Favorite's shortcut, come here.
     /// `m`: this window's match, resolved against its Sidebar Profile.
     func openOrSwitch(_ link: SavedLink, _ m: SidebarLook.Match) {
-        let tabs = TabsModel.shared, holds = SidebarHoldsModel.shared
-        if let t = m.tab(for: link) {
-            holds.hold(t, for: link.id, in: m.session)
+        let tabs = TabsModel.shared
+        switch m.open(link) {
+        case .switchTo(let t):
+            SidebarHoldsModel.shared.hold(t, for: link.id, in: m.session)
             tabs.activate(t, in: m.session)
-        } else if let t = Self.elsewhere(link, m) {
-            tabs.activate(t, in: m.session)
-        } else {
-            tabs.open(link, in: m.session, windowId: m.window?.id)
+        case .openHere(let windowId):
+            tabs.open(link, in: m.session, windowId: windowId)
         }
         returnFocusToBrowser()
     }
 
     /// A middle-click on a saved link (#45): opens it behind the tab you are
-    /// on, like a middle-clicked link in a page. Already open (here or in
-    /// another window of the profile), there is nothing to open.
+    /// on, like a middle-clicked link in a page. Already open in this window,
+    /// there is nothing to open.
     func openBehind(_ link: SavedLink, _ m: SidebarLook.Match) {
-        guard m.tab(for: link) == nil, Self.elsewhere(link, m) == nil else { return }
-        TabsModel.shared.openInBackground(link, in: m.session, windowId: m.window?.id)
-    }
-
-    /// The link's tab in another window of this browser profile: one it holds
-    /// there, else one at its address.
-    private static func elsewhere(_ link: SavedLink, _ m: SidebarLook.Match) -> BrowserTab? {
-        // As the profile's windows are now: `m` is as of this window's last change.
-        let all = (TabsModel.shared.sessions.first { $0.id == m.session.id } ?? m.session).store.orderedWindows.flatMap(\.tabs)
-        let held = Set(SidebarHoldsModel.shared.holds(in: m.session).tabs(heldBy: link.id))
-        return all.first { held.contains($0.id) } ?? all.first { SavedLink.same($0.url, link.url) }
+        guard case .openHere(let windowId) = m.open(link) else { return }
+        TabsModel.shared.openInBackground(link, in: m.session, windowId: windowId)
     }
 }
 
