@@ -78,7 +78,8 @@ final class FindTabPanel {
                     header: DS.Size.sizeControlLg + DS.Space.space3 * 2,
                     row: DS.scaled(44),
                     listInset: DS.Space.space2,
-                    message: DS.scaled(64),
+                    // As tall as one result, so the first match doesn't jump the panel.
+                    message: DS.scaled(44) + DS.Space.space2 * 2,
                     footer: DS.scaled(32))
         }
     }
@@ -316,12 +317,14 @@ private struct FindTabRow: View {
                 if !label.isEmpty {
                     Text(label)
                         .font(DS.TextStyle.caption)
-                        .foregroundStyle(chosen ? DS.Palette.accentText : DS.Palette.textSecondary)
+                        .foregroundStyle(DS.Palette.textSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .padding(.horizontal, DS.Space.space2)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(chosen ? DS.Palette.accentTint : DS.Palette.hover))
+                        // On the highlighted row a tint would sink into its fill (accentTint
+                        // and selected are a shade apart in light): raised stands off it.
+                        .background(Capsule().fill(chosen ? DS.Palette.raised : DS.Palette.hover))
                 }
                 Image(systemName: "return")
                     .font(DS.TextStyle.caption)
