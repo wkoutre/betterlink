@@ -31,7 +31,7 @@ enum SidebarLook: Equatable {
 
     struct Match: Equatable {
         /// The browser profile's session, as of when this window last changed:
-        /// its other windows' tabs may be older (see `SidebarView.elsewhere`).
+        /// its other windows' tabs may be older.
         var session: BrowserSession
         var window: TabStore.WindowEntry?
         /// The window's Browser Profile, once known.
@@ -45,6 +45,22 @@ enum SidebarLook: Equatable {
         var incognito: Bool { window?.window.incognito ?? false }
 
         func tab(for link: SavedLink) -> BrowserTab? { links.tab(for: link.id).flatMap { byId[$0] } }
+
+        /// What a click on a saved link does from this window's sidebar.
+        enum Open: Equatable {
+            /// Its tab in this window.
+            case switchTo(BrowserTab)
+            /// It has none here: a new tab in this window.
+            case openHere(windowId: Int?)
+        }
+
+        /// A click acts in the window whose sidebar was clicked: its tab
+        /// here, else a new one here. Never the link's tab in another window
+        /// of the profile, which stays where it is (Nick, 2026-12-07: a
+        /// Favorite clicked in a second window brought the first forward).
+        func open(_ link: SavedLink) -> Open {
+            tab(for: link).map(Open.switchTo) ?? .openHere(windowId: window?.id)
+        }
 
         /// The saved links whose tab is the window's active one: what a closed
         /// folder still shows (`SidebarRows.peek`).
