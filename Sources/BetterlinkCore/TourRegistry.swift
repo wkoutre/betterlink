@@ -29,6 +29,7 @@ public enum TourControl: String, CaseIterable, Sendable {
     case sidebarTheme
     case chooseSyncFolder
     case installCommand
+    case addDefaultApp
     case askDiaAutomation
     case createConfig
     case proLicense
@@ -397,6 +398,16 @@ public enum TourRegistry {
                      changed: nil, symbol: "terminal.fill",
                      status: .command, control: .installCommand, requires: nil,
                      cli: nil, cliWhy: "This step installs the command itself."),
+        ]),
+        TourTopic(id: "default-apps", title: "Default apps",
+                  summary: "Pick the app that opens each kind of file or link.",
+                  symbol: "doc.badge.gearshape", tile: .tileViolet, tier: .more, page: "default-apps", steps: [
+            TourStep(id: "default-apps", revision: 1,
+                     title: "Pick the app for each kind of file",
+                     body: "Choose the app that opens a kind of file, such as .md in Zed, or links such as mailto: in Mail. The choice syncs to your other Macs, and each Mac applies it when you say so. macOS asks you to confirm every change.",
+                     changed: nil, symbol: "doc.badge.gearshape",
+                     status: nil, control: .addDefaultApp, requires: nil,
+                     cli: "betterlink default-apps set --extension md --app Zed", cliWhy: nil),
         ]),
         TourTopic(id: "dia", title: "Dia spaces",
                   summary: "Open links in the right Dia space.",

@@ -416,6 +416,8 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.reloadRules() }
         }
         SyncController.shared.localChanged()
+        // Its list is in rules.json too (here, from the CLI or another Mac).
+        DefaultAppsModel.shared.reload()
         do {
             apply(try store.load())
             rulesError = nil

@@ -40,6 +40,9 @@ public enum SyncModel {
     static func profileID(_ id: UUID) -> String { "sp:\(id.uuidString)" }
     static func nodeID(_ id: UUID) -> String { "node:\(id.uuidString)" }
     static let globalID = "global"
+    /// A default app (DefaultApp), one entity per file type or scheme: "app:extension:md".
+    static let appPrefix = "app:"
+    static func appID(_ t: DefaultAppTarget) -> String { appPrefix + t.key }
     static let configID = "config"
     /// A Sidebar Profile's theme (`SidebarTheme.syncString`), once one was set on any Mac.
     static let themeField = "theme"
@@ -99,6 +102,10 @@ public enum SyncModel {
             }
             out[globalID] = target(globalID, rules.fallback, .fallback)
                 .merging(["showLog": rules.showLog.map { .bool($0) } ?? .null]) { a, _ in a }
+            for a in rules.defaultApps ?? [] {
+                out[appID(a.target)] = ["kind": .string(a.kind.rawValue), "value": .string(a.value),
+                                        "app": .string(a.app), "appName": .of(a.appName)]
+            }
         }
         for p in library.profiles {
             guard let parts = selection.profiles[p.id] else { continue }
@@ -219,7 +226,7 @@ public enum SyncModel {
     /// marked deleted only when it is in this Mac's selection.
     public static func scope(_ selection: SyncSelection, state: SyncState) -> (String) -> Bool {
         { id in
-            if id == globalID || id == configID || id.hasPrefix("rule:") || id.hasPrefix("mod:") { return selection.global }
+            if id == globalID || id == configID || id.hasPrefix("rule:") || id.hasPrefix("mod:") || id.hasPrefix(appPrefix) { return selection.global }
             if id.hasPrefix("sp:") { return uuid(id).flatMap { selection.profiles[$0] } != nil }
             if id.hasPrefix("node:") {
                 // A node of a merged profile belongs to the profile it was merged into.
@@ -331,6 +338,15 @@ public enum SyncModel {
                 return ModifierRule(id: u, keys: ModifierKeys(rawValue: Int(k)), browser: ref.browser, profile: ref.directory)
             }
             rules.modifierRules = mods.isEmpty && local.modifierRules == nil ? nil : mods
+            // Default apps: the list changes here, and each Mac applies it
+            // from its Default Apps page (macOS asks a person first).
+            let apps: [DefaultApp] = live(appPrefix).compactMap { _, f in
+                guard let kind = f["kind"]?.value.string.flatMap(DefaultAppTarget.Kind.init(rawValue:)),
+                      let value = f["value"]?.value.string, let t = try? DefaultAppTarget.parse(kind, value),
+                      let app = f["app"]?.value.string else { return nil }
+                return DefaultApp(t, app: app, appName: f["appName"]?.value.string)
+            }
+            rules.defaultApps = apps.isEmpty && local.defaultApps == nil ? nil : DefaultApp.sorted(apps)
         }
 
         var lib = library

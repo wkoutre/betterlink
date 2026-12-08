@@ -209,6 +209,9 @@ public enum SyncSafety {
         if id == SyncModel.configID { return "config.ts" }
         if id.hasPrefix("rule:") { return "Link Rule" + quoted(fields["pattern"]?.string) }
         if id.hasPrefix("mod:") { return "modifier rule" }
+        if id.hasPrefix(SyncModel.appPrefix) {
+            return "default app" + quoted(DefaultAppTarget(key: String(id.dropFirst(SyncModel.appPrefix.count)))?.label)
+        }
         if id.hasPrefix("sp:") { return "Sidebar Profile" + quoted(fields["name"]?.string) }
         if id.hasPrefix("node:") {
             let title = quoted(fields["title"]?.string ?? fields["url"]?.string)

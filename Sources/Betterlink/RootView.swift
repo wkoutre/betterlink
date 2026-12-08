@@ -12,6 +12,8 @@ struct RootView: View {
     /// In the order the navigation column lists them (NavColumn has the groups).
     enum Page: String, CaseIterable, Identifiable {
         case rules, profiles
+        /// Which app opens each file type or link scheme (DefaultAppsPage).
+        case defaultApps = "default-apps"
         /// The sidebar beside the browser. Saved as "tabs", its page's first name.
         case sidebar = "tabs"
         /// Sharing settings between Macs, and the settings folder (SyncPage).
@@ -26,6 +28,7 @@ struct RootView: View {
             switch self {
             case .rules: "Link Rules"
             case .profiles: "Profiles"
+            case .defaultApps: "Default Apps"
             case .permissions: "Permissions"
             case .agents: "Agents"
             case .sidebar: "Sidebar"
@@ -42,6 +45,7 @@ struct RootView: View {
             switch self {
             case .rules, .sync: DS.Palette.accent
             case .profiles: DS.Palette.coral
+            case .defaultApps: DS.Palette.tileViolet
             case .permissions: DS.Palette.success
             case .agents: DS.Palette.tileViolet
             case .sidebar: DS.Palette.tileTeal
@@ -54,6 +58,7 @@ struct RootView: View {
             switch self {
             case .rules: "arrow.triangle.branch"
             case .profiles: "person.2.fill"
+            case .defaultApps: "doc.badge.gearshape"
             case .permissions: "lock.fill"
             case .agents: "terminal.fill"
             case .sidebar: "sidebar.left"
@@ -114,6 +119,7 @@ struct RootView: View {
         switch p {
         case .rules: RulesPage()
         case .profiles: ProfilesPage()
+        case .defaultApps: DefaultAppsPage()
         case .permissions: PermissionsPage()
         case .agents: AgentsPage()
         case .sidebar: SidebarPage()
@@ -155,7 +161,7 @@ private struct NavColumn: View {
                 NavHeader()
                 // What betterlink does, then how it runs on this Mac, then
                 // the parts for people who write code, then the app itself.
-                group(nil, [.rules, .profiles, .sidebar, .sync])
+                group(nil, [.rules, .profiles, .defaultApps, .sidebar, .sync])
                 group(nil, [.general, .permissions])
                 group("Advanced", [.config, .agents] + (model.showLog ? [.log] : []))
                 group(nil, [.changelog, .about])

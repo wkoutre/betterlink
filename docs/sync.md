@@ -9,7 +9,7 @@ betterlink syncs your settings between Macs through a folder that Dropbox, Googl
 The Sync page, per Mac:
 
 1. **Sync folder**: any folder (for example `~/Dropbox/betterlink`). Off until one is picked.
-2. **Global settings**: one switch. Covers Link Rules, modifier rules, the fallback profile, Show log, and config.ts.
+2. **Global settings**: one switch. Covers Link Rules, modifier rules, default apps, the fallback profile, Show log, and config.ts. A default app synced from another Mac is listed on the Default Apps page and applied only when someone there asks (macOS confirms each change).
 3. **Sidebar Profiles**: a switch per profile. For each synced profile, choose its parts: **Favorites**, **Folders and saved links**, and **Appearance** (its name and its theme: color, opacity and blur).
 
 Never synced (they belong to one Mac): browser profiles themselves (each Mac's own Chrome profiles, found on that Mac), which Sidebar Profile each browser profile shows (Nick: "That is local to each machine"), the sidebar's side, width, shortcut and attach-to list, the tab takeover setting, window positions, the Accessibility grant, browser setup, and the Sync choices above.
@@ -45,7 +45,7 @@ New Sidebar Profiles, from the sidebar's ⚙ or `betterlink sidebar profiles add
 
 ## The model
 
-Everything that syncs is an **entity** with a stable id: a Link Rule, a modifier rule, a Sidebar Profile, a favorite, a folder, a saved link. Global settings form one entity with fixed field names.
+Everything that syncs is an **entity** with a stable id: a Link Rule, a modifier rule, a default app (its id is the file type or scheme, `app:extension:md`, so two Macs choosing for .md edit one entity), a Sidebar Profile, a favorite, a folder, a saved link. Global settings form one entity with fixed field names.
 
 Every field of every entity is stored with a **stamp**:
 

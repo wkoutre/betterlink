@@ -44,6 +44,8 @@ struct TourControlView: View {
     @State private var editingRules = false
     @State private var editingKeys = false
     @State private var editingProfiles = false
+    @State private var addingDefaultApp = false
+    @ObservedObject private var defaultApps = DefaultAppsModel.shared
     @State private var trusted = WindowTracker.isTrusted
     @State private var copied: String?
 
@@ -57,6 +59,9 @@ struct TourControlView: View {
             }
             .sheet(isPresented: $editingKeys) {
                 KeysEditor(initial: model.modifierRules) { editingKeys = false }.environmentObject(model)
+            }
+            .sheet(isPresented: $addingDefaultApp) {
+                DefaultAppEditor(initial: nil) { addingDefaultApp = false }
             }
             .sheet(isPresented: $editingProfiles) {
                 ProfilesEditor(initial: model.catalog.profiles.filter { !$0.directory.isEmpty }) { editingProfiles = false }
@@ -112,6 +117,7 @@ struct TourControlView: View {
         case .fallbackPicker: fallbackPicker
         case .firstRule: firstRule
         case .editKeys: editKeys
+        case .addDefaultApp: addDefaultApp
         case .askWhere:
             row("Hold these keys while clicking a link to choose where it goes.") {
                 DSPicker(accessibility: "Keys that ask where a link goes", selection: $model.askWhereKeys,
@@ -226,6 +232,16 @@ struct TourControlView: View {
         let n = model.modifierRules.count
         return row(n == 0 ? "No modifier keys yet." : "\(n) key combination\(n == 1 ? "" : "s") set.") {
             Button(n == 0 ? "Add Keys…" : "Edit Keys…") { editingKeys = true }.disabled(model.rulesError != nil)
+        }
+    }
+
+    private var addDefaultApp: some View {
+        let n = defaultApps.entries.count
+        return row(defaultApps.waiting.map { $0.isEmpty ? "Saving." : "\($0). macOS asks you to confirm." }
+                   ?? (n == 0 ? "No default apps yet." : "\(n) file type\(n == 1 ? "" : "s") or scheme\(n == 1 ? "" : "s") have a chosen app.")) {
+            Button("Add a Default App…") { addingDefaultApp = true }
+                .buttonStyle(.dsPrimary)
+                .disabled(model.rulesError != nil || defaultApps.waiting != nil)
         }
     }
 

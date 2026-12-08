@@ -6,6 +6,8 @@ A native macOS link router. Set it as your default browser, and it opens each li
 - An optional `config.ts` in TypeScript runs before those rules.
 - Everything else opens in your fallback profile.
 
+It also picks the app for each kind of file (.md in Zed, .csv in Numbers) and for links such as mailto:, and keeps those choices the same on every Mac you sync.
+
 Derived from [Finch](https://github.com/expelledboy/finch) (MIT). It fixes three things Finch gets wrong:
 
 | Finch | betterlink |
@@ -104,11 +106,20 @@ Test a combination in the link tester on the Link Rules page (the **Holding** ke
 
 General › **Ask where** (off by default, this Mac only, or `betterlink ask set --keys option,shift`) picks two keys that, held while you click a link in another app, show a small panel instead of opening it at once, like Arc's Little Arc without a built-in browser. It lists where the link was going, your other Sidebar Profiles (each opens in its linked browser profile) and every sidebar folder (saves the link there, named by its site, then opens it). Type to narrow the list, Up and Down to move, Return to pick. Esc, or a click anywhere else, cancels: the link isn't opened. If another link arrives while the panel is up, the first one opens where it was going. These keys are checked before the Modifier keys and can't be a combination a Modifier key already uses. Only web links ask; a local file opens as usual. It sees links other apps hand to betterlink as the default browser (Slack, Mail, Messages), not links clicked inside a browser. ⌃ can't be one of the keys, because a Control-click opens the app's menu instead of the link; ⇧⌘ suits apps such as Slack that take a ⌥-click for themselves.
 
+## Default apps
+
+The **Default Apps** page, or `betterlink default-apps`, picks the app macOS opens for a file extension (`--extension md`), a file type (`--type public.plain-text`) or a link scheme (`--scheme mailto`), like duti or SwiftDefaultApps. Each row shows the app you chose and whether this Mac uses it. betterlink sets it with macOS's own default app setting and reads it back, so a change made in Finder's Get Info shows too.
+
+- macOS 26.4 and later ask you to confirm every change (Use or Keep). betterlink waits for your answer and saves nothing if you choose Keep. `default-apps set` waits too, so an agent can set several and you confirm each.
+- The choices are in `rules.json` and sync with the Link Rules. A Mac that gets a choice from another Mac doesn't change by itself, since macOS would ask at a moment you didn't pick: its Default Apps page lists it with **Apply**, or run `betterlink default-apps apply`. A choice whose app isn't on that Mac says so and changes nothing.
+- **Remove** stops keeping a choice and leaves the app as it is. **Remove and Restore** also puts back the app the type opened in before betterlink first changed it on that Mac (`default-apps remove --restore`).
+- http and https stay betterlink's (it is the default browser); use Link Rules to pick browsers. With `BETTERLINK_HOME` set, betterlink doesn't change this Mac's real defaults unless `BETTERLINK_DEFAULT_APPS=live` is set too.
+
 ## Settings folder
 
 By default, betterlink keeps `rules.json` and `config.ts` in `~/Library/Application Support/betterlink`, the standard place for a Mac app's files. Under **Sync › Settings folder** you can pick another one, for example a folder you sync or back up; betterlink copies your settings there and leaves the old folder untouched. For development and tests, the `BETTERLINK_HOME` environment variable overrides the folder.
 
-A synced settings folder shares everything in `rules.json` across your Macs: the Link Rules, the modifier keys, the profiles, the fallback profile and the Log switch. If the fallback names a browser a Mac doesn't have, that Mac opens unmatched links in the Default profile of the first Chromium browser it has installed, trying them in this order: Brave, Brave Nightly, Chrome, Chrome Beta, Chrome Canary, Chromium, Edge, Dia, Comet, then the rest of the Chromium row in [Browsers](#browsers); or in Safari if it has none. Run 0.2 or later on every Mac that shares the folder: an older betterlink drops the fallback and the Log switch when it saves. Likewise, a betterlink without modifier keys drops them when it saves.
+A synced settings folder shares everything in `rules.json` across your Macs: the Link Rules, the modifier keys, the profiles, the fallback profile and the Log switch. If the fallback names a browser a Mac doesn't have, that Mac opens unmatched links in the Default profile of the first Chromium browser it has installed, trying them in this order: Brave, Brave Nightly, Chrome, Chrome Beta, Chrome Canary, Chromium, Edge, Dia, Comet, then the rest of the Chromium row in [Browsers](#browsers); or in Safari if it has none. Run 0.2 or later on every Mac that shares the folder: an older betterlink drops the fallback and the Log switch when it saves. Likewise, a betterlink without modifier keys drops them when it saves, and one without default apps drops those.
 
 ## config.ts (optional)
 
@@ -155,7 +166,7 @@ With the extension connected, Sidebar page › Options › **Switch to a tab tha
 
 ## betterlink Pro
 
-Everything that decides where a link goes is free and always will be: routing, Link Rules, modifier keys, config.ts, Sync, the command line, Arc and bookmarks import, and up to 3 Sidebar Profiles. Pro adds more than 3 Sidebar Profiles, Sidebar Profile themes, Favorites shortcuts and switching to a tab that has the link. A release starts a 14-day Pro trial on its first run, and a Mac that had betterlink set up before Pro existed keeps Pro for life. When Pro ends nothing is deleted: Sidebar Profiles past the third keep working but can't be changed, and themes go back to the browser profile's color.
+Everything that decides where a link goes is free and always will be: routing, Link Rules, modifier keys, config.ts, default apps, Sync, the command line, Arc and bookmarks import, and up to 3 Sidebar Profiles. Pro adds more than 3 Sidebar Profiles, Sidebar Profile themes, Favorites shortcuts and switching to a tab that has the link. A release starts a 14-day Pro trial on its first run, and a Mac that had betterlink set up before Pro existed keeps Pro for life. When Pro ends nothing is deleted: Sidebar Profiles past the third keep working but can't be changed, and themes go back to the browser profile's color.
 
 A license is $20 a year or $59 once, sold through Polar. Paste the key on the General page, or run `betterlink license activate <key>`; `betterlink license status` shows what this Mac has and `betterlink license deactivate` frees it for another Mac. Activating sends Polar the key and the kind of Mac (such as Mac15,3), and betterlink checks the key again about once a week; a license keeps working for 30 days without a network. Building from source (`make install`) unlocks Pro with no key, as the code is MIT.
 
@@ -172,6 +183,7 @@ A license is $20 a year or $59 once, sold through Polar. Paste the key on the Ge
 betterlink includes a `betterlink` command for people and coding agents (Claude Code, Codex and others). It can change everything the window can:
 - Link Rules;
 - modifier keys;
+- default apps for file types and link schemes;
 - the fallback;
 - profiles;
 - config.ts;
