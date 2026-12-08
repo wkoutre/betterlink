@@ -29,14 +29,80 @@ final class FindTabPanel {
         // redraw nothing while it is closed.
         panel.contentView = NSHostingView(rootView: FindTabView(state: state) { [weak self] item in self?.pick(item) })
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
-        if let visible = screen?.visibleFrame {
-            // Wider and taller with larger text, never past the screen.
-            let size = NSSize(width: min(DS.scaled(560), visible.width), height: min(DS.scaled(420), visible.height * 0.8))
-            panel.setFrame(NSRect(x: visible.midX - size.width / 2, y: visible.maxY - size.height - visible.height * 0.18,
-                                  width: size.width, height: size.height), display: false)
-        }
+        area = screen?.visibleFrame
+        state.resized = nil
+        state.show([])
+        state.resized = { [weak self] rows in self?.fit(rows: rows) }
+        fit(rows: 0)
         panel.makeKeyAndOrderFront(nil)
         watchKeys(true)
+    }
+
+    /// The screen area it opened on: its top stays put while it grows and
+    /// shrinks with the results.
+    private var area: NSRect?
+
+    /// Sizes the panel to what it shows: the field and the hint while nothing
+    /// is typed, then up to `Metrics.visibleRows` results before they scroll.
+    /// Its top edge stays where it was, so the field never moves under the
+    /// pointer or the eye.
+    private func fit(rows: Int) {
+        guard let panel, let visible = area else { return }
+        let m = Metrics.current
+        let width = min(m.width, visible.width)
+        let height = Self.height(rows: rows, metrics: m, limit: visible.height * 0.8)
+        let top = visible.maxY - visible.height * 0.18
+        let frame = NSRect(x: visible.midX - width / 2, y: top - height, width: width, height: height)
+        if panel.frame != frame { panel.setFrame(frame, display: panel.isVisible) }
+    }
+
+    /// The panel's sizes at the chosen text size (`DS.scaled`), held in one
+    /// place so the view draws exactly what `height` adds up.
+    struct Metrics: Equatable {
+        var width: CGFloat
+        /// The search field and the space around it.
+        var header: CGFloat
+        /// One result: two lines of text beside the site's icon.
+        var row: CGFloat
+        /// The space above and below the list of results.
+        var listInset: CGFloat
+        /// The line with the hint, or the reason there are no results.
+        var message: CGFloat
+        /// The keys at the bottom.
+        var footer: CGFloat
+        /// Results shown before the list scrolls.
+        var visibleRows = 8
+
+        @MainActor static var current: Metrics {
+            Metrics(width: DS.scaled(560),
+                    header: DS.Size.sizeControlLg + DS.Space.space3 * 2,
+                    row: DS.scaled(44),
+                    listInset: DS.Space.space2,
+                    // As tall as one result, so the first match doesn't jump the panel.
+                    message: DS.scaled(44) + DS.Space.space2 * 2,
+                    footer: DS.scaled(32))
+        }
+    }
+
+    /// The panel's height: the field, then the results (or a one-line message
+    /// when there are none), then the keys. Never taller than `limit`.
+    nonisolated static func height(rows: Int, metrics m: Metrics, limit: CGFloat) -> CGFloat {
+        let body = rows > 0 ? CGFloat(min(rows, m.visibleRows)) * m.row + m.listInset * 2 : m.message
+        // One point for the line between each part.
+        return min(m.header + 1 + body + 1 + m.footer, limit)
+    }
+
+    /// What the panel says while it shows no results.
+    nonisolated static func message(query: String, tabs: Int, browsers: Int) -> (title: String, detail: String) {
+        if browsers == 0 {
+            return ("No browser is connected", "Set up Tabs on the Sidebar page to search your open tabs.")
+        }
+        if query.trimmingCharacters(in: .whitespaces).isEmpty {
+            let what = tabs == 1 ? "your 1 open tab" : "your \(tabs) open tabs"
+            let place = browsers == 1 ? "1 browser profile" : "\(browsers) browser profiles"
+            return ("Type part of a tab's title or address", "Searches \(what) in \(place).")
+        }
+        return ("No open tab matches", "Try fewer words, or part of the address.")
     }
 
     func close() {
@@ -106,7 +172,16 @@ final class FindTabState: ObservableObject {
     @Published var query = "" { didSet { if query != oldValue { selected = 0 } } }
     @Published var selected = 0
     /// The results as last drawn, for the keys.
-    var results: [TabSearch.Item] = []
+    private(set) var results: [TabSearch.Item] = []
+    /// Called with the number of results when it changes, to size the panel.
+    var resized: ((Int) -> Void)?
+
+    func show(_ new: [TabSearch.Item]) {
+        let count = results.count
+        results = new
+        if selected >= new.count { selected = max(0, new.count - 1) }
+        if new.count != count { resized?(new.count) }
+    }
 
     var current: TabSearch.Item? { results.indices.contains(selected) ? results[selected] : nil }
 
@@ -120,82 +195,155 @@ private struct FindTabView: View {
     @ObservedObject var state: FindTabState
     @ObservedObject private var tabs = TabsModel.shared
     let pick: (TabSearch.Item) -> Void
-    @FocusState private var focused: Bool
 
     var body: some View {
-        let results = TabSearch.find(state.query, in: TabSearch.items(tabs.sessions), limit: 30)
+        let m = FindTabPanel.Metrics.current
+        let all = TabSearch.items(tabs.sessions)
+        let results = TabSearch.find(state.query, in: all, limit: 30)
         let labels = Dictionary(tabs.sessions.map { ($0.socketPath, tabs.label(of: $0)) }, uniquingKeysWith: { a, _ in a })
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: DS.Space.space2) {
-                Image(systemName: "magnifyingglass").foregroundStyle(DS.Palette.textTertiary)
-                TextField("Find a tab in any browser", text: $state.query)
-                    .textFieldStyle(.plain)
-                    .font(DS.TextStyle.title2)
-                    .foregroundStyle(DS.Palette.text)
-                    .focused($focused)
-                    .onAppear { focused = true }
-                    .accessibilityLabel("Find a tab")
-            }
-            .padding(DS.Space.space4)
-            Divider()
-            ScrollViewReader { scroller in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
-                        ForEach(Array(results.enumerated()), id: \.offset) { i, item in
-                            row(item, label: labels[item.socketPath] ?? "", chosen: i == state.selected)
-                                .id(i)
-                                .onTapGesture { pick(item) }
-                        }
-                    }
-                    .padding(DS.Space.space2)
-                }
-                .onChange(of: state.selected) { _, i in scroller.scrollTo(i) }
-            }
+        VStack(spacing: 0) {
+            DSSearchField(label: "Find a tab", text: $state.query, prompt: "Find a tab in any browser")
+                .padding(DS.Space.space3)
+                .frame(height: m.header)
+            rule
             if results.isEmpty {
-                Text(state.query.isEmpty ? "Type part of a tab's title or address." : "No open tab matches.")
-                    .font(DS.TextStyle.body)
-                    .foregroundStyle(DS.Palette.textTertiary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(DS.Space.space4)
+                let says = FindTabPanel.message(query: state.query, tabs: all.count, browsers: tabs.sessions.count)
+                VStack(spacing: 2) {
+                    Text(says.title).font(DS.TextStyle.bodyStrong).foregroundStyle(DS.Palette.textSecondary)
+                    Text(says.detail).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                }
+                .multilineTextAlignment(.center)
+                .lineLimit(1)
+                .padding(.horizontal, DS.Space.space4)
+                .frame(maxWidth: .infinity)
+                .frame(height: m.message)
+                .accessibilityElement(children: .combine)
+            } else {
+                ScrollViewReader { scroller in
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(results.enumerated()), id: \.offset) { i, item in
+                                FindTabRow(item: item, label: labels[item.socketPath] ?? "", chosen: i == state.selected,
+                                           height: m.row) { pick(item) }
+                                    .id(i)
+                            }
+                        }
+                        .padding(.horizontal, DS.Space.space2)
+                        .padding(.vertical, m.listInset)
+                    }
+                    .scrollIndicators(.never)
+                    .onChange(of: state.selected) { _, i in scroller.scrollTo(i) }
+                }
+                .frame(maxHeight: .infinity)
             }
-            Spacer(minLength: 0)
+            rule
+            keys.frame(height: m.footer)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .font(DS.TextStyle.body)
-        .background(RoundedRectangle(cornerRadius: DS.Radius.radiusLg, style: .continuous).fill(.regularMaterial))
+        .background(RoundedRectangle(cornerRadius: DS.Radius.radiusLg, style: .continuous).fill(DS.Palette.panel))
+        .overlay(RoundedRectangle(cornerRadius: DS.Radius.radiusLg, style: .continuous).strokeBorder(DS.Palette.borderSubtle))
         .clipShape(RoundedRectangle(cornerRadius: DS.Radius.radiusLg, style: .continuous))
-        .onAppear { state.results = results }
-        .onChange(of: results.map { [$0.socketPath, String($0.tab.id)] }) { _, _ in
-            state.results = results
-            if state.selected >= results.count { state.selected = max(0, results.count - 1) }
-        }
+        .onAppear { state.show(results) }
+        .onChange(of: results.map { [$0.socketPath, String($0.tab.id)] }) { _, _ in state.show(results) }
     }
 
-    private func row(_ item: TabSearch.Item, label: String, chosen: Bool) -> some View {
-        HStack(spacing: DS.Space.space3) {
-            SavedIcon(icons: [item.tab.favIconUrl], title: URL(string: item.tab.url)?.host() ?? item.tab.title)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.tab.title.isEmpty ? TabSearch.shown(item.tab.url) : item.tab.title)
-                    .font(DS.TextStyle.body)
-                    .foregroundStyle(DS.Palette.text)
-                    .lineLimit(1)
-                Text("\(label) · \(URL(string: item.tab.url)?.host() ?? TabSearch.shown(item.tab.url))")
-                    .font(DS.TextStyle.caption)
-                    .foregroundStyle(DS.Palette.textTertiary)
-                    .lineLimit(1)
-            }
+    private var rule: some View { Rectangle().fill(DS.Palette.borderSubtle).frame(height: 1) }
+
+    /// The keys that work here, at the bottom like a menu's shortcuts.
+    private var keys: some View {
+        HStack(spacing: DS.Space.space4) {
+            FindKeyHint(keys: ["↑", "↓"], says: "Move")
+            FindKeyHint(keys: ["↩"], says: "Switch to tab")
+            FindKeyHint(keys: ["esc"], says: "Close")
             Spacer(minLength: 0)
-            if item.tab.audible || item.tab.muted {
-                Image(systemName: item.tab.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+        }
+        .padding(.horizontal, DS.Space.space4)
+        .frame(maxWidth: .infinity)
+        .background(DS.Palette.canvas)
+    }
+}
+
+/// A key or two in the app's key caps (`KeyHint`), and what it does.
+private struct FindKeyHint: View {
+    let keys: [String]
+    let says: String
+    var body: some View {
+        HStack(spacing: DS.Space.space1) {
+            ForEach(keys, id: \.self) { KeyHint($0) }
+            Text(says).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(keys.joined(separator: " ")): \(says)")
+    }
+}
+
+/// One open tab: its icon, title and site, and the browser profile it is in.
+/// The row the keys are on has the selected fill and a Return mark.
+private struct FindTabRow: View {
+    let item: TabSearch.Item
+    let label: String
+    let chosen: Bool
+    let height: CGFloat
+    let pick: () -> Void
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let tab = item.tab
+        let site = URL(string: tab.url)?.host() ?? TabSearch.shown(tab.url)
+        let title = tab.title.isEmpty ? TabSearch.shown(tab.url) : tab.title
+        Button(action: pick) {
+            HStack(spacing: DS.Space.space3) {
+                SavedIcon(icons: [tab.favIconUrl], title: site)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(DS.TextStyle.body)
+                        .foregroundStyle(DS.Palette.text)
+                        .lineLimit(1)
+                    Text(site)
+                        .font(DS.TextStyle.caption)
+                        .foregroundStyle(DS.Palette.textTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .layoutPriority(1)
+                Spacer(minLength: DS.Space.space2)
+                if tab.audible || tab.muted {
+                    Image(systemName: tab.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(DS.TextStyle.caption)
+                        .foregroundStyle(DS.Palette.textTertiary)
+                        .accessibilityLabel(tab.muted ? "Muted" : "Playing sound")
+                }
+                if !label.isEmpty {
+                    Text(label)
+                        .font(DS.TextStyle.caption)
+                        .foregroundStyle(DS.Palette.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.horizontal, DS.Space.space2)
+                        .padding(.vertical, 2)
+                        // On the highlighted row a tint would sink into its fill (accentTint
+                        // and selected are a shade apart in light): raised stands off it.
+                        .background(Capsule().fill(chosen ? DS.Palette.raised : DS.Palette.hover))
+                }
+                Image(systemName: "return")
                     .font(DS.TextStyle.caption)
                     .foregroundStyle(DS.Palette.textTertiary)
+                    .frame(width: DS.scaled(16))
+                    .opacity(chosen ? 1 : 0)
+                    .accessibilityHidden(true)
             }
+            .padding(.horizontal, DS.Space.space3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: height)
+            .background(RoundedRectangle(cornerRadius: DS.Radius.radiusSm, style: .continuous)
+                .fill(chosen ? DS.Palette.selected : hovering ? DS.Palette.hover : .clear))
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, DS.Space.space3)
-        .frame(minHeight: DS.scaled(40))
-        .background(RoundedRectangle(cornerRadius: DS.Radius.radiusSm, style: .continuous)
-            .fill(chosen ? DS.Palette.selected : Color.clear))
-        .contentShape(Rectangle())
+        .buttonStyle(.plain)
+        .focusable(false)
+        .onHover { hovering = $0 }
+        .animation(Motion.hover(reduceMotion), value: hovering)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
     }
