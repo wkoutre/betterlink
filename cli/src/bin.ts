@@ -236,6 +236,45 @@ const defaultBrowser = Cli.create('default-browser', { description: 'Whether bet
     run: () => core('default-browser.set'),
   })
 
+// Which app opens each file type or link scheme. The choices are in
+// rules.json (so Sync carries them); the app puts each one in place with
+// Launch Services, and macOS asks the person to confirm every change on
+// macOS 26.4 and later (Use or Keep). The commands wait for the answer.
+const appTarget = {
+  extension: z.string().optional().describe('A file extension, such as md or csv'),
+  type: z.string().optional().describe('A file type identifier, such as public.plain-text'),
+  scheme: z.string().optional().describe('A link scheme other than http and https, such as mailto or tel'),
+}
+const defaultApps = Cli.create('default-apps', {
+  description:
+    'Which app opens each file type (.md in Zed) or link scheme (mailto in Mail). Saved choices sync to your other Macs, ' +
+    'where they are applied from the Default Apps page or default-apps apply. macOS asks you to confirm each change',
+})
+  .command('list', {
+    description: 'The saved choices, and whether this Mac follows each one (applied, notApplied, appMissing)',
+    run: () => core('default-apps.list'),
+  })
+  .command('show', {
+    description: 'The app a file type or scheme opens in now, and the apps that can open it',
+    options: z.object(appTarget),
+    run: (c) => core('default-apps.show', c.options),
+  })
+  .command('set', {
+    description: 'Open a file type or scheme in an app on this Mac, and save the choice. Give one of --extension, --type, --scheme',
+    options: z.object({ ...appTarget, app: z.string().describe('The app: its name (Zed), bundle id (dev.zed.Zed) or path') }),
+    run: (c) => core('default-apps.set', c.options),
+  })
+  .command('remove', {
+    description: 'Stop keeping an app for a file type or scheme; --restore also puts back the app it opened in before betterlink changed it',
+    options: z.object({ ...appTarget, restore: z.boolean().optional().describe('Put back the app it opened in before (macOS asks)') }),
+    run: (c) => core('default-apps.remove', c.options),
+  })
+  .command('apply', {
+    description: 'Make this Mac follow the saved choices (all, or one with --extension, --type or --scheme), such as ones synced from another Mac',
+    options: z.object(appTarget),
+    run: (c) => core('default-apps.apply', c.options),
+  })
+
 const login = Cli.create('login', { description: 'Open betterlink when you log in' })
   .command('get', { description: 'Show whether betterlink opens at login', run: () => core('login.get') })
   .command('set', {
@@ -923,7 +962,7 @@ const license = Cli.create('license', {
 export const cli = Cli.create('betterlink', {
   description:
     'Route every link to the right browser and profile. Change everything the betterlink window can: ' +
-    'Link Rules, modifier keys, the fallback, profiles, config.ts and settings, the text size among them; the sidebar\'s Sidebar Profiles, Favorites, folders and their icons, saved links, imports and settings; ' +
+    'Link Rules, modifier keys, the fallback, profiles, config.ts and settings, the text size among them; the app each file type or link scheme opens in; the sidebar\'s Sidebar Profiles, Favorites, folders and their icons, saved links, imports and settings; ' +
     "and open tabs in browsers with the Tabs extension; Sync between Macs; the tour (the first-run flow and What's New); and read the changelog. " +
     '(The app keeps its log in memory only, so it is not here.)',
   // Set at build time from Info.plist (the Makefile's cli target).
@@ -946,6 +985,7 @@ export const cli = Cli.create('betterlink', {
   .command(folder)
   .command(config)
   .command(defaultBrowser)
+  .command(defaultApps)
   .command(login)
   .command(menuBar)
   .command(toast)

@@ -208,7 +208,9 @@ public final class SyncSession {
         throw ChangedMeanwhile()
     }
 
-    private static func isRules(_ id: String) -> Bool { id == SyncModel.globalID || id.hasPrefix("rule:") || id.hasPrefix("mod:") }
+    private static func isRules(_ id: String) -> Bool {
+        id == SyncModel.globalID || id.hasPrefix("rule:") || id.hasPrefix("mod:") || id.hasPrefix(SyncModel.appPrefix)
+    }
     private static func isLibrary(_ id: String) -> Bool { id.hasPrefix("sp:") || id.hasPrefix("node:") }
     private static func isConfig(_ id: String) -> Bool { id == SyncModel.configID }
 

@@ -46,6 +46,9 @@ PERMISSIONS = {
     # gives it the websites in Safari Settings, which the app opens.
     "safari-extension": {"source": [r"showPreferencesForExtension"]},
     "files-and-folders": {"source": [r"\bNS(Open|Save)Panel\("]},
+    # Since macOS 26.4 macOS asks (Use or Keep) before any default app for a
+    # file type or link scheme changes; DefaultAppsMac is what changes them.
+    "default-apps": {"source": [r"\bstruct DefaultAppsMac\b"]},
 }
 # What the Tabs extension asks the browser for (browser-extension/manifest.json).
 # The browser shows these when the extension is added, and asks again when one

@@ -89,7 +89,8 @@ enum AgentCommand {
             return emit(AgentResponseJSON.failure("Unknown command \(command). Commands: \(allCommands.joined(separator: ", "))."))
         }
         let response = Agent.run(command, input: input, env: AgentEnvironment(folder: folder, installed: installed, compiler: compiler,
-                                                                            symbolExists: { SymbolCheck.exists($0) }))
+                                                                            symbolExists: { SymbolCheck.exists($0) },
+                                                                            defaultApps: DefaultAppsMac()))
         let out = response.json()
         if changes(command) && response.ok { notifyApp() }
         return emit(out)
@@ -98,7 +99,7 @@ enum AgentCommand {
     static var allCommands: [String] { Agent.commands + appCommands + tabCommands + TourAgent.commands + ChangelogAgent.commands + ProAgent.commands }
 
     private static func changes(_ command: String) -> Bool {
-        !command.hasSuffix(".get") && !command.hasSuffix(".list") && !["status", "test", "config.path", "config.check", "sync.paused", "sync.history"].contains(command)
+        !command.hasSuffix(".get") && !command.hasSuffix(".list") && !["status", "test", "config.path", "config.check", "sync.paused", "sync.history", "default-apps.show"].contains(command)
     }
 
     private static func isOK(_ json: Data) -> Bool {

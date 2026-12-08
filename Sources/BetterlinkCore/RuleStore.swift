@@ -22,10 +22,13 @@ public struct RuleStore: Sendable {
         public var showLog: Bool?
         /// "Holding ⌃⌘ opens links in Work". Absent in files written by 0.2.
         public var modifierRules: [ModifierRule]?
+        /// The app macOS opens each chosen file type or link scheme in
+        /// (DefaultApps). Absent in files written before default apps.
+        public var defaultApps: [DefaultApp]?
         public init(rules: [Rule] = [], profiles: [BrowserProfile]? = nil, fallback: ProfileRef? = nil, showLog: Bool? = nil,
-                    modifierRules: [ModifierRule]? = nil) {
+                    modifierRules: [ModifierRule]? = nil, defaultApps: [DefaultApp]? = nil) {
             self.rules = rules; self.profiles = profiles; self.fallback = fallback; self.showLog = showLog
-            self.modifierRules = modifierRules
+            self.modifierRules = modifierRules; self.defaultApps = defaultApps
         }
     }
 

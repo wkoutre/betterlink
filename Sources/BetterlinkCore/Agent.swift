@@ -13,11 +13,15 @@ public struct AgentEnvironment: Sendable {
     /// Whether this Mac has betterlink Pro (`ProLicense`). Builds from source
     /// and tests run outside a release build, so they have it.
     public let proAccess: ProAccess
+    /// Launch Services, for `default-apps`. The app passes the real one;
+    /// nil refuses those commands.
+    public let defaultApps: DefaultAppSystem?
 
     public init(folder: SettingsFolder, installed: [Browser], compiler: TypeScriptCompiler? = nil,
-                symbolExists: (@Sendable (String) -> Bool)? = nil, proAccess: ProAccess = ProLicense.current()) {
+                symbolExists: (@Sendable (String) -> Bool)? = nil, proAccess: ProAccess = ProLicense.current(),
+                defaultApps: DefaultAppSystem? = nil) {
         self.folder = folder; self.installed = installed; self.compiler = compiler; self.symbolExists = symbolExists
-        self.proAccess = proAccess
+        self.proAccess = proAccess; self.defaultApps = defaultApps
     }
 }
 
@@ -56,7 +60,7 @@ public enum Agent {
         "settings.get", "settings.set",
         "config.path", "config.init", "config.check",
         "test",
-    ] + sidebarCommands + syncCommands
+    ] + sidebarCommands + syncCommands + defaultAppsCommands
 
     public static func run(_ command: String, input: [String: Any], env: AgentEnvironment) -> AgentResponse {
         do {
@@ -89,6 +93,7 @@ public enum Agent {
             default:
                 if let r = try sidebarRun(command, input, env) { return r }
                 if let r = try syncRun(command, input, env) { return r }
+                if let r = try defaultAppsRun(command, input, env) { return r }
                 return .failure("Unknown command \(command). Commands: \(commands.joined(separator: ", ")).")
             }
         } catch let e as AgentError {
