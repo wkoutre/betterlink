@@ -101,6 +101,29 @@ struct DefaultAppTargetTests {
     }
 }
 
+struct DefaultAppChangeTests {
+    /// Keep in macOS's dialog, as macOS 26.5.2 reports it (seen live on
+    /// MAC-MINI-24): Cocoa error 256 wrapping userCanceledErr. It must read
+    /// as Keep, not as a failure ("The file couldn't be opened.").
+    @Test func keepIsReadThroughTheUnderlyingError() {
+        let keep = NSError(domain: NSCocoaErrorDomain, code: 256, userInfo: [
+            NSLocalizedDescriptionKey: "The file couldn\u{2019}t be opened.",
+            NSUnderlyingErrorKey: NSError(domain: NSOSStatusErrorDomain, code: -128),
+        ])
+        #expect(DefaultAppChange.from(error: keep, nowSet: false) == .kept)
+        #expect(DefaultAppChange.from(error: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError), nowSet: false) == .kept)
+        #expect(DefaultAppChange.from(error: nil, nowSet: false) == .kept)
+        // What macOS opens it in afterwards decides first.
+        #expect(DefaultAppChange.from(error: keep, nowSet: true) == .changed)
+        let denied = NSError(domain: NSCocoaErrorDomain, code: 256, userInfo: [
+            NSLocalizedDescriptionKey: "The file couldn\u{2019}t be opened.",
+            NSUnderlyingErrorKey: NSError(domain: NSOSStatusErrorDomain, code: -54),
+        ])
+        #expect(DefaultAppChange.from(error: denied, nowSet: false) == .failed("The file couldn\u{2019}t be opened."))
+        #expect(DefaultAppChange.clause("The file couldn\u{2019}t be opened.") == "The file couldn\u{2019}t be opened")
+    }
+}
+
 @Suite(.serialized) struct DefaultAppsTests {
     @Test func settingChangesTheMacThenSavesTheChoice() throws {
         let f = try folder(), ls = macOS(), apps = DefaultApps(folder: f, system: ls)
@@ -139,7 +162,9 @@ struct DefaultAppTargetTests {
         ls.answer = .keep
         #expect { try DefaultApps(folder: f, system: ls).set(md, app: "Zed") } throws: { ($0 as? DefaultAppsError)?.message.contains("Keep") == true }
         ls.answer = .fail
-        #expect { try DefaultApps(folder: f, system: ls).set(md, app: "Zed") } throws: { ($0 as? DefaultAppsError)?.message.contains("permErr") == true }
+        #expect { try DefaultApps(folder: f, system: ls).set(md, app: "Zed") } throws: {
+            ($0 as? DefaultAppsError)?.message == "macOS didn't make Zed the app for .md: permErr. Nothing was saved."
+        }
         #expect(try RuleStore(folder: f).load().defaultApps == nil)
         #expect(ls.current(md) == textEdit)
         #expect(ls.previous(md) == nil)

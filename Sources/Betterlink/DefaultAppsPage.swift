@@ -378,9 +378,9 @@ struct DefaultAppEditor: View {
 
     static func example(_ k: DefaultAppTarget.Kind) -> String {
         switch k {
-        case .fileExtension: "md"
-        case .type: "public.plain-text"
-        case .scheme: "mailto"
+        case .fileExtension: "Such as md or csv"
+        case .type: "Such as public.plain-text"
+        case .scheme: "Such as mailto or tel"
         }
     }
 }

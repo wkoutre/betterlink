@@ -85,12 +85,7 @@ struct DefaultAppsMac: DefaultAppSystem {
         } else {
             return .failed("macOS doesn't know the type \(t.value)")
         }
-        if current(t)?.bundleId == bundleId { return .changed }
-        // Keep in macOS's dialog comes back as a cancel: not a failure.
-        if let ns = error as NSError?, !(ns.domain == NSCocoaErrorDomain && ns.code == NSUserCancelledError) {
-            return .failed(ns.localizedDescription)
-        }
-        return .kept
+        return DefaultAppChange.from(error: error, nowSet: current(t)?.bundleId == bundleId)
     }
 
     func previous(_ t: DefaultAppTarget) -> String? {

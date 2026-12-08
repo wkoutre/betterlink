@@ -163,6 +163,32 @@ public enum DefaultAppChange: Equatable, Sendable {
     case failed(String)
 }
 
+extension DefaultAppChange {
+    /// How a change went, from what macOS opens the target in afterwards
+    /// (`nowSet`) and the error its call returned. Keep in macOS's dialog
+    /// comes back as a cancel: on macOS 26.5 that is NSCocoaErrorDomain 256
+    /// wrapping userCanceledErr (-128), not NSUserCancelledError, so the whole
+    /// chain of underlying errors is checked.
+    public static func from(error: (any Error)?, nowSet: Bool) -> DefaultAppChange {
+        if nowSet { return .changed }
+        guard let error else { return .kept }
+        var e: NSError? = error as NSError
+        while let ns = e {
+            if (ns.domain == NSCocoaErrorDomain && ns.code == NSUserCancelledError)
+                || (ns.domain == NSOSStatusErrorDomain && ns.code == -128) { return .kept }
+            e = ns.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return .failed((error as NSError).localizedDescription)
+    }
+
+    /// A reason as it goes inside a sentence: without macOS's closing full stop.
+    static func clause(_ why: String) -> String {
+        var s = why.trimmingCharacters(in: .whitespaces)
+        while s.hasSuffix(".") { s.removeLast() }
+        return s
+    }
+}
+
 /// Launch Services, as betterlink uses it. The app passes the real one
 /// (DefaultAppsMac); tests pass a stand-in.
 public protocol DefaultAppSystem: Sendable {
@@ -268,7 +294,7 @@ public struct DefaultApps: Sendable {
                 if system.current(target)?.bundleId == app.bundleId { alreadySet = true; break }
                 throw DefaultAppsError("macOS still opens \(target.label) in \(before?.name ?? "another app"): it asks before a change, and the answer was Keep (or no answer came). Nothing was saved.")
             case .failed(let why):
-                throw DefaultAppsError("macOS didn't make \(app.name) the app for \(target.label): \(why). Nothing was saved.")
+                throw DefaultAppsError("macOS didn't make \(app.name) the app for \(target.label): \(DefaultAppChange.clause(why)). Nothing was saved.")
             }
         }
         let choice = DefaultApp(target, app: app.bundleId, appName: app.name)
@@ -303,7 +329,7 @@ public struct DefaultApps: Sendable {
                     switch system.set(prev.bundleId, for: target) {
                     case .changed: restored = prev
                     case .kept: problem = "macOS asked, and the answer was Keep (or no answer came), so \(target.label) still opens in \(system.current(target)?.name ?? "the same app")."
-                    case .failed(let why): problem = "macOS didn't put \(prev.name) back: \(why)."
+                    case .failed(let why): problem = "macOS didn't put \(prev.name) back: \(DefaultAppChange.clause(why))."
                     }
                 }
             } else if let p = system.previous(target) {
@@ -351,7 +377,7 @@ public struct DefaultApps: Sendable {
                 case .kept:
                     return ApplyResult(entry: entry(c), outcome: .kept, problem: "macOS asked, and the answer was Keep (or no answer came).")
                 case .failed(let why):
-                    return ApplyResult(entry: entry(c), outcome: .failed, problem: why)
+                    return ApplyResult(entry: entry(c), outcome: .failed, problem: DefaultAppChange.clause(why) + ".")
                 }
             }
         }
