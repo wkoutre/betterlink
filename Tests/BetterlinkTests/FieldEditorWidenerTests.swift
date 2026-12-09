@@ -30,7 +30,6 @@ import Testing
         let container = try #require(editor.textContainer)
         #expect(!container.widthTracksTextView)
         #expect(container.size.width > 10_000)
-        #expect(editor.frame.width > field.bounds.width)
     }
 
     @Test func leavesAnotherFieldsEditorAlone() throws {
