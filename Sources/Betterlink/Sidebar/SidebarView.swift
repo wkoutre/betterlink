@@ -463,6 +463,7 @@ struct SidebarView: View {
             if let ref = creatingProfileFor {
                 TextField("New Sidebar Profile name", text: $profileDraft)
                     .textFieldStyle(.plain)
+                    .scrollsWhileEditing()
                     .font(DS.TextStyle.headline)
                     .foregroundStyle(pal.text)
                     .focused($profileNameFocused)
@@ -474,6 +475,7 @@ struct SidebarView: View {
             } else if let p = profile, renamingProfile == p.id {
                 TextField("Name", text: $profileDraft)
                     .textFieldStyle(.plain)
+                    .scrollsWhileEditing()
                     .font(DS.TextStyle.headline)
                     .foregroundStyle(pal.text)
                     .focused($profileNameFocused)
@@ -736,6 +738,7 @@ struct SidebarView: View {
             SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? tab.url)
             TextField(sidebar.current(tab).title.isEmpty ? "Name" : sidebar.current(tab).title, text: $draftName)
                 .textFieldStyle(.plain)
+                .scrollsWhileEditing()
                 .foregroundStyle(pal.text)
                 .font(DS.TextStyle.body)
                 .focused($nameFocused)
@@ -799,6 +802,7 @@ struct SidebarView: View {
             if renamingGroup == g.id {
                 TextField("Name", text: $draftName)
                     .textFieldStyle(.plain)
+                    .scrollsWhileEditing()
                     .foregroundStyle(pal.text)
                     .font(DS.TextStyle.body)
                     .focused($nameFocused)
@@ -1054,6 +1058,7 @@ struct SidebarView: View {
         if renaming == id {
             TextField(editingAddress ? "Address" : "Name", text: $draftName)
                 .textFieldStyle(.plain)
+                .scrollsWhileEditing()
                 .foregroundStyle(pal.text)
                 .font(DS.TextStyle.body)
                 .focused($nameFocused)
@@ -1207,6 +1212,7 @@ struct SidebarView: View {
         }
         TextField(kind == .emoji ? "Emoji" : "Symbol name, such as star.fill", text: $iconDraft)
             .textFieldStyle(.plain)
+            .scrollsWhileEditing()
             .foregroundStyle(pal.text)
             .font(DS.TextStyle.body)
             .focused($iconFocused)
@@ -1914,6 +1920,7 @@ struct SidebarView: View {
             Image(systemName: "plus").foregroundStyle(pal.textTertiary)
             TextField("New Tab", text: $newURL)
                 .textFieldStyle(.plain)
+                .scrollsWhileEditing()
                 .foregroundStyle(pal.text)
                 .font(DS.TextStyle.body)
                 // The field AppKit draws keeps the font it was made with for

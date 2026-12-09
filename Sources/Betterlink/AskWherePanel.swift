@@ -158,6 +158,7 @@ private struct AskWhereView: View {
             }
             TextField("Open, or save to a folder", text: $state.query)
                 .textFieldStyle(.roundedBorder)
+                .scrollsWhileEditing()
                 .focused($typing)
                 .accessibilityLabel("Where to open the link")
             ScrollViewReader { scroll in
