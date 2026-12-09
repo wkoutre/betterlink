@@ -1487,6 +1487,9 @@ struct SidebarView: View {
         return Picked(now: n, parts: parts, open: open, closed: parts.links.filter { n.match.tab(for: $0) == nil })
     }
 
+    /// A menu item that would add a Favorite while there are `maxFavorites`: says why it is off.
+    static let favoritesFullTitle = "Favorites Are Full (\(SidebarProfile.maxFavorites))"
+
     /// The bar's height with its margins: the list leaves this much room below its last row.
     private static let selectionBarRoom: CGFloat = 44
     /// The list's content, where the New Tab row held at its top finds its place (#39).
@@ -1586,8 +1589,8 @@ struct SidebarView: View {
         let canFavorite = !parts.tabs.isEmpty || parts.saved.contains { !favorites.contains($0) && p.folder($0) == nil }
         // Not into a picked folder or one inside it.
         let inside: Set<UUID> = Set(parts.saved.flatMap { id -> [UUID] in [id] + Self.folders(p.children(of: id), prefix: "").map(\.id) })
-        Button("Add to Favorites") { bulkPlace(at: .favorites(.max)) }
-            .disabled(!canFavorite)
+        Button(p.favoritesFull ? Self.favoritesFullTitle : "Add to Favorites") { bulkPlace(at: .favorites(.max)) }
+            .disabled(!canFavorite || p.favoritesFull)
         Menu(parts.saved.isEmpty ? "Save to Folder" : "Move to Folder") {
             ForEach(Self.folders(p.items, prefix: "").filter { !inside.contains($0.id) }) { f in
                 Button(f.label) { bulkPlace(at: .items(parent: f.id, index: .max)) }
@@ -1851,7 +1854,8 @@ struct SidebarView: View {
             .disabled(i >= list.count - 1)
         Menu("Move to…") {
             if !isFolder && !inFavorites {
-                Button("Favorites") { edit(p.id) { $0.place(id, at: .favorites(p.favorites.count)) } }
+                Button(p.favoritesFull ? Self.favoritesFullTitle : "Favorites") { edit(p.id) { $0.place(id, at: .favorites(p.favorites.count)) } }
+                    .disabled(p.favoritesFull)
             }
             if inFavorites || parent != nil {
                 Button("Top Level") { edit(p.id) { $0.place(id, at: .items(parent: nil, index: p.items.count)) } }
@@ -2041,7 +2045,8 @@ struct SidebarView: View {
 
     @ViewBuilder
     private func tabMenu(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ open: [BrowserTab], renameable: Bool = true) -> some View {
-        Button("Add to Favorites") { save(tab, p) { $0.addFavorite($1) } }
+        Button(p.favoritesFull ? Self.favoritesFullTitle : "Add to Favorites") { save(tab, p) { $0.addFavorite($1) } }
+            .disabled(p.favoritesFull)
         Menu("Save to Folder") {
             ForEach(Self.folders(p.items, prefix: "")) { f in
                 Button(f.label) { save(tab, p) { $0.addLink($1, in: f.id) } }

@@ -365,6 +365,8 @@ final class SidebarController: ObservableObject {
         guard enabled, let i = front, let f = favorites(of: i),
               let tab = f.match.window?.tabs.first(where: \.active), !tab.url.isEmpty,
               !f.match.links.claimed.contains(tab.id) else { return }
+        // Full (`SidebarProfile.maxFavorites`): the refusal a Mac makes for a key that can't act.
+        guard !f.profile.favoritesFull else { NSSound.beep(); return }
         let link = SidebarView.saved(i.current(tab), name: i.name(of: tab))
         let lib = SidebarLibraryModel.shared
         lib.change(profile: f.profile.id) { $0.addFavorite(link) }

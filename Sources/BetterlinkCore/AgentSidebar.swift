@@ -424,6 +424,7 @@ extension Agent {
             if case .favorites = target, p.favorites.contains(where: { SavedLink.same($0.url, url) }) {
                 throw fail("A favorite in \"\(p.name)\" already has this address.")
             }
+            if case .favorites = target, p.favoritesFull { throw fail(SidebarProfile.favoritesFullMessage) }
             lib.update(pid) { $0.insert(link, at: target) }
         }
         return .success(["id": link.id.uuidString, "profile": r.data ?? NSNull()])
@@ -466,7 +467,7 @@ extension Agent {
                 var after = p
                 let moved = after.place(asked, at: try spot(input, in: p))
                 guard moved.count == asked.count else {
-                    throw fail("\(asked.count - moved.count) of the \(asked.count) can't go there: a folder can't go in Favorites or inside itself, and a favorite may already have one of the addresses. Nothing was moved.")
+                    throw fail("\(asked.count - moved.count) of the \(asked.count) can't go there: a folder can't go in Favorites or inside itself, a favorite may already have one of the addresses, and Favorites hold \(SidebarProfile.maxFavorites) at most. Nothing was moved.")
                 }
                 lib.update(pid) { $0 = after }
                 return
@@ -476,6 +477,7 @@ extension Agent {
             let target = try spot(input, in: p, default: here)
             guard p.canPlace(id, at: target) else {
                 if case .favorites = target, isFolder(id, in: p) { throw fail("A folder can't go in Favorites.") }
+                if case .favorites = target, p.favoritesFull { throw fail(SidebarProfile.favoritesFullMessage) }
                 if case .favorites = target { throw fail("A favorite already has this address.") }
                 throw fail("That move isn't possible: a folder can't go inside itself.")
             }

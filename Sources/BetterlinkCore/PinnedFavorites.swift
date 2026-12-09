@@ -4,9 +4,11 @@ import Foundation
 /// the folders and tabs scroll under them, as Dia holds its own.
 ///
 /// They take as much height as their grid needs, up to `share` of the room
-/// below the header. A grid taller than that stops there and scrolls on its
-/// own, so the folders and tabs always keep at least the other part of the
-/// sidebar however many Favorites there are. Pure, so it is unit tested; the
+/// below the header. With at most `SidebarProfile.maxFavorites` that is a few
+/// rows, well under it; only a very short or narrow sidebar, very large text,
+/// or a profile saved with more Favorites before the limit reaches it. There
+/// the grid stops and scrolls on its own, so the folders and tabs always keep
+/// at least the other part of the sidebar. Pure, so it is unit tested; the
 /// app's `PinnedTopLayout` sizes the Favorites with it.
 public enum PinnedFavorites {
     /// The most of the room below the header the Favorites take.

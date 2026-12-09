@@ -123,9 +123,33 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
         insert(.link(link), into: parent)
     }
 
+    /// The most Favorites a Sidebar Profile holds (Nick, 2026-12-09): the
+    /// grid stays a few rows held at the top of the sidebar, and the list
+    /// scrolls under it. Past it, a link is saved in a folder or the list.
+    public static let maxFavorites = 16
+
+    /// No room for another Favorite (`maxFavorites`).
+    public var favoritesFull: Bool { favorites.count >= Self.maxFavorites }
+
+    /// What a refusal says when the Favorites are full.
+    public static let favoritesFullMessage = "Favorites hold \(maxFavorites) at most. Remove one first, or save the link in a folder."
+
+    /// Adds a Favorite at the end. Nothing when one already has its address
+    /// or the Favorites are full.
     public mutating func addFavorite(_ link: SavedLink) {
-        guard !favorites.contains(where: { SavedLink.same($0.url, link.url) }) else { return }
+        guard !favoritesFull, !favorites.contains(where: { SavedLink.same($0.url, link.url) }) else { return }
         favorites.append(link)
+    }
+
+    /// Adds Favorites from an import, as `addFavorite` does, and answers with
+    /// those that didn't fit because the Favorites are full: the caller saves
+    /// them in the list, so an import never loses a link.
+    mutating func addFavorites(_ links: [SavedLink]) -> [SavedLink] {
+        var left: [SavedLink] = []
+        for l in links where !favorites.contains(where: { SavedLink.same($0.url, l.url) }) {
+            if favoritesFull { left.append(l) } else { favorites.append(l) }
+        }
+        return left
     }
 
     /// Removes a folder (with everything in it), a link or a favorite.
@@ -285,7 +309,8 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
     /// into or out of a folder, or between the Favorites grid and the folders (a
     /// link becomes a favorite and back). Does nothing when the move can't be
     /// made: a folder into the grid or into itself, a folder that doesn't exist,
-    /// or a link to the grid when a favorite already has its address.
+    /// or a link to the grid when a favorite already has its address or the
+    /// grid is full (`maxFavorites`).
     public mutating func place(_ id: UUID, at spot: Spot) {
         let fromFavorites = favorites.firstIndex { $0.id == id }
         guard fromFavorites != nil || Self.find(id, in: items) != nil else { return }
@@ -293,7 +318,7 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
         switch spot {
         case .favorites(let index):
             guard case .link(let l) = item else { return }
-            if fromFavorites == nil, favorites.contains(where: { SavedLink.same($0.url, l.url) }) { return }
+            if fromFavorites == nil, favoritesFull || favorites.contains(where: { SavedLink.same($0.url, l.url) }) { return }
             var i = min(max(index, 0), favorites.count)
             if let from = fromFavorites {
                 if from < i { i -= 1 }
@@ -342,7 +367,7 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
         guard favorites.first(where: { $0.id == r.item.id }) == nil, Self.find(r.item.id, in: items) == nil else { return }
         switch (r.spot, r.item) {
         case (.favorites(let i), .link(let l)):
-            if favorites.contains(where: { SavedLink.same($0.url, l.url) }) { insert(r.item, into: nil, at: .max) }
+            if favoritesFull || favorites.contains(where: { SavedLink.same($0.url, l.url) }) { insert(r.item, into: nil, at: .max) }
             else { favorites.insert(l, at: min(i, favorites.count)) }
         case (.items(let parent, let i), _):
             if let parent, !isFolder(parent) { insert(r.item, into: nil, at: .max) } // its folder is gone
@@ -374,7 +399,7 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
     public mutating func insert(_ link: SavedLink, at spot: Spot) {
         switch spot {
         case .favorites(let index):
-            guard !favorites.contains(where: { SavedLink.same($0.url, link.url) }) else { return }
+            guard !favoritesFull, !favorites.contains(where: { SavedLink.same($0.url, link.url) }) else { return }
             favorites.insert(link, at: min(max(index, 0), favorites.count))
         case .items(let parent, let index):
             insert(.link(link), into: parent, at: max(index, 0))
@@ -404,8 +429,9 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
     /// move, and saves `links` (tabs dropped with them) right after them:
     /// they land together, in the order given, where one of them dropped
     /// there would (`place(_:at:)`). Each one that can't make the move stays
-    /// where it is: a folder in the Favorites grid or inside itself, and a
-    /// link in the grid when a favorite there already has its address.
+    /// where it is: a folder in the Favorites grid or inside itself, a link
+    /// in the grid when a favorite there already has its address, and those
+    /// coming into the grid past `maxFavorites` (the first ones in take the room).
     /// Answers with the ids that moved or were saved.
     @discardableResult
     public mutating func place(_ ids: [UUID], adding links: [SavedLink] = [], at spot: Spot) -> [UUID] {
@@ -423,6 +449,15 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
                 return taken.insert(SavedLink.key(l.url)).inserted
             }
             adding = adding.filter { taken.insert(SavedLink.key($0.url)).inserted }
+            // Favorites moving within the grid always fit; the rest, in order, while there is room.
+            let inGrid = Set(favorites.map(\.id))
+            var room = Self.maxFavorites - favorites.count
+            moving = moving.filter { item in
+                if inGrid.contains(item.id) { return true }
+                room -= 1
+                return room >= 0
+            }
+            adding = Array(adding.prefix(max(0, room)))
             guard !moving.isEmpty || !adding.isEmpty else { return [] }
             let gone = Set(moving.map(\.id))
             // The index counts the grid before anything leaves it.
