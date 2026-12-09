@@ -422,16 +422,17 @@ public enum SidebarImport {
 
 extension SidebarProfile {
     /// Brings an import into this Sidebar Profile. Its Favorites join the
-    /// Favorites (an address already there is skipped). Its folders and links
+    /// Favorites (an address already there is skipped); those past
+    /// `maxFavorites` come first among its links instead. Its folders and links
     /// go into a new closed folder named `folder`, or straight to the end of
     /// the top level when `folder` is nil.
     public mutating func add(_ imported: ImportedSidebar, inFolder folder: String?) {
-        for f in imported.favorites { addFavorite(f) }
-        guard !imported.items.isEmpty else { return }
+        let brought = addFavorites(imported.favorites).map { SidebarItem.link($0) } + imported.items
+        guard !brought.isEmpty else { return }
         if let folder {
-            items.append(.folder(SidebarFolder(name: folder, expanded: false, items: imported.items)))
+            items.append(.folder(SidebarFolder(name: folder, expanded: false, items: brought)))
         } else {
-            items += imported.items
+            items += brought
         }
     }
 }
@@ -468,15 +469,16 @@ extension SidebarLibrary {
         for imp in fresh {
             if replacing, let s = imp.source, let i = profiles.firstIndex(where: { $0.source == s }) {
                 profiles[i].favorites = []
-                for f in imp.favorites { profiles[i].addFavorite(f) }
-                profiles[i].items = imp.items
+                let left = profiles[i].addFavorites(imp.favorites)
+                profiles[i].items = left.map { .link($0) } + imp.items
                 made.append(profiles[i].id)
                 continue
             }
             var name = imp.name, n = 2
             while profiles.contains(where: { $0.name == name }) { name = "\(imp.name) \(n)"; n += 1 }
             var p = SidebarProfile(name: name, favorites: [], items: imp.items, theme: imp.theme)
-            for f in imp.favorites { p.addFavorite(f) }
+            // Past `maxFavorites`, the rest of a Space's pinned tabs lead its list.
+            p.items = p.addFavorites(imp.favorites).map { .link($0) } + p.items
             // A copy beside an earlier import is a snapshot: Replace refills
             // the original, never a copy.
             if !profiles.contains(where: { $0.source != nil && $0.source == imp.source }) { p.source = imp.source }

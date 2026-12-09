@@ -69,6 +69,21 @@ struct AgentSidebarTests {
         #expect(!call("sidebar.links.add", ["url": "javascript:alert(1)"], in: f).ok)
     }
 
+    /// Favorites hold 16 at most, from the command line as in the sidebar.
+    @Test func a17thFavoriteIsRefusedWithWhy() throws {
+        let f = try folder()
+        for i in 1..<SidebarProfile.maxFavorites {
+            #expect(call("sidebar.links.add", ["url": "https://f\(i).example", "to": "favorites"], in: f).ok)
+        }
+        #expect(call("sidebar.links.add", ["url": "https://f16.example", "to": "favorites"], in: f).ok)
+        let r = call("sidebar.links.add", ["url": "https://f17.example", "to": "favorites"], in: f)
+        #expect(!r.ok && r.error!.contains("16 at most"))
+        let saved = try #require((call("sidebar.links.add", ["url": "https://f17.example"], in: f).data as? [String: Any])?["id"] as? String)
+        let moved = call("sidebar.items.move", ["id": saved, "to": "favorites"], in: f)
+        #expect(!moved.ok && moved.error!.contains("16 at most"))
+        #expect(try lib(f).profiles[0].favorites.count == 16)
+    }
+
     /// The folder menu's Open All and Close All Tabs, from the command line (#41).
     @Test func folderLinksIncludeInnerFolders() throws {
         let f = try folder()
