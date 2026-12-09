@@ -144,7 +144,7 @@ struct DSTextField: View {
             .font(monospaced && !text.isEmpty ? DS.TextStyle.code : DS.TextStyle.body)
             .foregroundStyle(DS.Palette.text)
             .focused($focused)
-            .background(ScrollsWhileEditing())
+            .scrollsWhileEditing()
             .modifier(FieldChrome(focused: focused, invalid: invalid))
             .accessibilityLabel(label)
     }
@@ -160,6 +160,12 @@ struct DSTextField: View {
 /// and no truncation or line limit modifier changes the cell, so this widens
 /// the field editor instead whenever editing starts or the caret moves in the
 /// field behind it. Traced in a standalone probe on macOS 27.2, 2026-12-09.
+extension View {
+    /// Every text field in the app wears this (a source test checks), so a
+    /// field typed past its edge always shows the caret, wherever it sits.
+    func scrollsWhileEditing() -> some View { background(ScrollsWhileEditing()) }
+}
+
 private struct ScrollsWhileEditing: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { FieldEditorWidener() }
     func updateNSView(_ nsView: NSView, context: Context) {}
@@ -224,6 +230,7 @@ struct DSSearchField: View {
                 .font(DS.TextStyle.body)
                 .foregroundStyle(DS.Palette.text)
                 .focused($focused)
+                .scrollsWhileEditing()
                 .accessibilityLabel(label)
             // Holds the clear button's place, so the text stops short of it.
             if !text.isEmpty { clearGlyph.hidden() }

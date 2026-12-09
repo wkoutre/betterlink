@@ -146,6 +146,7 @@ struct ProLicenseRows: View {
                 HStack {
                     TextField("License key", text: $pro.keyDraft)
                         .textFieldStyle(.roundedBorder)
+                        .scrollsWhileEditing()
                         .onSubmit { pro.activate() }
                     Button("Activate") { pro.activate() }.disabled(pro.working || pro.keyDraft.isEmpty)
                     Button("Buy Pro") { NSWorkspace.shared.open(ProLicense.buyURL) }
