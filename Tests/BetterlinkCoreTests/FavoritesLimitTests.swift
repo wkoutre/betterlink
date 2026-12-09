@@ -57,14 +57,16 @@ import Testing
         #expect(!p.allLinks.contains { $0.id == c.id })
         // Full: nothing more comes in.
         var q = p
-        #expect(q.place([], adding: [link(103)], at: .favorites(0)).isEmpty)
+        let none = q.place([], adding: [link(103)], at: .favorites(0))
+        #expect(none.isEmpty)
         #expect(q == p)
     }
 
     @Test func undoPutsARemovedFavoriteInTheListWhenTheGridFilledMeanwhile() throws {
         var p = full()
         let first = p.favorites[0]
-        let removed = try #require(p.take(first.id))
+        let taken = p.take(first.id)
+        let removed = try #require(taken)
         p.addFavorite(link(77))
         p.restore(removed)
         #expect(p.favorites.count == max)
