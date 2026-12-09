@@ -246,32 +246,41 @@ private nonisolated(unsafe) var made: String?
         offscreen.contentView = host
         defer { offscreen.contentView = nil }
         _ = try drawing(host)
+        // The Favorites' own scroll view, held at the top, and the list's under it.
         let found = scrollViews(in: host)
-        try #require(found.count == 1, "\(found)")
-        let list = found[0]
+        try #require(found.count == 2, "\(found)")
+        let pinned = try #require(found.min { host.convert($0.bounds, from: $0).minY < host.convert($1.bounds, from: $1).minY })
+        let list = try #require(found.first { $0 !== pinned })
         // It does scroll: there is more list than room.
         let document = try #require(list.documentView)
         try #require(document.frame.height > list.contentSize.height + 200)
 
         // Drawn as on a Mac whose scroll bars come and go, then as on one
         // that always shows them: the same picture, as wide as the sidebar.
-        list.scrollerStyle = .overlay
-        list.tile()
+        for s in found { s.scrollerStyle = .overlay; s.tile() }
         let overlay = try drawing(host)
-        list.scrollerStyle = .legacy
-        list.tile()
+        for s in found { s.scrollerStyle = .legacy; s.tile() }
         let always = try drawing(host)
-        #expect(!list.hasVerticalScroller && !list.hasHorizontalScroller)
-        #expect(list.contentSize.width == list.frame.width)
-        #expect(document.frame.width == list.frame.width)
+        for s in found {
+            #expect(!s.hasVerticalScroller && !s.hasHorizontalScroller)
+            #expect(s.contentSize.width == s.frame.width)
+            #expect(s.documentView?.frame.width == s.frame.width)
+        }
         #expect(try bands(overlay, always).isEmpty)
         #expect(inked(always, from: 0, to: size.height) > 100)
 
-        // And it still scrolls with the bar gone.
+        // And it still scrolls with the bar gone, under the Favorites, which
+        // stay where they are: nothing above the list's top edge changes.
         list.contentView.scroll(to: NSPoint(x: 0, y: 200))
         list.reflectScrolledClipView(list.contentView)
         #expect(list.contentView.bounds.origin.y == 200)
-        #expect(try !bands(always, drawing(host)).isEmpty)
+        let listTop = host.convert(list.bounds, from: list).minY
+        let favorites = host.convert(pinned.bounds, from: pinned)
+        #expect(favorites.height > 20 && abs(favorites.maxY - listTop) < 1)
+        #expect(inked(always, from: favorites.minY, to: favorites.maxY) > 20)
+        let scrolled = try bands(always, drawing(host))
+        #expect(!scrolled.isEmpty)
+        #expect(scrolled.allSatisfy { $0.lowerBound >= listTop - 1 }, "\(scrolled), list from \(listTop)")
     }
 
     private func scrollViews(in view: NSView) -> [NSScrollView] {
