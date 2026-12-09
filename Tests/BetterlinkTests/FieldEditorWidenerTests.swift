@@ -10,6 +10,8 @@ import Testing
     private func setUp() -> (NSWindow, NSTextField, FieldEditorWidener) {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 100), styleMask: .titled,
                               backing: .buffered, defer: false)
+        // Closed by the test; ARC owns it, so AppKit must not release it too.
+        window.isReleasedWhenClosed = false
         let frame = CGRect(x: 20, y: 30, width: 150, height: 24)
         let widener = FieldEditorWidener(frame: frame)
         let field = NSTextField(frame: frame)
