@@ -362,10 +362,10 @@
         },
         {
           "id": "sidebar-library",
-          "revision": 3,
+          "revision": 4,
           "title": "Favorites, folders and Sidebar Profiles",
-          "body": "Drag a tab onto the Favorites grid or a folder to save it; it keeps its tab, like a pinned tab in Arc. A closed folder still shows the tab you are on; Option-click opens or closes every folder. Right-click a folder for an icon. The cog picks a browser profile's Sidebar Profile. Import from Arc or bookmarks on the Sidebar page.",
-          "changed": "A closed folder now shows only the tab you are on, not all its open tabs, and Option-click on a folder opens or closes every folder.",
+          "body": "Drag a tab onto the Favorites or a folder to save it; it keeps its tab, like a pinned tab in Arc. Favorites stay put as the rest scrolls. A closed folder shows the tab you are on; Option-click opens or closes all. Right-click a folder for an icon. The cog picks a Sidebar Profile. Import from Arc or bookmarks on the Sidebar page.",
+          "changed": "The Favorites now stay at the top of the sidebar while folders and tabs scroll under them.",
           "cli": "betterlink sidebar icon set <folder id> --emoji 📚",
           "covers": {
             "commands": ["sidebar", "sidebar.profiles", "sidebar.folders", "sidebar.links", "sidebar.items"],

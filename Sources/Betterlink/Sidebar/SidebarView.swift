@@ -135,94 +135,98 @@ struct SidebarView: View {
                 // What several picked rows are, worked out once for this redraw: each of their menus shows it.
                 let several = selection.count > 1 ? pickedThings(Now(profile: profile, match: m, rows: rows, current: nil)) : nil
                 ScrollViewReader { scroller in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: DS.Space.space2) {
-                            favorites(profile, m, windowTabs, several)
-                            // Not lazy: a LazyVStack makes the rows that come into view as a
-                            // folder opens or closes where they end up, at once, over the rows
-                            // still sliding. Every row of an open folder is built with the panel.
-                            VStack(alignment: .leading, spacing: 1) {
-                                ForEach(profile.items) { item in
-                                    node(item, depth: 0, profile, m, windowTabs, several).transition(Motion.reveal(reduceMotion))
-                                }
-                            }
-                            // A closed folder shows the active tab when it holds it,
-                            // which comes and goes with tabs: animate it in place too (review F1).
-                            .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0] })
-                            let end = SidebarProfile.Spot.items(parent: nil, index: profile.items.count)
-                            // The New Tab row stays at the top once scrolled to it (#39).
-                            StickyRowStack(scroll: listScroll, content: Self.listContent, rowHeight: DS.Size.sizeRow, spacing: DS.Space.space2) {
-                                DropSwap(showing: allowed(end, profile), height: DS.Size.sizeRow) {
-                                    dropZone("Drag here to save", at: end, profile, windowTabs)
-                                } line: {
-                                    newTabField(m, clearing: TabClear.closing(windowTabs, claimed: m.links.claimed))
-                                }
-                            } below: {
-                                // Not lazy either, for the same reason: closing a folder brings tab rows up from below.
+                    // The Favorites stay at the top while the folders and tabs
+                    // scroll under them, as in Dia (`PinnedFavorites`).
+                    PinnedTopLayout {
+                        if !profile.favorites.isEmpty { pinnedFavorites(profile, m, windowTabs, several) }
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: DS.Space.space2) {
+                                // Not lazy: a LazyVStack makes the rows that come into view as a
+                                // folder opens or closes where they end up, at once, over the rows
+                                // still sliding. Every row of an open folder is built with the panel.
                                 VStack(alignment: .leading, spacing: 1) {
-                                    // Tabs that are open saved links show in their folder instead.
-                                    ForEach(runs) { run in
-                                        switch run {
-                                        case .tab(let tab):
-                                            looseTabRow(tab, indented: false, profile, m, windowTabs, order, several)
-                                        case .group(let g, let inside):
-                                            VStack(alignment: .leading, spacing: 1) {
-                                                groupRow(g, inside, profile, m)
-                                                    .sidebarRow(SidebarRowID.group(g.id), in: rowPlaces, space: Self.listContent)
-                                                if !g.collapsed {
-                                                    ForEach(inside) { tab in
-                                                        looseTabRow(tab, indented: true, profile, m, windowTabs, order, several)
-                                                    }
-                                                }
-                                            }
-                                            .clipped()
-                                            .transition(Motion.reveal(reduceMotion))
-                                        }
+                                    ForEach(profile.items) { item in
+                                        node(item, depth: 0, profile, m, windowTabs, several).transition(Motion.reveal(reduceMotion))
                                     }
                                 }
-                                // Tabs opening, closing, moving and switching animate in place,
-                                // and so does a group opening or closing.
-                                .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0, $0.groupId] })
-                                .animation(Motion.quick(reduceMotion), value: Self.runKeys(runs))
+                                // A closed folder shows the active tab when it holds it,
+                                // which comes and goes with tabs: animate it in place too (review F1).
+                                .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0] })
+                                let end = SidebarProfile.Spot.items(parent: nil, index: profile.items.count)
+                                // The New Tab row stays at the top once scrolled to it (#39).
+                                StickyRowStack(scroll: listScroll, content: Self.listContent, rowHeight: DS.Size.sizeRow, spacing: DS.Space.space2) {
+                                    DropSwap(showing: allowed(end, profile), height: DS.Size.sizeRow) {
+                                        dropZone("Drag here to save", at: end, profile, windowTabs)
+                                    } line: {
+                                        newTabField(m, clearing: TabClear.closing(windowTabs, claimed: m.links.claimed))
+                                    }
+                                } below: {
+                                    // Not lazy either, for the same reason: closing a folder brings tab rows up from below.
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        // Tabs that are open saved links show in their folder instead.
+                                        ForEach(runs) { run in
+                                            switch run {
+                                            case .tab(let tab):
+                                                looseTabRow(tab, indented: false, profile, m, windowTabs, order, several)
+                                            case .group(let g, let inside):
+                                                VStack(alignment: .leading, spacing: 1) {
+                                                    groupRow(g, inside, profile, m)
+                                                        .sidebarRow(SidebarRowID.group(g.id), in: rowPlaces, space: Self.listContent)
+                                                    if !g.collapsed {
+                                                        ForEach(inside) { tab in
+                                                            looseTabRow(tab, indented: true, profile, m, windowTabs, order, several)
+                                                        }
+                                                    }
+                                                }
+                                                .clipped()
+                                                .transition(Motion.reveal(reduceMotion))
+                                            }
+                                        }
+                                    }
+                                    // Tabs opening, closing, moving and switching animate in place,
+                                    // and so does a group opening or closing.
+                                    .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0, $0.groupId] })
+                                    .animation(Motion.quick(reduceMotion), value: Self.runKeys(runs))
+                                }
+                            }
+                            // Where the New Tab row finds its place in the list (StickyRowStack).
+                            .coordinateSpace(.named(Self.listContent))
+                            .padding(.horizontal, DS.Space.space2)
+                            // Room for the bar that says what is picked, so it never covers the last rows.
+                            .padding(.bottom, DS.Space.space4 + (selection.isEmpty ? 0 : Self.selectionBarRoom)
+                                     + (playing == nil ? 0 : Self.selectionBarRoom))
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            // The list's own menu, for a right-click between the rows. Behind them, not
+                            // on the list: with the rows in plain VStacks, a menu on the view that holds
+                            // them is the one VoiceOver's Show Menu (AXShowMenu) opens on every row.
+                            .background {
+                                Color.clear
+                                    .contentShape(Rectangle())
+                                    // A double-click between or below the rows: a new tab, as in a tab strip (#45).
+                                    .onTapGesture(count: 2) { focusNewTab() }
+                                    .contextMenu { Button("New Folder") { newFolder(in: nil, profile) } }
                             }
                         }
-                        // Where the New Tab row finds its place in the list (StickyRowStack).
-                        .coordinateSpace(.named(Self.listContent))
-                        .padding(.horizontal, DS.Space.space2)
-                        // Room for the bar that says what is picked, so it never covers the last rows.
-                        .padding(.bottom, DS.Space.space4 + (selection.isEmpty ? 0 : Self.selectionBarRoom)
-                                 + (playing == nil ? 0 : Self.selectionBarRoom))
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                        // The list's own menu, for a right-click between the rows. Behind them, not
-                        // on the list: with the rows in plain VStacks, a menu on the view that holds
-                        // them is the one VoiceOver's Show Menu (AXShowMenu) opens on every row.
-                        .background {
-                            Color.clear
-                                .contentShape(Rectangle())
-                                // A double-click between or below the rows: a new tab, as in a tab strip (#45).
-                                .onTapGesture(count: 2) { focusNewTab() }
-                                .contextMenu { Button("New Folder") { newFolder(in: nil, profile) } }
+                        // How far the list is scrolled, for the New Tab row held at its top
+                        // (StickyRowStack). Kept out of this view's state, so a scroll
+                        // doesn't redraw the whole sidebar.
+                        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, top in
+                            listScroll.top = top
+                        }
+                        .onScrollGeometryChange(for: CGFloat.self) { $0.visibleRect.height } action: { _, h in
+                            listScroll.visible = h
                         }
                     }
                     // A middle-click: closes the tab under the pointer, or opens the
                     // saved link under it behind the tab you are on (#45). SwiftUI
                     // has no middle-click, so a view over the list takes only those.
                     .overlay { MiddleClickCatcher { middleClick() } }
-                    // No scroll bar, however macOS is set: with "Show scroll
-                    // bars: Always", or a mouse plugged in, it took 17 pt of
+                    // No scroll bar on the list or on the Favorites, however macOS is set: with
+                    // "Show scroll bars: Always", or a mouse plugged in, it took 17 pt of
                     // the width as soon as the list was long enough to scroll,
                     // and the Favorites went from five in a row to four.
                     // .never, not .hidden, which a mouse overrides.
                     .scrollIndicators(.never)
-                    // How far the list is scrolled, for the New Tab row held at its top
-                    // (StickyRowStack). Kept out of this view's state, so a scroll
-                    // doesn't redraw the whole sidebar.
-                    .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, top in
-                        listScroll.top = top
-                    }
-                    .onScrollGeometryChange(for: CGFloat.self) { $0.visibleRect.height } action: { _, h in
-                        listScroll.visible = h
-                    }
                     // One stop for the keyboard: the arrows move the cursor
                     // through the rows, Return opens, Delete closes or removes.
                     // Beside the rows, not around them: a container's focus is
@@ -586,10 +590,18 @@ struct SidebarView: View {
 
     // MARK: - Favorites
 
-    @ViewBuilder
-    private func favorites(_ p: SidebarProfile, _ m: Match, _ open: [BrowserTab], _ several: Picked?) -> some View {
-        // With none, the header turns into the place to drop the first.
-        if !p.favorites.isEmpty { favoritesGrid(p, m, open, several) }
+    /// The Favorites, held over the list (`PinnedTopLayout`). With none there
+    /// is nothing here: the header turns into the place to drop the first.
+    /// In a scroll view of their own, which scrolls only when they are taller
+    /// than their share of the sidebar (`PinnedFavorites`), and bounces only then.
+    private func pinnedFavorites(_ p: SidebarProfile, _ m: Match, _ open: [BrowserTab], _ several: Picked?) -> some View {
+        ScrollView {
+            favoritesGrid(p, m, open, several)
+                .padding(.horizontal, DS.Space.space2)
+                .padding(.bottom, DS.Space.space2)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     /// Somewhere to drop what is being dragged (see DropSwap).
@@ -2763,6 +2775,38 @@ private struct TileGridLayout: Layout {
         }
     }
 }
+/// The sidebar under its header: the Favorites (when there are any) held at
+/// the top, the list of folders and tabs filling the rest and scrolling under
+/// them, as in Dia. The Favorites take their grid's whole height up to
+/// `PinnedFavorites.share` of the room; past that their own scroll view
+/// scrolls. Their height is the scroll view's ideal one, which is its grid's.
+struct PinnedTopLayout: Layout {
+    /// The Favorites' height in `room`, with one subview more than the list.
+    static func pinned(_ subviews: Subviews, width: CGFloat, room: CGFloat) -> CGFloat {
+        guard subviews.count > 1 else { return 0 }
+        let grid = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        return CGFloat(PinnedFavorites.height(grid: Double(grid), room: Double(room)))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        if let height = proposal.height { return CGSize(width: width, height: height) }
+        let ideal = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.reduce(0, +)
+        return CGSize(width: width, height: ideal)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let top = Self.pinned(subviews, width: bounds.width, room: bounds.height)
+        var y = bounds.minY
+        if subviews.count > 1 {
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: top))
+            y += top
+        }
+        subviews.last?.place(at: CGPoint(x: bounds.minX, y: y),
+                             proposal: ProposedViewSize(width: bounds.width, height: max(0, bounds.maxY - y)))
+    }
+}
+
 /// The row under the pointer (`SidebarView.middleClick`).
 @MainActor
 private final class HoveredRow {
