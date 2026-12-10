@@ -134,7 +134,12 @@ final class BrowserWatcher {
         for n in [kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification, kAXWindowCreatedNotification,
                   kAXWindowMovedNotification, kAXWindowResizedNotification,
                   kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
-                  kAXApplicationHiddenNotification, kAXApplicationShownNotification] {
+                  kAXApplicationHiddenNotification, kAXApplicationShownNotification,
+                  // A window closed behind another moves no focus, and asked
+                  // for on the window alone, Chrome's destroyed notification
+                  // never came: asked for on the browser, it comes as the
+                  // window starts to close (PR 210, measured on a Mac mini).
+                  kAXUIElementDestroyedNotification] {
             let answer = AXObserverAddNotification(obs, element, n as CFString, refcon)
             guard answer == .cannotComplete else { continue }
             if triesLeft > 0 {
@@ -421,6 +426,38 @@ final class BrowserWatcher {
         tracker.removed(w, closed: closed)
     }
 
+    /// A look for closed windows is due (`dropClosed`), for the destroyed
+    /// notifications told so far.
+    private var lookingForClosed = false
+
+    /// Lets go at once of the followed windows Accessibility says no longer
+    /// exist (`WindowGone`): asked when the browser says a window was
+    /// destroyed or the focus moved, which it does as a window starts to
+    /// close, well before the window server lets the window go. True when
+    /// one was let go.
+    @discardableResult
+    private func dropClosed() -> Bool {
+        guard !isStalled, !windows.isEmpty else { return false }
+        let answers = windows.map { (id: $0.id, answer: Self.answer($0.element)) }
+        let closed = WindowGone.closed(answers)
+        for id in closed {
+            guard let w = windows.first(where: { $0.id == id }) else { continue }
+            DragTrace.log("closed: Accessibility says window \(w.number) of \(bundleId) no longer exists")
+            remove(w)
+        }
+        return !closed.isEmpty
+    }
+
+    /// What Accessibility answers for the window now.
+    private static func answer(_ win: AXUIElement) -> WindowGone.Answer {
+        var role: CFTypeRef?
+        switch AXUIElementCopyAttributeValue(win, kAXRoleAttribute as CFString, &role) {
+        case .invalidUIElement: return .invalid
+        case .cannotComplete: return .noAnswer
+        default: return .there
+        }
+    }
+
     private func tracked(_ win: AXUIElement) -> TrackedWindow? { windows.first { CFEqual($0.element, win) } }
 
     private func updateFocus() {
@@ -469,6 +506,9 @@ final class BrowserWatcher {
         if isStalled { isStalled = false; scan() }
         switch name {
         case kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification:
+            // Closing a window moves the focus off it: the browser says so
+            // while macOS is still fading the window out.
+            dropClosed()
             updateFocus()
             tracker.orderMayHaveChanged()
         case kAXWindowCreatedNotification:
@@ -478,16 +518,24 @@ final class BrowserWatcher {
             // A window is often announced before it has its title bar's buttons.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.scan() }
         case kAXUIElementDestroyedNotification:
-            // Only a followed window's is asked for. A browser can be late
-            // with it (the window server's list is what says a window is
-            // gone meanwhile), and if this isn't one known by that name, the
-            // count finds which is gone.
+            // Asked for each followed window and for the whole browser. The
+            // rest say an element is gone, and Accessibility then says which
+            // followed windows no longer exist (`dropClosed`). The window
+            // server's count stays the last word for one it misses.
             if let w = tracked(el) {
                 DragTrace.log("closed: macOS says window \(w.number) of \(bundleId) is gone")
                 remove(w)
-            } else {
-                DragTrace.log("closed: macOS says a window of \(bundleId) is gone, none followed by that name")
-                tracker.focusChanged()
+            } else if !lookingForClosed {
+                // Something else is gone: an element in a window, often a
+                // dozen in a row as a window closes. At most one look is
+                // waiting at a time, a few reads of followed windows each.
+                lookingForClosed = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.lookingForClosed = false
+                    DragTrace.log("closed: \(self.bundleId) says something is gone, looking for closed windows")
+                    self.dropClosed()
+                }
             }
         case kAXApplicationHiddenNotification, kAXApplicationShownNotification:
             refresh()
