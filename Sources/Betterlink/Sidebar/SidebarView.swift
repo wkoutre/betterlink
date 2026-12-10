@@ -117,10 +117,10 @@ struct SidebarView: View {
 
     private func closeTabs(_ tab: BrowserTab, in s: BrowserSession) { closeTabs([tab], in: s) }
 
-    /// Opens or closes folders, animated. On screen at once; the file follows
-    /// (`SidebarLibraryModel.setOpen`).
+    /// Opens or closes folders in this window's sidebar, animated. On screen
+    /// at once; the file follows (`SidebarController.setOpen`).
     private func setOpen(_ change: SidebarOpenChange) {
-        animate { lib.setOpen(change) }
+        animate { sidebar.setOpen(change) }
     }
     @FocusState private var nameFocused: Bool
 

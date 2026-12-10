@@ -58,4 +58,21 @@ struct WindowMemoryTests {
         m.forgetWidths()
         #expect(m.entries.isEmpty)
     }
+
+    /// A window's open folders are kept across launches, through a JSON round
+    /// trip, and outlive "for every window" settings of the rest.
+    @Test func aWindowsOpenFoldersAreKept() throws {
+        var m = WindowMemory()
+        let a = UUID(), b = UUID()
+        m.set(folders: [a: false, b: true], window: 3, pid: 9)
+        m.set(hidden: true, window: 3, pid: 9)
+        m.forgetHidden()
+        let back = try JSONDecoder().decode(WindowMemory.self, from: JSONEncoder().encode(m))
+        #expect(back.folders(window: 3, pid: 9) == [a: false, b: true])
+        #expect(back.folders(window: 3, pid: 8).isEmpty)
+        // An old record, from before folders were kept, still reads.
+        let old = try JSONDecoder().decode(WindowMemory.self, from: Data(#"{"entries":[{"window":1,"pid":2,"width":300}]}"#.utf8))
+        #expect(old.width(window: 1, pid: 2) == 300)
+        #expect(old.folders(window: 1, pid: 2).isEmpty)
+    }
 }

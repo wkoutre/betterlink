@@ -329,6 +329,36 @@ private nonisolated(unsafe) var made: String?
         #expect(instance.shelf.profile == lib.library.profiles.first)
     }
 
+    /// Two windows showing the same Sidebar Profile each keep their own open
+    /// folders (Nick, 2026-12-10): closing a folder in one, as
+    /// `SidebarController.setOpen` does it, leaves it open in the other, and
+    /// a change the file makes on its own (the command line) reaches both.
+    @Test func eachWindowKeepsItsOwnOpenFolders() throws {
+        var p = SidebarProfile(name: "Shared")
+        let folder = p.addFolder("Working On")
+        p.addLink(SavedLink(title: "Inside", url: "https://inside.example/"), in: folder)
+        try show(p)
+        let other = SidebarInstance(window: TrackedWindow(element: AXUIElementCreateApplication(getpid()), number: 1, watcher: watcher),
+                                    sidebar: SidebarController.shared, hidden: false, width: size.width)
+        other.show(instance.look)
+        let lib = SidebarLibraryModel.shared
+        func open(_ i: SidebarInstance) -> Bool? { i.shelf.profile?.folder(folder)?.expanded }
+        try #require(open(instance) == true && open(other) == true)
+
+        let close = SidebarOpenChange.folder(profile: p.id, id: folder, open: false)
+        other.absorbOpen(close, in: lib.library)
+        instance.applyOpen(close, in: lib.library)
+        lib.setOpen(close)
+        #expect(open(instance) == false)
+        #expect(open(other) == true)
+        #expect(lib.library.profiles.first?.folder(folder)?.expanded == false, "a new window starts as the last click left it")
+
+        // The command line opens it: every window follows.
+        lib.change(profile: p.id) { $0.setExpanded(folder, true) }
+        #expect(open(instance) == true)
+        #expect(open(other) == true)
+    }
+
     /// A drag of the edge changes the sidebar's width many times a second:
     /// only the edge's own view, which says the width to VoiceOver, is told.
     @Test func aNewWidthRedrawsOnlyTheEdge() throws {
