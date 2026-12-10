@@ -308,6 +308,10 @@ final class TabsModel: ObservableObject {
     }
 
     private func answered(command: String, ok: Bool, tab: Int?) {
+        if let r = reopening.removeValue(forKey: command), ok, let tab {
+            reopened[r.step, default: []].append(tab)
+            try? r.store.reopened(reopened[r.step] ?? [], in: r.step)
+        }
         if let top = toTop.removeValue(forKey: command) {
             if ok, let tab { hub?.send(.move(tab, to: top.index), to: top.socketPath) }
             return
@@ -403,6 +407,21 @@ final class TabsModel: ObservableObject {
         hub?.send(cmd, to: s.socketPath)
     }
 
+    /// Opens a closed tab's page again for Undo, behind the tab you are on,
+    /// and puts it back at `index`. The browser's answer names the tab, which
+    /// the step keeps for Redo to close (`SidebarStore.reopened`).
+    func reopen(_ url: String, in s: BrowserSession, windowId: Int?, at index: Int?, for step: UUID, store: SidebarStore) {
+        let cmd = Command.openInBackground(url, windowId: windowId)
+        if let index, s.can(.move) { toTop[cmd.id] = (s.socketPath, max(0, index)) }
+        reopening[cmd.id] = (step, store)
+        hub?.send(cmd, to: s.socketPath)
+    }
+
+    /// Undo's opens waiting for their tab: the step, and the tabs it opened so far.
+    private var reopening: [String: (step: UUID, store: SidebarStore)] = [:]
+    /// Starts afresh each time Undo opens a step's tabs, so Redo closes only those.
+    var reopened: [UUID: [Int]] = [:]
+
     /// Opens waiting for their tab, to move it where it belongs: the New Tab
     /// field's to the top (#39), an unsaved link's to where it was dropped.
     private var toTop: [String: (socketPath: String, index: Int)] = [:]
@@ -429,7 +448,7 @@ final class TabsModel: ObservableObject {
         return cmd.id
     }
     func activate(_ tab: BrowserTab, in s: BrowserSession) { hub?.send(.activate(tab.id), to: s.socketPath) }
-    func close(_ tab: BrowserTab, in s: BrowserSession) { hub?.send(.close(tab.id), to: s.socketPath) }
+    func close(_ tab: BrowserTab, in s: BrowserSession) { close([tab], in: s) }
 
     /// The host binary inside the running app (Contents/Helpers), or next to the
     /// executable for `swift run`.

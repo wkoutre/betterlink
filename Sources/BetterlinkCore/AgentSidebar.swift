@@ -213,7 +213,7 @@ extension Agent {
     static func edit(_ input: [String: Any], _ env: AgentEnvironment,
                      _ change: (inout SidebarLibrary, UUID) throws -> Void) throws -> AgentResponse {
         var id: UUID?
-        let lib = try SidebarStore(folder: env.folder).update { lib in
+        let lib = try SidebarStore(folder: env.folder).update(recording: nil) { lib in
             let p = try sidebarProfile(input, lib)
             id = p.id
             let before = lib
@@ -254,7 +254,7 @@ extension Agent {
     static func profilesAddSidebar(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
         guard let name = try nonEmpty(input, "name") else { throw fail("Give name: the new Sidebar Profile's name.") }
         var made: SidebarProfile?
-        _ = try SidebarStore(folder: env.folder).update { lib in
+        _ = try SidebarStore(folder: env.folder).update(recording: nil) { lib in
             if let problem = lib.nameProblem(name) { throw fail(problem) }
             let before = lib
             made = lib.addProfile(named: name)
@@ -308,7 +308,7 @@ extension Agent {
     static func profilesRemoveSidebar(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
         guard try nonEmpty(input, "profile") != nil else { throw fail("Give profile: which Sidebar Profile to delete.") }
         var removed = ""
-        _ = try SidebarStore(folder: env.folder).update { lib in
+        _ = try SidebarStore(folder: env.folder).update(recording: nil) { lib in
             let p = try sidebarProfile(input, lib)
             guard lib.profiles.count > 1 else { throw fail("\"\(p.name)\" is the only Sidebar Profile; there must be one.") }
             removed = p.name
@@ -336,7 +336,7 @@ extension Agent {
 
     static func unassign(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
         let ref = try browserProfile(input, env)
-        _ = try SidebarStore(folder: env.folder).update { lib in
+        _ = try SidebarStore(folder: env.folder).update(recording: nil) { lib in
             for i in lib.profiles.indices { lib.profiles[i].browserProfiles.removeAll { $0 == ref } }
         }
         return .success(["browser": ref.browser, "browserProfile": ref.directory,
@@ -588,7 +588,7 @@ extension Agent {
             var made: [UUID] = []
             var suggested: [(profile: UUID, ref: ProfileRef)] = []
             var before: [String] = []
-            let lib = try SidebarStore(folder: env.folder).update { lib in
+            let lib = try SidebarStore(folder: env.folder).update(recording: nil) { lib in
                 let earlier = lib.importedBefore(spaces)
                 before = earlier.map(\.name)
                 made = lib.addProfiles(spaces, replacing: replacing)

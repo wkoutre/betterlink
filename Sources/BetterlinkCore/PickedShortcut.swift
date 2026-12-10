@@ -9,7 +9,8 @@ import Foundation
 /// one of the browser's Command shortcuts (⌘D) is a choice a person makes;
 /// Tab Above and Tab Below start as ⌘↑ and ⌘↓, because moving through the
 /// sidebar's list is what a person with the sidebar expects those keys to
-/// do. Stored per Mac.
+/// do. Undo and Redo start as ⌃⌥Z and ⌃⌥⇧Z, keys browsers leave free.
+/// Stored per Mac.
 public struct PickedShortcut: Hashable, Sendable {
     /// The UserDefaults key, also the name `betterlink sidebar settings` uses.
     public let name: String
@@ -31,7 +32,15 @@ public struct PickedShortcut: Hashable, Sendable {
     /// The open tab below the one you are on, as the sidebar lists them (⌘↓).
     public static let tabBelow = PickedShortcut(name: "tabBelowShortcut", does: "Tab Below",
                                                 standard: Shortcut(keyCode: 125, modifiers: Shortcut.command, key: "↓"))
-    public static let all: [PickedShortcut] = [.saveTab, .recentBack, .recentForward, .tabAbove, .tabBelow]
+    /// Undo for the sidebar's last step (`SidebarHistory`) with the browser
+    /// in front (⌃⌥Z): ⌘Z there is the browser's, so it is ⌘Z only while the
+    /// sidebar itself has the keyboard.
+    public static let undo = PickedShortcut(name: "undoShortcut", does: "Undo in the Sidebar",
+                                            standard: Shortcut(keyCode: 6, modifiers: Shortcut.control | Shortcut.option, key: "Z"))
+    /// Redo of the step Undo took back (⌃⌥⇧Z).
+    public static let redo = PickedShortcut(name: "redoShortcut", does: "Redo in the Sidebar",
+                                            standard: Shortcut(keyCode: 6, modifiers: Shortcut.control | Shortcut.option | Shortcut.shift, key: "Z"))
+    public static let all: [PickedShortcut] = [.saveTab, .recentBack, .recentForward, .tabAbove, .tabBelow, .undo, .redo]
 
     public static func == (a: PickedShortcut, b: PickedShortcut) -> Bool { a.name == b.name }
     public func hash(into h: inout Hasher) { h.combine(name) }

@@ -17,6 +17,7 @@ extension AgentCommand {
         "tabs.group", "tabs.ungroup", "tabs.group-set", "tabs.group-close", "tabs.group-save",
         "tabs.extension", "tabs.helper.list", "tabs.helper.set",
         "sidebar.settings.get", "sidebar.settings.set",
+        "sidebar.undo", "sidebar.redo", "sidebar.history",
     ]
 
     static func runTabCommand(_ command: String, _ input: [String: Any]) -> Data {
@@ -25,8 +26,10 @@ extension AgentCommand {
         if command == "tabs.extension" { return tabsExtension(input) }
         if command == "tabs.helper.list" { return AgentResponseJSON.success(["browsers": tabHelpers()]) }
         if command == "tabs.helper.set" { return setTabHelper(input) }
+        if command == "sidebar.history" { return sidebarHistory() }
+        if command == "sidebar.undo" || command == "sidebar.redo" { return sidebarTurn(forward: command == "sidebar.redo") }
         let acks = Acks()
-        let hub = SyncHub(onLine: { _, m in if m.type == "ack", let id = m.id { acks.record(id, ok: m.ok == true, error: m.error) } },
+        let hub = SyncHub(onLine: { _, m in if m.type == "ack", let id = m.id { acks.record(id, ok: m.ok == true, error: m.error, tab: m.tabId) } },
                           onChange: { _ in })
         hub.start()
         let sessions = waitForSessions(hub)
@@ -47,11 +50,85 @@ extension AgentCommand {
 
     struct TabError: Error { let message: String }
 
+    // MARK: Undo and Redo (`SidebarHistory`)
+
+    /// `sidebar history`: what Undo and Redo would do, the next one first.
+    static func sidebarHistory() -> Data {
+        let h = SidebarStore(folder: SettingsFolder.resolve()).history()
+        func describe(_ s: SidebarHistory.Step) -> [String: Any] {
+            ["label": s.label, "at": ISO8601DateFormatter().string(from: s.at), "kind": s.tabs == nil ? "saved" : "tabs"]
+        }
+        return AgentResponseJSON.success(["undo": h.undo.reversed().map(describe), "redo": h.redo.reversed().map(describe)])
+    }
+
+    /// `sidebar undo` and `sidebar redo`: what ⌘Z and ⇧⌘Z do in the sidebar.
+    /// Saved rows change in sidebar.json (the app shows it at once); closed
+    /// tabs open again, or close again, through their browser's Tabs extension.
+    static func sidebarTurn(forward: Bool) -> Data {
+        let store = SidebarStore(folder: SettingsFolder.resolve())
+        let access = ProLicense.current()
+        do {
+            switch try store.turn(forward: forward, allowed: { before, after in
+                if let refusal = ProLicense.editProblem(before: before, after: after, access: access) { throw TabError(message: refusal) }
+            }) {
+            case .none:
+                return AgentResponseJSON.success([forward ? "redone" : "undone": NSNull(), "message": forward ? "Nothing to redo." : "Nothing to undo."])
+            case .library(let step, _, _):
+                return AgentResponseJSON.success([forward ? "redone" : "undone": step.label])
+            case .tabs(let step):
+                try turnTabs(step, forward: forward, store: store)
+                return AgentResponseJSON.success([forward ? "redone" : "undone": step.label])
+            }
+        } catch let e as TabError {
+            return AgentResponseJSON.failure(e.message)
+        } catch {
+            return AgentResponseJSON.failure(error.localizedDescription)
+        }
+    }
+
+    /// Opens again (or closes again) the tabs of a step, as the app's
+    /// `TabsModel.turn` does, over the extension's socket.
+    private static func turnTabs(_ step: SidebarHistory.Step, forward: Bool, store: SidebarStore) throws {
+        guard let closed = step.tabs else { return }
+        let acks = Acks()
+        let hub = SyncHub(onLine: { _, m in if m.type == "ack", let id = m.id { acks.record(id, ok: m.ok == true, error: m.error, tab: m.tabId) } },
+                          onChange: { _ in })
+        hub.start()
+        // The browser profile: its extension's id, which stays the same across restarts (SidebarHoldsModel.key).
+        guard let s = waitForSessions(hub).first(where: { ($0.instance.flatMap { $0.isEmpty ? nil : $0 } ?? $0.id) == closed.browser }) else {
+            throw TabError(message: "The browser those tabs were in isn't open with the Tabs extension.")
+        }
+        if forward {
+            let ids = Set(closed.reopened ?? [])
+            let open = s.store.orderedWindows.flatMap(\.tabs).map(\.id).filter { ids.contains($0) }
+            guard !open.isEmpty else { throw TabError(message: "The tabs Undo opened are closed already.") }
+            if s.can(.closeMany) { hub.send(.close(open), to: s.socketPath) } else { for id in open { hub.send(.close(id), to: s.socketPath) } }
+            Thread.sleep(forTimeInterval: 0.3)
+            return
+        }
+        let window = closed.windowId.flatMap { s.store.entry($0) == nil ? nil : $0 }
+        var made: [Int] = []
+        for t in closed.tabs.sorted(by: { $0.index < $1.index }) {
+            let cmd = Command.openInBackground(t.url, windowId: window)
+            hub.send(cmd, to: s.socketPath)
+            guard acks.wait(cmd.id, seconds: 3)?.ok == true, let tab = acks.tab(cmd.id) else { continue }
+            made.append(tab)
+            if window != nil, s.can(.move) { hub.send(.move(tab, to: t.index), to: s.socketPath) }
+        }
+        try? store.reopened(made, in: step.id)
+        Thread.sleep(forTimeInterval: 0.3)
+    }
+
     /// The browsers' answers to this run's commands, by command id.
     final class Acks: @unchecked Sendable {
         private let lock = NSLock()
         private var answers: [String: (ok: Bool, error: String?)] = [:]
-        func record(_ id: String, ok: Bool, error: String?) { lock.withLock { answers[id] = (ok, error) } }
+        private var tabs: [String: Int] = [:]
+        func record(_ id: String, ok: Bool, error: String?, tab: Int? = nil) {
+            lock.withLock { answers[id] = (ok, error); if let tab { tabs[id] = tab } }
+        }
+        /// The tab a command made, once its answer came.
+        func tab(_ id: String) -> Int? { lock.withLock { tabs[id] } }
         /// Waits for `id`'s answer, at most `seconds`.
         func wait(_ id: String, seconds: Double) -> (ok: Bool, error: String?)? {
             let deadline = Date().addingTimeInterval(seconds)
@@ -727,6 +804,9 @@ extension AgentCommand {
             // The open tab above or below in the sidebar's order: ⌘↑ and ⌘↓ until changed.
             "tabAboveShortcut": PickedShortcut.tabAbove.load(d)?.display ?? "none",
             "tabBelowShortcut": PickedShortcut.tabBelow.load(d)?.display ?? "none",
+            // Undo and Redo in the sidebar with the browser in front: ⌃⌥Z and ⌃⌥⇧Z until changed.
+            "undoShortcut": PickedShortcut.undo.load(d)?.display ?? "none",
+            "redoShortcut": PickedShortcut.redo.load(d)?.display ?? "none",
             // False: this macOS no longer says which browser window is which, and no window gets a sidebar.
             "canTellWindowsApart": AXWindow.numbersWindows,
             // False: betterlink can't read a window's corner radius on this Mac (its macOS wasn't checked,
@@ -829,7 +909,7 @@ extension AgentCommand {
         }
         if enabled == nil, shown == nil, take == nil, peek == nil, first == nil, reuse == nil, side == nil, width == nil, browsers == nil, toggle == nil, find == nil, favorites == nil,
            !pickedGiven {
-            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut, tabAboveShortcut, tabBelowShortcut.")
+            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut, tabAboveShortcut, tabBelowShortcut, undoShortcut, redoShortcut.")
         }
         toggle?.save(d, key: "sidebar.shortcut")
         find?.save(d, key: "sidebar.findShortcut")

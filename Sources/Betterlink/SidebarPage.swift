@@ -176,6 +176,10 @@ struct SidebarPage: View {
                                       note: "Goes to the open tab above the one you are on, in the sidebar's order rather than the browser's. From the top it goes to the bottom.")
                     PickedShortcutRow(sidebar: sidebar, which: .tabBelow, label: "Tab Below",
                                       note: "Goes to the open tab below, in the sidebar's order. From the bottom it goes to the top.")
+                    PickedShortcutRow(sidebar: sidebar, which: .undo, label: "Undo",
+                                      note: "Takes back the last thing done in the sidebar, such as a move, a removal or tabs closed. ⌘Z does it too while the sidebar has the keyboard.")
+                    PickedShortcutRow(sidebar: sidebar, which: .redo, label: "Redo",
+                                      note: "Does again what Undo took back. ⇧⌘Z does it too while the sidebar has the keyboard.")
                 }
             }
         } header: {

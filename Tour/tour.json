@@ -522,6 +522,13 @@
           "title": "Move up and down the sidebar's tabs",
           "body": "While a browser window with its sidebar showing is in front, ⌘↑ goes to the open tab above the one you are on and ⌘↓ to the one below, in the sidebar's order rather than the browser's. Tabs a closed folder or collapsed group hides are skipped, and the ends wrap around. Pick other keys, or none, on the Sidebar page.",
           "cli": "betterlink sidebar settings set --tabAboveShortcut cmd+up --tabBelowShortcut cmd+down"
+        },
+        {
+          "id": "sidebar-undo",
+          "revision": 1,
+          "title": "Undo what you did in the sidebar",
+          "body": "After you pick rows in the sidebar, ⌘Z takes back the last thing done there, such as a move, a removal or tabs closed, and ⇧⌘Z does it again. With the browser in front, ⌃⌥Z and ⌃⌥⇧Z do the same from anywhere, or keys you pick on the Sidebar page.",
+          "cli": "betterlink sidebar undo"
         }
       ]
     },

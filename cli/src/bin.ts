@@ -504,6 +504,16 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         .describe(
           'Tab Below: the open tab below, in the sidebar\'s order, wrapping at the bottom. Command or Control with a key ("cmd+down", the default), or "none"',
         ),
+      undoShortcut: z
+        .string()
+        .optional()
+        .describe(
+          'Undo in the sidebar while a browser window with a sidebar is in front (⌘Z works while the sidebar has the keyboard). Command or Control with a key ("ctrl+opt+z", the default), or "none"',
+        ),
+      redoShortcut: z
+        .string()
+        .optional()
+        .describe('Redo in the sidebar, as undoShortcut. Command or Control with a key ("ctrl+opt+shift+z", the default), or "none"'),
     }),
     run: (c) => {
       const o = c.options
@@ -525,6 +535,8 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         recentForwardShortcut: o.recentForwardShortcut,
         tabAboveShortcut: o.tabAboveShortcut,
         tabBelowShortcut: o.tabBelowShortcut,
+        undoShortcut: o.undoShortcut,
+        redoShortcut: o.redoShortcut,
       })
     },
   })
@@ -593,6 +605,19 @@ const sidebar = Cli.create('sidebar', {
     args: z.object({ id: z.string().describe('Folder id from sidebar list') }),
     options: z.object(sidebarProfileOption),
     run: (c) => core('sidebar.folders.open', { id: c.args.id, profile: c.options.profile }),
+  })
+  .command('undo', {
+    description:
+      "Undo the last thing done in the sidebar or by these commands (a move, a removal, a rename, tabs the sidebar closed), as ⌘Z in the sidebar does",
+    run: () => core('sidebar.undo', {}),
+  })
+  .command('redo', {
+    description: 'Do again what undo took back, as ⇧⌘Z in the sidebar does',
+    run: () => core('sidebar.redo', {}),
+  })
+  .command('history', {
+    description: 'What undo and redo would do, the next one first',
+    run: () => core('sidebar.history', {}),
   })
   .command('close-folder-tabs', {
     description: "Close the open tabs of a folder's saved links; the links stay saved (the folder's Close All Tabs)",
