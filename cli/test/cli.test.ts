@@ -62,6 +62,25 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     }
   })
 
+  test('undoes and redoes sidebar changes, its own and in order', () => {
+    const d = home()
+    const folder = run(d, 'sidebar', 'add-folder', '--name', 'Docs').json.id as string
+    expect(run(d, 'sidebar', 'add-link', '--url', 'https://example.com/a', '--title', 'A', '--to', folder).code).toBe(0)
+    const items = () => run(d, 'sidebar', 'list').json[0].items
+    expect(run(d, 'sidebar', 'remove', folder, '--withContents').code).toBe(0)
+    expect(items()).toEqual([])
+    expect(run(d, 'sidebar', 'history').json.undo[0].label).toBe('Remove \u201cDocs\u201d')
+    expect(run(d, 'sidebar', 'undo').json.undone).toBe('Remove \u201cDocs\u201d')
+    expect(items()[0].items[0].url).toBe('https://example.com/a')
+    expect(run(d, 'sidebar', 'redo').json.redone).toBe('Remove \u201cDocs\u201d')
+    expect(items()).toEqual([])
+    expect(run(d, 'sidebar', 'redo').json.message).toBe('Nothing to redo.')
+    // Undo again, and once more: the link comes out of the folder, then the folder goes.
+    run(d, 'sidebar', 'undo')
+    expect(run(d, 'sidebar', 'undo').json.undone).toBe('Save \u201cA\u201d')
+    expect(items()[0].items).toEqual([])
+  })
+
   test('gives a folder an icon, shows it in the listing, and clears it', () => {
     const d = home()
     const folder = run(d, 'sidebar', 'add-folder', '--name', 'Docs').json.id as string

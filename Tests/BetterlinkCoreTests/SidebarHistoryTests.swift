@@ -1,0 +1,152 @@
+import Foundation
+import Testing
+@testable import BetterlinkCore
+
+@Suite struct SidebarHistoryTests {
+    struct Setup {
+        var lib: SidebarLibrary
+        var profile: UUID
+        var docs: UUID
+        var a: SavedLink, b: SavedLink, c: SavedLink
+    }
+
+    func setup() -> Setup {
+        var p = SidebarProfile(name: "Work")
+        let docs = p.addFolder("Docs")
+        let a = SavedLink(title: "A", url: "https://a.example"), b = SavedLink(title: "B", url: "https://b.example")
+        let c = SavedLink(title: "C", url: "https://c.example")
+        p.addLink(a, in: docs)
+        p.addLink(b)
+        p.addLink(c)
+        return Setup(lib: SidebarLibrary(profiles: [p]), profile: p.id, docs: docs, a: a, b: b, c: c)
+    }
+
+    func label(_ s: Setup, _ change: (inout SidebarProfile) -> Void) -> String? {
+        var after = s.lib
+        after.update(s.profile, change)
+        var h = SidebarHistory()
+        h.record(from: s.lib, to: after)
+        return h.undo.last?.label
+    }
+
+    @Test func namesWhatWasDone() {
+        let s = setup()
+        #expect(label(s) { $0.place(s.c.id, at: .items(parent: nil, index: 0)) } == "Move \u{201C}C\u{201D}")
+        #expect(label(s) { $0.place(s.b.id, at: .items(parent: s.docs, index: 0)) } == "Move \u{201C}B\u{201D}")
+        #expect(label(s) { $0.place([s.b.id, s.c.id], at: .favorites(0)) } == "Move 2 Items")
+        #expect(label(s) { $0.take(s.docs) } == "Remove \u{201C}Docs\u{201D}", "what was in the folder went with it")
+        #expect(label(s) { _ = $0.take([s.b.id, s.c.id]) } == "Remove 2 Items")
+        #expect(label(s) { $0.addLink(SavedLink(title: "New", url: "https://new.example")) } == "Save \u{201C}New\u{201D}")
+        #expect(label(s) { _ = $0.addFolder("Inbox") } == "New Folder \u{201C}Inbox\u{201D}")
+        #expect(label(s) { $0.rename(s.docs, to: "Papers") } == "Rename \u{201C}Papers\u{201D}")
+        #expect(label(s) { $0.name = "Home" } == "Rename Sidebar Profile \u{201C}Home\u{201D}")
+    }
+
+    @Test func openingAFolderIsNotAStep() {
+        let s = setup()
+        #expect(label(s) { $0.toggleExpanded(s.docs) } == nil)
+    }
+
+    @Test func undoAndRedoGoBackAndForth() throws {
+        let s = setup()
+        var after = s.lib
+        after.update(s.profile) { _ = $0.take([s.b.id]) }
+        var h = SidebarHistory()
+        h.record(from: s.lib, to: after)
+        let step = try #require(h.undo.last)
+        let undone = try SidebarHistory.apply(step, forward: false, to: after)
+        #expect(undone == s.lib)
+        #expect(try SidebarHistory.apply(step, forward: true, to: undone) == after)
+    }
+
+    /// Undo puts back the rows, not the folders' open or closed state.
+    @Test func foldersStayAsTheyAreNow() throws {
+        let s = setup()
+        var after = s.lib
+        after.update(s.profile) { _ = $0.take([s.c.id]) }
+        var h = SidebarHistory()
+        h.record(from: s.lib, to: after)
+        after.update(s.profile) { $0.toggleExpanded(s.docs) }
+        let undone = try SidebarHistory.apply(h.undo[0], forward: false, to: after)
+        #expect(undone.profiles[0].folder(s.docs)?.expanded == false)
+        #expect(undone.profiles[0].savedLink(s.c.id) != nil)
+    }
+
+    /// Another Mac changed the same Sidebar Profile since: refused, nothing changes.
+    @Test func aChangeMadeSinceIsNotUndone() {
+        let s = setup()
+        var after = s.lib
+        after.update(s.profile) { _ = $0.take([s.c.id]) }
+        var h = SidebarHistory()
+        h.record(from: s.lib, to: after)
+        var synced = after
+        synced.update(s.profile) { $0.rename(s.docs, to: "From the laptop") }
+        #expect(throws: SidebarHistory.Conflict.self) { try SidebarHistory.apply(h.undo[0], forward: false, to: synced) }
+    }
+
+    @Test func addingAndRemovingAProfileUndo() throws {
+        let s = setup()
+        var after = s.lib
+        _ = after.addProfile(named: "Home")
+        var h = SidebarHistory()
+        h.record(from: s.lib, to: after)
+        #expect(h.undo[0].label == "Add Sidebar Profile \u{201C}Home\u{201D}")
+        #expect(try SidebarHistory.apply(h.undo[0], forward: false, to: after) == s.lib)
+        #expect(try SidebarHistory.apply(h.undo[0], forward: true, to: s.lib) == after)
+    }
+
+    @Test func aNewStepClearsRedoAndOldStepsFallOff() {
+        var h = SidebarHistory()
+        for i in 0..<(SidebarHistory.limit + 5) { h.push(.init(label: "\(i)")) }
+        #expect(h.undo.count == SidebarHistory.limit)
+        #expect(h.undo.first?.label == "5")
+        h.redo = [.init(label: "undone")]
+        h.push(.init(label: "new"))
+        #expect(h.redo.isEmpty)
+    }
+
+    @Test func longestCommonRun() {
+        let ids = (0..<5).map { _ in UUID() }
+        #expect(SidebarHistory.longestCommon(ids, [ids[4]] + ids.prefix(4)) == Array(ids.prefix(4)))
+    }
+
+    // MARK: On disk
+
+    func folder() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("history-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return dir
+    }
+
+    @Test func theStoreRecordsUndoesAndRedoes() throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SidebarStore(file: dir.appendingPathComponent("sidebar.json"))
+        let s = setup()
+        try store.update(recording: nil) { $0 = s.lib }
+        try store.update(recording: "Unsave \u{201C}C\u{201D}") { $0.update(s.profile) { _ = $0.take([s.c.id]) } }
+        #expect(store.history().undo.last?.label == "Unsave \u{201C}C\u{201D}")
+
+        guard case .library(let step, let lib, _) = try store.turn(forward: false) else { Issue.record("no undo"); return }
+        #expect(step.label == "Unsave \u{201C}C\u{201D}")
+        #expect(lib.profiles[0].savedLink(s.c.id) != nil)
+        #expect(try store.load() == lib)
+        #expect(store.history().redo.count == 1)
+
+        guard case .library(_, let again, _) = try store.turn(forward: true) else { Issue.record("no redo"); return }
+        #expect(again.profiles[0].savedLink(s.c.id) == nil)
+    }
+
+    @Test func closedTabsAreAStepTheCallerReopens() throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SidebarStore(file: dir.appendingPathComponent("sidebar.json"))
+        let closed = SidebarHistory.ClosedTabs(browser: "ext", windowId: 4, tabs: [.init(url: "https://x.example", title: "X", index: 2)])
+        try store.record(closed: closed, label: "Close \u{201C}X\u{201D}")
+        guard case .tabs(let step) = try store.turn(forward: false) else { Issue.record("no undo"); return }
+        try store.reopened([77], in: step.id)
+        guard case .tabs(let redo) = try store.turn(forward: true) else { Issue.record("no redo"); return }
+        #expect(redo.tabs?.reopened == [77])
+        guard case .none = try store.turn(forward: true) else { Issue.record("nothing left"); return }
+    }
+}

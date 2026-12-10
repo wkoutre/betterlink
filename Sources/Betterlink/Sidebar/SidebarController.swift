@@ -96,7 +96,7 @@ final class SidebarController: ObservableObject {
     /// One for each of the first nine Favorites, numbered 3 to 11.
     private let favoriteHotKeys = (0..<FavoriteShortcuts.count).map { SidebarHotKey(number: UInt32(3 + $0)) }
     private let peek = SidebarPeekWatcher()
-    /// The picked shortcuts, after the Favorites' 3 to 11: 12, 13 and 14.
+    /// The picked shortcuts, after the Favorites' 3 to 11: 12 on.
     private let pickedHotKeys: [PickedShortcut: SidebarHotKey] = Dictionary(uniqueKeysWithValues:
         PickedShortcut.all.enumerated().map { ($1, SidebarHotKey(number: UInt32(12 + $0))) })
     /// The tabs each browser profile had in front lately, by session.
@@ -149,6 +149,8 @@ final class SidebarController: ObservableObject {
         pickedHotKeys[.recentForward]?.onPress = { [weak self] in self?.stepRecent(back: false) }
         pickedHotKeys[.tabAbove]?.onPress = { [weak self] in self?.stepInSidebar(by: -1) }
         pickedHotKeys[.tabBelow]?.onPress = { [weak self] in self?.stepInSidebar(by: 1) }
+        pickedHotKeys[.undo]?.onPress = { [weak self] in self?.undo(forward: false) }
+        pickedHotKeys[.redo]?.onPress = { [weak self] in self?.undo(forward: true) }
         tokens.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                              object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.screensChangedAt = Date() }
@@ -288,6 +290,13 @@ final class SidebarController: ObservableObject {
         updatePickedKeys()
     }
 
+    /// The Undo and Redo shortcuts: the sidebar's last step, taken back or
+    /// done again, as ⌘Z does in the sidebar. A beep when there is nothing.
+    private func undo(forward: Bool) {
+        let done = SidebarLibraryModel.shared.turn(forward: forward)
+        if done.step == nil || done.problem != nil { NSSound.beep() }
+    }
+
     /// The picked shortcuts: each registered while an attached browser is in
     /// front, unless another sidebar shortcut has its keys.
     private func updatePickedKeys() {
@@ -369,7 +378,7 @@ final class SidebarController: ObservableObject {
         guard !f.profile.favoritesFull else { NSSound.beep(); return }
         let link = SidebarView.saved(i.current(tab), name: i.name(of: tab))
         let lib = SidebarLibraryModel.shared
-        lib.change(profile: f.profile.id) { $0.addFavorite(link) }
+        lib.change(profile: f.profile.id, undoable: true) { $0.addFavorite(link) }
         if lib.library.allLinkIDs.contains(link.id) { SidebarHoldsModel.shared.hold(tab, for: link.id, in: f.match.session) }
     }
 

@@ -45,14 +45,64 @@ extension TabsModel {
         send(.navigate(tab.id, to: url), to: s)
     }
 
-    /// Closes several tabs: in one command when the extension can, else one by one.
+    /// Closes several tabs: in one command when the extension can, else one
+    /// by one. Every close the sidebar makes comes here, and Undo opens them
+    /// again (`SidebarHistory`).
     func close(_ list: [BrowserTab], in s: BrowserSession) {
         guard !list.isEmpty else { return }
+        remember(closing: list, in: s)
+        send(closing: list.map(\.id), in: s)
+    }
+
+    /// Closes tabs by id, recording nothing (Redo of tabs Undo opened).
+    func send(closing ids: [Int], in s: BrowserSession) {
+        guard !ids.isEmpty else { return }
         if s.can(.closeMany) {
-            send(.close(list.map(\.id)), to: s)
+            send(.close(ids), to: s)
         } else {
-            for t in list { close(t, in: s) }
+            for id in ids { send(.close(id), to: s) }
         }
+    }
+
+    /// Writes the tabs about to close into the sidebar's history, named as a
+    /// menu would say it: Close “Inbox”, Close 3 Tabs. Not from a private
+    /// window (the history is a file), and only pages a tab can open again.
+    private func remember(closing list: [BrowserTab], in s: BrowserSession) {
+        let kept = list.filter { !SidebarHoldsModel.isPrivate(windowId: $0.windowId, in: s) && Self.reopenable($0.url) }
+        guard !kept.isEmpty else { return }
+        let tabs = kept.sorted { $0.index < $1.index }.map { SidebarHistory.ClosedTab(url: $0.url, title: $0.title, index: $0.index) }
+        let label = kept.count == 1 ? "Close \u{201C}\(kept[0].title.isEmpty ? kept[0].url : kept[0].title)\u{201D}" : "Close \(kept.count) Tabs"
+        SidebarLibraryModel.shared.record(closed: .init(browser: SidebarHoldsModel.key(s), windowId: kept[0].windowId, tabs: tabs), label: label)
+    }
+
+    /// The pages the Tabs extension opens (its OPENABLE).
+    static func reopenable(_ url: String) -> Bool {
+        let l = url.lowercased()
+        return ["http://", "https://", "chrome:", "about:", "file:"].contains { l.hasPrefix($0) }
+    }
+
+    /// Undo (or Redo, `forward`) of tabs the sidebar closed: opens each again
+    /// where it was, behind the tab you are on, or closes again those Undo
+    /// opened. Says why when it can't.
+    func turn(_ step: SidebarHistory.Step, forward: Bool, store: SidebarStore) -> String? {
+        guard let closed = step.tabs else { return nil }
+        guard let s = sessions.first(where: { SidebarHoldsModel.key($0) == closed.browser }) else {
+            return "The browser those tabs were in isn't open with the Tabs extension."
+        }
+        if forward {
+            let ids = Set(closed.reopened ?? [])
+            let open = s.store.orderedWindows.flatMap(\.tabs).map(\.id).filter { ids.contains($0) }
+            guard !open.isEmpty else { return "The tabs Undo opened are closed already." }
+            send(closing: open, in: s)
+            return nil
+        }
+        // In their own window when it is still open, else the browser's front one.
+        let window = closed.windowId.flatMap { s.store.entry($0) == nil ? nil : $0 }
+        reopened[step.id] = []
+        for t in closed.tabs.sorted(by: { $0.index < $1.index }) {
+            reopen(t.url, in: s, windowId: window, at: window == nil ? nil : t.index, for: step.id, store: store)
+        }
+        return nil
     }
 
     // MARK: Tab groups (#34). The browser is the one place they live: each

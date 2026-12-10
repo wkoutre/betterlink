@@ -16,6 +16,9 @@ final class SidebarLibraryModel: ObservableObject {
     static let shared = SidebarLibraryModel()
 
     @Published private(set) var library = SidebarLibrary.starter
+    /// What Undo and Redo would do (sidebar-history.json), for their menus,
+    /// the Undo bar and the shortcuts. The command line's changes are in it too.
+    @Published private(set) var history = SidebarHistory()
     /// Why the last load or save failed, for the Sidebar page.
     @Published private(set) var problem: String?
     private var store = SidebarStore(folder: SettingsFolder.resolve())
@@ -43,6 +46,7 @@ final class SidebarLibraryModel: ObservableObject {
             store = SidebarStore(folder: folder)
             seen = nil
         }
+        readHistory()
         let now = FileSignature.of(store.file)
         if now != nil, now == seen, problem == nil { return }
         PerfTrace.span("library reload") {
@@ -62,12 +66,21 @@ final class SidebarLibraryModel: ObservableObject {
         PerfTrace.published()
     }
 
+    /// Reads the history again, publishing it only when it changed.
+    private func readHistory() {
+        let h = store.history()
+        if h != history { history = h }
+    }
+
     /// Makes a change a person asked for. One Standard can't make
     /// (`ProLicense.editProblem`) is refused and nothing is written. Returns
     /// why it failed, or nil when it was saved. `allowingNewProfiles`: an
-    /// import, which may add Sidebar Profiles past the third.
+    /// import, which may add Sidebar Profiles past the third. `undoable`: a
+    /// change made in the sidebar, which Undo can take back (`SidebarHistory`),
+    /// named `label` or after what changed.
     @discardableResult
-    func change(allowingNewProfiles: Bool = false, _ body: (inout SidebarLibrary) -> Void) -> String? {
+    func change(allowingNewProfiles: Bool = false, undoable: Bool = false, label: String? = nil,
+                _ body: (inout SidebarLibrary) -> Void) -> String? {
         // Nothing of an earlier click is on its way to the file any more, and
         // what still waits is written with this edit, before it.
         finishWriting()
@@ -75,7 +88,7 @@ final class SidebarLibraryModel: ObservableObject {
         let access = ProModel.shared.access
         do {
             let saved = try PerfTrace.span("store.update") {
-                try store.change { library in
+                let edit: (inout SidebarLibrary) throws -> Void = { library in
                     unsaved.apply(to: &library)
                     let before = library
                     body(&library)
@@ -84,7 +97,9 @@ final class SidebarLibraryModel: ObservableObject {
                         throw ProRefusal(message: refusal)
                     }
                 }
+                return undoable ? try store.change(recording: label, edit) : try store.change(edit)
             }
+            if undoable { readHistory() }
             waiting = SidebarOpenChanges()
             seen = saved.after
             problem = nil
@@ -97,8 +112,49 @@ final class SidebarLibraryModel: ObservableObject {
     }
 
     @discardableResult
-    func change(profile id: UUID, _ body: (inout SidebarProfile) -> Void) -> String? {
-        change { $0.update(id, body) }
+    func change(profile id: UUID, undoable: Bool = false, label: String? = nil, _ body: (inout SidebarProfile) -> Void) -> String? {
+        change(undoable: undoable, label: label) { $0.update(id, body) }
+    }
+
+    /// What Undo or Redo did: the step, or why it couldn't.
+    struct Turned {
+        var step: SidebarHistory.Step?
+        var problem: String?
+    }
+
+    /// Undoes the last thing done in the sidebar (`forward`: does again the
+    /// last thing undone), whether the sidebar or `betterlink sidebar` did it.
+    /// Saved rows change in the file and on screen; closed tabs open again
+    /// (or close again) through their browser (`TabsModel.turn`).
+    @discardableResult
+    func turn(forward: Bool) -> Turned {
+        // Folders opened or closed a moment ago are in the file first.
+        flush()
+        let access = ProModel.shared.access
+        defer { readHistory() }
+        do {
+            switch try store.turn(forward: forward, allowed: { before, after in
+                if let refusal = ProLicense.editProblem(before: before, after: after, access: access) { throw ProRefusal(message: refusal) }
+            }) {
+            case .none:
+                return Turned()
+            case .library(let step, _, let saved):
+                seen = saved.after
+                problem = nil
+                show(saved.library)
+                return Turned(step: step)
+            case .tabs(let step):
+                return Turned(step: step, problem: TabsModel.shared.turn(step, forward: forward, store: store))
+            }
+        } catch {
+            return Turned(problem: error.localizedDescription)
+        }
+    }
+
+    /// Records tabs the sidebar closed, for Undo.
+    func record(closed: SidebarHistory.ClosedTabs, label: String) {
+        try? store.record(closed: closed, label: label)
+        readHistory()
     }
 
     /// Opens or closes folders: on screen now, in the file a moment later.

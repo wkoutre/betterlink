@@ -42,7 +42,7 @@ enum AgentCommand {
 
         if tabCommands.contains(command) {
             let out = runTabCommand(command, input)
-            if ["sidebar.settings.set", "tabs.helper.set", "tabs.save", "tabs.group-save", "tabs.rename"].contains(command) && isOK(out) { notifyApp() }
+            if ["sidebar.settings.set", "tabs.helper.set", "tabs.save", "tabs.group-save", "tabs.rename", "sidebar.undo", "sidebar.redo"].contains(command) && isOK(out) { notifyApp() }
             return emit(out)
         }
         if TourAgent.commands.contains(command) {

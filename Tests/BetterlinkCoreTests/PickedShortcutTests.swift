@@ -13,7 +13,8 @@ struct PickedShortcutTests {
         #expect(PickedShortcut.saveTab.load(d) == cmdD)
         #expect(PickedShortcut.recentBack.load(d) == nil)
         #expect(PickedShortcut.loadAll(d) == [.saveTab: cmdD, .tabAbove: PickedShortcut.tabAbove.standard!,
-                                              .tabBelow: PickedShortcut.tabBelow.standard!])
+                                              .tabBelow: PickedShortcut.tabBelow.standard!,
+                                              .undo: PickedShortcut.undo.standard!, .redo: PickedShortcut.redo.standard!])
         PickedShortcut.saveTab.save(nil, d)
         #expect(PickedShortcut.saveTab.load(d) == nil)
     }
@@ -33,6 +34,21 @@ struct PickedShortcutTests {
         #expect(PickedShortcut.tabAbove.load(d) == PickedShortcut.tabAbove.standard)
         // Its standard keys clash with nothing else the sidebar has.
         for p in [PickedShortcut.tabAbove, .tabBelow] {
+            #expect(p.problem(p.standard, toggle: .sidebarDefault, find: .findTabDefault, favorites: .standard,
+                              picked: PickedShortcut.loadAll(d)) == nil)
+        }
+    }
+
+    /// Undo and Redo in the sidebar with the browser in front: ⌃⌥Z and
+    /// ⌃⌥⇧Z, which clash with none of the sidebar's other keys.
+    @Test func undoAndRedoStartAsControlOptionZ() throws {
+        let d = try #require(UserDefaults(suiteName: "bl-picked-\(UUID().uuidString)"))
+        #expect(PickedShortcut.undo.load(d)?.display == "⌃⌥Z")
+        #expect(PickedShortcut.redo.load(d)?.display == "⌃⌥⇧Z")
+        #expect(PickedShortcut.parse("ctrl+opt+z") == .some(PickedShortcut.undo.standard))
+        #expect(PickedShortcut.parse("ctrl+opt+shift+z") == .some(PickedShortcut.redo.standard))
+        for p in [PickedShortcut.undo, .redo] {
+            #expect(p.standard?.canVisitFavorite == true)
             #expect(p.problem(p.standard, toggle: .sidebarDefault, find: .findTabDefault, favorites: .standard,
                               picked: PickedShortcut.loadAll(d)) == nil)
         }

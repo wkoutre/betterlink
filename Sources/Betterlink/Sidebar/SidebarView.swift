@@ -41,7 +41,13 @@ struct SidebarView: View {
     /// The row a drag is over, and where in it.
     @State private var dropTarget: DropTarget?
     /// The last delete, for Undo: which profile, what went and from where.
-    @State private var undo: (profile: UUID, removed: [SidebarProfile.Removed], label: String, verb: String?, at: Date)?
+    /// The step the Undo bar offers, shown for a few seconds after a remove,
+    /// an unsave or a close made here, while it is still the last step.
+    @State private var undoShown: (step: UUID, at: Date)?
+    /// ⌘Z and ⇧⌘Z while this sidebar has the keyboard (`watchUndoKeys`).
+    @State private var undoKeyMonitor: Any?
+    /// Why the last Undo or Redo did nothing, at the bottom for a few seconds.
+    @State private var undoProblem: (text: String, at: Date)?
     /// Folders with things in them waiting for their delete to be confirmed
     /// (`name`: the folder's, or how many things when several were picked).
     @State private var confirmDelete: (ids: [UUID], name: String)?
@@ -81,10 +87,35 @@ struct SidebarView: View {
         withAnimation(Motion.quick(reduceMotion), body)
     }
 
-    /// Changes a Sidebar Profile, animated.
-    private func edit(_ id: UUID, _ change: (inout SidebarProfile) -> Void) {
-        animate { lib.change(profile: id, change) }
+    /// Changes a Sidebar Profile, animated, as a step Undo can take back
+    /// (named `label`, or after what changed).
+    private func edit(_ id: UUID, label: String? = nil, _ change: (inout SidebarProfile) -> Void) {
+        animate { lib.change(profile: id, undoable: true, label: label, change) }
     }
+
+    /// Undo (or Redo, `forward`) of the last thing done in the sidebar, here
+    /// or in any window's sidebar or by `betterlink sidebar`.
+    private func turn(forward: Bool) {
+        var done = SidebarLibraryModel.Turned()
+        animate { done = lib.turn(forward: forward) }
+        undoShown = nil
+        if let problem = done.problem ?? (done.step == nil ? (forward ? "Nothing to redo." : "Nothing to undo.") : nil) {
+            let now = Date()
+            animate { undoProblem = (problem, now) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                if undoProblem?.at == now { animate { undoProblem = nil } }
+            }
+        }
+    }
+
+    /// Closes tabs from the sidebar: Undo opens them again, and the Undo bar offers it.
+    private func closeTabs(_ list: [BrowserTab], in s: BrowserSession) {
+        guard !list.isEmpty else { return }
+        tabs.close(list, in: s)
+        offerUndo()
+    }
+
+    private func closeTabs(_ tab: BrowserTab, in s: BrowserSession) { closeTabs([tab], in: s) }
 
     /// Opens or closes folders, animated. On screen at once; the file follows
     /// (`SidebarLibraryModel.setOpen`).
@@ -210,7 +241,11 @@ struct SidebarView: View {
                                     .contentShape(Rectangle())
                                     // A double-click between or below the rows: a new tab, as in a tab strip (#45).
                                     .onTapGesture(count: 2) { focusNewTab() }
-                                    .contextMenu { Button("New Folder") { newFolder(in: nil, profile) } }
+                                    .contextMenu {
+                                        Button("New Folder") { newFolder(in: nil, profile) }
+                                        Divider()
+                                        undoMenu()
+                                    }
                             }
                         }
                         // How far the list is scrolled, for the New Tab row held at its top
@@ -273,6 +308,8 @@ struct SidebarView: View {
                         withAnimation(Motion.quick(reduceMotion)) { reveal(row, scroller) }
                     }
                     .onHover { pointerOverList = $0 }
+                    .onAppear { watchUndoKeys(true) }
+                    .onDisappear { watchUndoKeys(false) }
                 }
             } else {
                 emptyState(look)
@@ -297,7 +334,11 @@ struct SidebarView: View {
                 // Icons only shows the speaker on the tab's own icon; the row would not fit.
                 if !compact, let playing, let m = match { soundBar(playing, m) }
                 if !selection.isEmpty, let n = now() { selectionBar(n) }
-                if let u = undo { undoBar(u) }
+                if let problem = undoProblem {
+                    undoNote(problem.text)
+                } else if let shown = undoShown, let step = lib.history.undo.last, step.id == shown.step {
+                    undoBar(step)
+                }
             }
         }
         // A folder with things in it asks first (review F6), then offers Undo too.
@@ -444,7 +485,7 @@ struct SidebarView: View {
         .confirmationDialog("Delete the Sidebar Profile \"\(confirmProfileDelete?.name ?? "")\"?",
                             isPresented: Binding(get: { confirmProfileDelete != nil }, set: { if !$0 { confirmProfileDelete = nil } })) {
             Button("Delete Sidebar Profile", role: .destructive) {
-                if let p = confirmProfileDelete { animate { lib.change { $0.removeProfile(p.id) } } }
+                if let p = confirmProfileDelete { animate { lib.change(undoable: true) { $0.removeProfile(p.id) } } }
                 confirmProfileDelete = nil
             }
         } message: {
@@ -549,7 +590,7 @@ struct SidebarView: View {
         if let m = match, let known = m.profile {
             Section("Show for \(m.session.browser) · \(known.name)") {
                 ForEach(sidebar.shelf.names) { sp in
-                    Button { animate { lib.change { $0.link(known.ref, to: sp.id) } } } label: {
+                    Button { animate { lib.change(undoable: true) { $0.link(known.ref, to: sp.id) } } } label: {
                         if sp.id == profile?.id { Label(sp.name, systemImage: "checkmark") } else { Text(sp.name) }
                     }
                 }
@@ -578,7 +619,7 @@ struct SidebarView: View {
         // Unchanged or emptied: nothing to do. A name another profile has stays open to change.
         if !name.isEmpty, lib.library.profiles.first(where: { $0.id == id })?.name != name {
             if let problem = lib.library.nameProblem(name, except: id) { profileNameProblem = problem; return }
-            lib.change(profile: id) { $0.name = name }
+            lib.change(profile: id, undoable: true) { $0.name = name }
         }
         profileNameProblem = nil
         renamingProfile = nil
@@ -591,7 +632,7 @@ struct SidebarView: View {
             profileNameProblem = ProLicense.refusal(.moreSidebarProfiles)
             return
         }
-        animate { lib.change { _ = $0.addProfile(named: profileDraft, showingFor: ref) } }
+        animate { lib.change(undoable: true) { _ = $0.addProfile(named: profileDraft, showingFor: ref) } }
         profileNameProblem = nil
         creatingProfileFor = nil
     }
@@ -662,7 +703,8 @@ struct SidebarView: View {
         let ids = dropped.flatMap(SidebarDrag.keys(in:)).compactMap(Self.savedID)
         guard !ids.isEmpty else { return }
         var out: (removed: [SidebarProfile.Removed], links: [SavedLink]) = ([], [])
-        edit(p.id) { out = $0.unsave(ids) }
+        let label = Self.unsaveLabel(ids, in: p)
+        edit(p.id, label: label) { out = $0.unsave(ids) }
         guard !out.removed.isEmpty else { return }
         // Which tab each link had, from the sidebar as it was before the drop.
         var seen = Set<Int>()
@@ -680,13 +722,15 @@ struct SidebarView: View {
             tabs.openBehind(l.url, in: m.session, windowId: m.window?.id, at: first + i)
         }
         animate { selection.clear() }
-        let label: String
-        switch (out.removed.count, out.removed.first?.item) {
-        case (1, .folder(let f)?): label = f.name
-        case (1, .link(let l)?): label = l.title
-        default: label = "\(out.removed.count) items"
-        }
-        offerUndo(out.removed, label, p, verb: "Unsaved")
+        offerUndo()
+    }
+
+    /// Unsave “Docs”, or Unsave 3 Items: what Undo names it.
+    static func unsaveLabel(_ ids: [UUID], in p: SidebarProfile) -> String {
+        let roots = p.roots(of: ids)
+        guard roots.count == 1 else { return "Unsave \(roots.count) Items" }
+        let name = p.folder(roots[0])?.name ?? p.savedLink(roots[0])?.title ?? ""
+        return "Unsave \u{201C}\(name)\u{201D}"
     }
 
     /// A drop on a zone or on the Favorites' empty space. The keys arrive
@@ -844,7 +888,7 @@ struct SidebarView: View {
                     sidebar.returnFocusToBrowser()
                 }
             } close: {
-                tabs.close(tab, in: m.session)
+                closeTabs(tab, in: m.session)
             } mute: {
                 tabs.setMuted(!tab.muted, tab, in: m.session)
             }
@@ -910,7 +954,7 @@ struct SidebarView: View {
         Button("Copy Links") { TabsModel.copy(inside.map(\.url).joined(separator: "\n")) }
         Divider()
         if m.session.can(.ungroup) { Button("Ungroup") { tabs.ungroup(inside, in: m.session) } }
-        Button("Close Group") { tabs.close(inside, in: m.session) }
+        Button("Close Group") { closeTabs(inside, in: m.session) }
     }
 
     private func startGroupRename(_ g: TabGroup) {
@@ -1438,10 +1482,10 @@ struct SidebarView: View {
         case .folder(let id)?: if case .folder(let f)? = SidebarProfile.find(id, in: p.items) { deleteFolder(f, p) }
         case .favorite(let id)?, .link(let id)?:
             guard let l = p.savedLink(id) else { return }
-            if let t = m.tab(for: l) { tabs.close(t, in: m.session) } else { deleteWithUndo(id, l.title, p) }
-        case .tab(let id)?: if let t = m.byId[id] { tabs.close(t, in: m.session) }
+            if let t = m.tab(for: l) { closeTabs(t, in: m.session) } else { deleteWithUndo(id, l.title, p) }
+        case .tab(let id)?: if let t = m.byId[id] { closeTabs(t, in: m.session) }
         // A group's header: the browser's Close Group.
-        case .group(let id)?: tabs.close(m.window?.tabs.filter { $0.groupId == id } ?? [], in: m.session)
+        case .group(let id)?: closeTabs(m.window?.tabs.filter { $0.groupId == id } ?? [], in: m.session)
         case nil: break
         }
     }
@@ -1465,7 +1509,7 @@ struct SidebarView: View {
         guard let row = hovered.row, let n = now() else { return }
         switch row {
         case .tab(let id):
-            if let t = n.match.byId[id] { tabs.close(t, in: n.match.session) }
+            if let t = n.match.byId[id] { closeTabs(t, in: n.match.session) }
         case .link(let id), .favorite(let id):
             if let l = n.profile.savedLink(id) { sidebar.openBehind(l, n.match) }
         case .folder, .group:
@@ -1502,7 +1546,7 @@ struct SidebarView: View {
         guard let found = folderLinks(id) else { return }
         let (n, links) = found
         let open = links.compactMap { n.match.tab(for: $0) }
-        if !open.isEmpty { tabs.close(open, in: n.match.session) }
+        if !open.isEmpty { closeTabs(open, in: n.match.session) }
     }
 
     /// Copy All Links: the addresses, one to a line, in the folder's order.
@@ -1780,7 +1824,7 @@ struct SidebarView: View {
     /// Closes the tabs behind what is picked. The saved links stay saved.
     private func bulkClose() {
         guard let n = now() else { return }
-        tabs.close(pickedThings(n).open, in: n.match.session)
+        closeTabs(pickedThings(n).open, in: n.match.session)
         animate { selection.clear() }
     }
 
@@ -1965,35 +2009,43 @@ struct SidebarView: View {
         deleteWithUndo([id], label, p)
     }
 
-    /// Several deleted at once come back with one Undo (`label`: how many).
+    /// Several deleted at once come back with one Undo.
     private func deleteWithUndo(_ ids: [UUID], _ label: String, _ p: SidebarProfile) {
         var removed: [SidebarProfile.Removed] = []
         edit(p.id) { removed = $0.take(ids) }
-        offerUndo(removed, label, p, verb: nil)
+        if !removed.isEmpty { offerUndo() }
     }
 
-    /// The bar that puts back what was just taken out, for a few seconds.
-    /// `verb`: what happened, when not Removed or Deleted.
-    private func offerUndo(_ removed: [SidebarProfile.Removed], _ label: String, _ p: SidebarProfile, verb: String?) {
-        guard !removed.isEmpty else { return }
+    /// The Undo bar, for a few seconds, for the step just recorded.
+    private func offerUndo() {
+        guard let step = lib.history.undo.last else { return }
         let now = Date()
-        withAnimation(Motion.quick(reduceMotion)) { undo = (p.id, removed, label, verb, now) }
+        withAnimation(Motion.quick(reduceMotion)) { undoShown = (step.id, now) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-            if undo?.at == now { withAnimation(Motion.quick(reduceMotion)) { undo = nil } }
+            if undoShown?.at == now { withAnimation(Motion.quick(reduceMotion)) { undoShown = nil } }
         }
     }
 
-    private func undoBar(_ u: (profile: UUID, removed: [SidebarProfile.Removed], label: String, verb: String?, at: Date)) -> some View {
+    /// Why Undo or Redo did nothing, where the Undo bar shows.
+    private func undoNote(_ text: String) -> some View {
+        Text(text)
+            .font(DS.TextStyle.caption)
+            .foregroundStyle(pal.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, DS.Space.space3)
+            .padding(.vertical, DS.Space.space2)
+            .background(RoundedRectangle(cornerRadius: DS.Radius.radiusMd, style: .continuous).fill(pal.hover))
+            .padding(DS.Space.space2)
+            .transition(Motion.reveal(reduceMotion))
+    }
+
+    private func undoBar(_ step: SidebarHistory.Step) -> some View {
         HStack(spacing: DS.Space.space2) {
-            Text(u.removed.count == 1 ? "\(u.verb ?? (u.removed[0].item.isFolder ? "Deleted" : "Removed")) \u{201C}\(u.label)\u{201D}"
-                                      : "\(u.verb ?? "Removed") \(u.label)")
+            Text(step.label)
                 .lineLimit(1).foregroundStyle(pal.textSecondary)
             Spacer(minLength: 0)
-            Button("Undo") {
-                // Just what was deleted, where it was; later changes stay (review F1).
-                edit(u.profile) { $0.restore(u.removed) }
-                undo = nil
-            }
+            Button("Undo") { turn(forward: false) }
             .buttonStyle(.plain)
             .foregroundStyle(pal.text)
             .fontWeight(.semibold)
@@ -2058,7 +2110,7 @@ struct SidebarView: View {
         .confirmationDialog(confirmClear.map { $0.count == 1 ? "Close 1 tab?" : "Close \($0.count) tabs?" } ?? "",
                             isPresented: Binding(get: { confirmClear != nil }, set: { if !$0 { confirmClear = nil } })) {
             Button("Close Tabs", role: .destructive) {
-                if let list = confirmClear { tabs.close(list, in: m.session) }
+                if let list = confirmClear { closeTabs(list, in: m.session) }
                 confirmClear = nil
             }
         } message: {
@@ -2129,6 +2181,32 @@ struct SidebarView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { giveNewTabTheKeyboard("\(when), settled", last: true) }
     }
 
+    /// Undo and Redo as menu items, named for what they would do.
+    @ViewBuilder
+    private func undoMenu() -> some View {
+        let h = lib.history
+        Button(h.undo.last.map { "Undo \($0.label)" } ?? "Undo") { turn(forward: false) }
+            .disabled(h.undo.isEmpty)
+        Button(h.redo.last.map { "Redo \($0.label)" } ?? "Redo") { turn(forward: true) }
+            .disabled(h.redo.isEmpty)
+    }
+
+    /// ⌘Z undoes and ⇧⌘Z redoes the sidebar's last step while this sidebar
+    /// has the keyboard (picked rows, the list, a click that made it key),
+    /// except in a text field, whose own Undo it is. With the browser in
+    /// front, the Undo shortcut on the Sidebar page does it (⌃⌥Z).
+    private func watchUndoKeys(_ on: Bool) {
+        if let m = undoKeyMonitor { NSEvent.removeMonitor(m); undoKeyMonitor = nil }
+        guard on else { return }
+        undoKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
+            guard mods == .command || mods == [.command, .shift], e.charactersIgnoringModifiers?.lowercased() == "z",
+                  let panel = sidebar.shownPanel, e.window === panel, !(panel.firstResponder is NSText) else { return e }
+            turn(forward: mods.contains(.shift))
+            return nil
+        }
+    }
+
     private func watchDownKey(_ on: Bool) {
         if let m = downKeyMonitor { NSEvent.removeMonitor(m); downKeyMonitor = nil }
         guard on else { return }
@@ -2190,13 +2268,13 @@ struct SidebarView: View {
             }
         }
         Divider()
-        Button("Close Tab") { tabs.close(tab, in: m.session) }
+        Button("Close Tab") { closeTabs(tab, in: m.session) }
         // Only the plain tabs: a saved link's tab is closed from its link.
         let loose = open.filter { !m.links.claimed.contains($0.id) }
         let below = Array(loose.drop { $0.id != tab.id }.dropFirst())
-        Button("Close Other Tabs") { tabs.close(loose.filter { $0.id != tab.id }, in: m.session) }
+        Button("Close Other Tabs") { closeTabs(loose.filter { $0.id != tab.id }, in: m.session) }
             .disabled(loose.count < 2)
-        Button("Close Tabs Below") { tabs.close(below, in: m.session) }
+        Button("Close Tabs Below") { closeTabs(below, in: m.session) }
             .disabled(below.isEmpty)
     }
 
@@ -2214,7 +2292,7 @@ struct SidebarView: View {
             if m.session.can(.mute) && (tab.audible || tab.muted) {
                 Button(tab.muted ? "Unmute Tab" : "Mute Tab") { tabs.setMuted(!tab.muted, tab, in: m.session) }
             }
-            Button("Close Tab") { tabs.close(tab, in: m.session) }
+            Button("Close Tab") { closeTabs(tab, in: m.session) }
         }
         Button("Copy Link") { TabsModel.copy(l.url) }
     }
