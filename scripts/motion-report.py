@@ -21,7 +21,9 @@ refreshes, from its display link:
 - b lag: how far the browser's seam edge is from the curve (pt, mean, max).
 - gap / overlap: the desktop seen between panel and browser / the panel over
   the browser, worst pt and pt x frames.
-- far: how far the browser's far edge moved from where it should stay (pt).
+- far: how far the browser's far edge moved from where it should stay (pt);
+  far in: toward the sidebar (what the far edge covered shows), far out: away
+  from it (past the screen's edge for a window that fills it); far in f: frames in.
 - tick: a slide tick's length, ms p50/p95/max; ax: its time in Accessibility.
 - step err: how far the panel's step at a refresh is from the curve's step (pt, mean).
 - ticks/frame: the usual number of slide ticks between two refreshes; no tick:
@@ -115,6 +117,13 @@ def analyse(slide, frames, ticks, sends):
                over_max=max(overs), over_ptf=sum(overs), over_frames=sum(1 for o in overs if o > 0.5))
     # Far edge: over the whole record, the trailing frames too.
     out["far_max"] = max(abs(bfar(r) - far0) for r in frames)
+    # Signed: in (toward the sidebar, uncovering what is beyond the far edge) and out (away from it; past the
+    # screen's edge for a window that fills it, where nobody sees it).
+    sign = -1 if left else 1  # left: the far edge is maxX, in is smaller; right: minX, in is larger
+    moves = [(bfar(r) - far0) * sign for r in frames]
+    out["far_in"] = max([m for m in moves if m > 0], default=0.0)
+    out["far_out"] = max([-m for m in moves if m < 0], default=0.0)
+    out["far_in_frames"] = sum(1 for m in moves if m > 0.5)
     # Browser cadence: times its seam edge changed, from the press to the record's end.
     changes, last = [], None
     for r in frames:
@@ -161,14 +170,14 @@ COLS = [
     ("lag_mean", "b lag", "{:.1f}"), ("lag_max", "b lag max", "{:.1f}"),
     ("gap_max", "gap max", "{:.1f}"), ("gap_ptf", "gap pt*f", "{:.1f}"),
     ("over_max", "over max", "{:.1f}"), ("over_ptf", "over pt*f", "{:.1f}"),
-    ("far_max", "far", "{:.1f}"), ("b_settle_ms", "b settle ms", "{:.0f}"),
+    ("far_max", "far", "{:.1f}"), ("far_in", "far in", "{:.1f}"), ("far_out", "far out", "{:.1f}"), ("far_in_frames", "far in f", "{:.2f}"), ("b_settle_ms", "b settle ms", "{:.0f}"),
     ("tick_p50", "tick p50", "{:.2f}"), ("tick_p95", "tick p95", "{:.2f}"), ("tick_max", "tick max", "{:.1f}"),
     ("ax_p95", "ax p95", "{:.2f}"),
     ("tpf", "ticks/frame", "{:.1f}"), ("no_tick", "no tick", "{:.2f}"), ("uneven", "uneven", "{:.2f}"), ("missed", "missed", "{:.2f}"),
     ("lat_p50", "lat p50", "{:.1f}"), ("lat_p95", "lat p95", "{:.1f}"),
 ]
 # Worst over the slides, not the mean.
-WORST = {"err_max", "lag_max", "gap_max", "over_max", "far_max", "tick_max", "cad_max"}
+WORST = {"err_max", "lag_max", "gap_max", "over_max", "far_max", "far_in", "far_out", "tick_max", "cad_max"}
 
 
 def main(argv):

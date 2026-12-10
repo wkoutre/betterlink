@@ -1,10 +1,10 @@
 #!/bin/bash
 # Drives sidebar shows and hides for the motion trace (`MotionTrace`,
 # scripts/motion-report.py) on a throwaway browser and a dev build, so runs
-# of each motion variant are measured the same way.
+# of each build are measured the same way.
 #
 #   scripts/motion-run.sh <state dir> chrome <fill|half>   # (re)starts the throwaway browser
-#   scripts/motion-run.sh <state dir> app <variant> [lead ms]   # (re)starts dist/betterlink.app
+#   scripts/motion-run.sh <state dir> app [app path]   # (re)starts dist/betterlink.app, or another build
 #   scripts/motion-run.sh <state dir> side <left|right>
 #   scripts/motion-run.sh <state dir> cycle <label> <runs>  # runs hides and runs shows
 #   scripts/motion-run.sh <state dir> stop
@@ -13,7 +13,8 @@
 # script started; it only ever terminates those. The browser is Chrome for
 # Testing from Playwright's cache with its own temporary profile: no
 # installed betterlink attaches to it, and the dev build attaches to it alone
-# (BETTERLINK_TRACE_ATTACH). Variant: base, or BETTERLINK_MOTION's list (b1,b2,b3).
+# (BETTERLINK_TRACE_ATTACH). A slide's variant column names the build's
+# motion (its hide lead); to compare builds, label the runs (cycle <label>).
 set -euo pipefail
 S=${1:?state dir}; shift
 mkdir -p "$S/home/motion"
@@ -49,15 +50,17 @@ chrome)
   echo "browser pid $(cat "$S/chrome.pid") window $n ($layout ${W}x$H)"
   ;;
 app)
-  variant=${2:-base}; lead=${3:-0}
+  APP=${2:-$APP}; CLI="$APP/Contents/Helpers/betterlink"
   if alive "$S/app.pid"; then kill "$(cat "$S/app.pid")"; sleep 2; fi
-  [ "$variant" = base ] && variant=""
-  open -n --env BETTERLINK_HOME="$BETTERLINK_HOME" --env BETTERLINK_TRACE=1 --env BETTERLINK_TOUR=off \
-    --env BETTERLINK_TRACE_ATTACH=$BUNDLE --env BETTERLINK_MOTION="$variant" --env BETTERLINK_MOTION_LEAD_MS="$lead" "$APP"
-  sleep 2
-  pgrep -n -f "$APP/Contents/MacOS/Betterlink" > "$S/app.pid"
+  # Started from this shell, not with `open`: macOS then asks this shell's app (the terminal) for
+  # Accessibility, which a dev build, ad hoc signed and sharing the release's bundle id, can't be given
+  # beside an installed betterlink.
+  BETTERLINK_TRACE=1 BETTERLINK_TOUR=off BETTERLINK_TRACE_ATTACH=$BUNDLE \
+    nohup "$APP/Contents/MacOS/Betterlink" >"$S/app.out" 2>&1 &
+  echo $! > "$S/app.pid"
+  sleep 3
   "$CLI" sidebar settings set --enabled on --shown on --width 280 >/dev/null
-  echo "app pid $(cat "$S/app.pid") variant ${variant:-base} lead $lead"
+  echo "app pid $(cat "$S/app.pid") $APP"
   ;;
 side)
   "$CLI" sidebar settings set --side "${2:?left|right}" >/dev/null; sleep 1.5

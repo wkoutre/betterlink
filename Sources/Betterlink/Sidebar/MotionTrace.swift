@@ -12,7 +12,8 @@ import notify
 /// `scripts/motion-report.py` reads it. Four CSV files in betterlink's
 /// settings folder, under `motion/`:
 ///
-/// - `slides.csv`: one row per slide: its side, direction, frames, variant.
+/// - `slides.csv`: one row per slide: its side, direction, frames, and the
+///   build's motion (its hide lead).
 /// - `frames.csv`: one row per display refresh: the slide's progress at the
 ///   refresh's target time, the panel's revealed edge, the browser's edges as
 ///   the window server has them.
@@ -66,26 +67,6 @@ enum MotionTrace {
     }
 }
 
-/// The prototypes measured against today's motion (BETTERLINK_MOTION, a
-/// comma separated list; unset: today's). Not for shipping as they are.
-enum MotionVariant {
-    private static let set: Set<String> = Set((ProcessInfo.processInfo.environment["BETTERLINK_MOTION"] ?? "")
-        .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
-    /// The slide ticks on the panel's display link, its progress taken at the refresh's target time.
-    static let displayLink = set.contains("b1")
-    /// The browser's calls go out on a queue of their own: the main thread never waits for the browser.
-    static let offMain = set.contains("b2")
-    /// The panel follows the curve alone, never the browser's edge. Only to measure.
-    static let pureCurve = set.contains("b3")
-    /// How far ahead of the refresh the browser's frames are aimed, seconds (BETTERLINK_MOTION_LEAD_MS).
-    static let lead = (Double(ProcessInfo.processInfo.environment["BETTERLINK_MOTION_LEAD_MS"] ?? "") ?? 0) / 1000
-    static var name: String {
-        let s = set.filter { !$0.isEmpty }.sorted().joined(separator: "+")
-        let base = s.isEmpty ? "base" : s
-        return lead > 0 ? base + String(format: "+lead%.0f", lead * 1000) : base
-    }
-}
-
 /// One slide's record (`MotionTrace`), from its start until a few refreshes
 /// after it ends, so the browser's last moves are in it.
 @MainActor
@@ -123,7 +104,7 @@ final class MotionRecorder: NSObject {
         self.side = side
         let screen = window.screen ?? NSScreen.main
         let v = ProcessInfo.processInfo.operatingSystemVersion
-        meta = [id, MotionTrace.label(), MotionVariant.name, dir, side == .left ? "left" : "right",
+        meta = [id, MotionTrace.label(), String(format: "hidelead%.0f", SidebarSlide.hideLead * 1000), dir, side == .left ? "left" : "right",
                 f(outer), f(width), f(hidden.minX), f(hidden.maxX), f(shown.minX), f(shown.maxX),
                 f(started), f(ends), String(screen?.maximumFramesPerSecond ?? 0), f(screen?.frame.width ?? 0),
                 "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"].joined(separator: ",")
@@ -149,10 +130,9 @@ final class MotionRecorder: NSObject {
         }
     }
 
-    func tickBegan(source: String) { tickStart = CACurrentMediaTime(); tickAX = 0; tickCalls = 0; tickSource = source }
-    private var tickSource = "timer"
+    func tickBegan() { tickStart = CACurrentMediaTime(); tickAX = 0; tickCalls = 0 }
     func tickEnded() {
-        ticks.append([id, f(tickStart), f(CACurrentMediaTime()), String(format: "%.3f", tickAX * 1000), String(tickCalls), tickSource]
+        ticks.append([id, f(tickStart), f(CACurrentMediaTime()), String(format: "%.3f", tickAX * 1000), String(tickCalls), "timer"]
             .joined(separator: ","))
     }
 

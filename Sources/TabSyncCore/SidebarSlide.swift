@@ -30,6 +30,23 @@ public struct SidebarSlide: Equatable, Sendable {
         return from + (to - from) * eased
     }
 
+    /// How far ahead of the slide a hide aims the browser's frames: about
+    /// the time a frame takes to show (a glide frame's calls return in
+    /// 2-5 ms, and the window server shows it a refresh or two later, 20 ms
+    /// median at 60 Hz). Measured on MAC-MINI-16, macOS 27.2.1, 60 Hz,
+    /// 2026-12-10 (scripts/motion-run.sh, 20 hides each side and layout): 33
+    /// ms took the browser's lag behind the sidebar from 60-65 pt to 13-20 pt
+    /// and the panel's frame-to-frame error from 37-41 pt to 13-24 pt, with no
+    /// gap; 16 and 24 ms did less. Only a hide: a show's browser ahead of the
+    /// sidebar opens a gap between them (60-90 pt in the same trace).
+    public static let hideLead = 0.033
+
+    /// The slide's progress the browser's frame at `t` is aimed at: a hide's
+    /// `hideLead` ahead, a show's where the slide is.
+    public func browserProgress(at t: Double) -> Double {
+        progress(at: phase == .hiding ? t + Self.hideLead : t)
+    }
+
     public func done(at t: Double) -> Bool { length <= 0 || t - start >= length - 1e-9 }
 
     /// When the slide is over (now, for one that isn't moving).
