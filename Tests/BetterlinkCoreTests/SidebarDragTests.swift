@@ -24,3 +24,15 @@ import Testing
         #expect(mine["UTTypeTagSpecification"] == nil)
     }
 }
+
+@Suite struct SidebarDragOnlySavedTests {
+    @Test func savedRowsOnly() {
+        let a = SidebarDrag.savedPrefix + UUID().uuidString, b = SidebarDrag.savedPrefix + UUID().uuidString
+        #expect(SidebarDrag.onlySaved(a))
+        #expect(SidebarDrag.onlySaved(SidebarDrag.joined([a, b])))
+        // A tab in the drag: it can be saved, so the New Tab row stays the place to save.
+        #expect(!SidebarDrag.onlySaved(SidebarDrag.joined([a, "betterlink-tab:3:17"])))
+        #expect(!SidebarDrag.onlySaved("betterlink-tab:3:17"))
+        #expect(!SidebarDrag.onlySaved(""))
+    }
+}

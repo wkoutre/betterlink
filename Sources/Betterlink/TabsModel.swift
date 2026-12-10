@@ -394,7 +394,17 @@ final class TabsModel: ObservableObject {
         hub?.send(cmd, to: s.socketPath)
     }
 
-    /// The New Tab field's opens waiting for their tab, to move it to the top (#39).
+    /// Opens `url` in a tab behind the one you are on and moves the new tab
+    /// to `index` once the browser names it: a saved link dragged among the
+    /// tabs (unsaved) that had no tab open.
+    func openBehind(_ url: String, in s: BrowserSession, windowId: Int?, at index: Int) {
+        let cmd = Command.openInBackground(Self.normalize(url), windowId: windowId)
+        if s.can(.move) { toTop[cmd.id] = (s.socketPath, max(0, index)) }
+        hub?.send(cmd, to: s.socketPath)
+    }
+
+    /// Opens waiting for their tab, to move it where it belongs: the New Tab
+    /// field's to the top (#39), an unsaved link's to where it was dropped.
     private var toTop: [String: (socketPath: String, index: Int)] = [:]
 
     private func newTabsFirst(in s: BrowserSession) -> Bool {

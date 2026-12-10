@@ -41,7 +41,7 @@ struct SidebarView: View {
     /// The row a drag is over, and where in it.
     @State private var dropTarget: DropTarget?
     /// The last delete, for Undo: which profile, what went and from where.
-    @State private var undo: (profile: UUID, removed: [SidebarProfile.Removed], label: String, at: Date)?
+    @State private var undo: (profile: UUID, removed: [SidebarProfile.Removed], label: String, verb: String?, at: Date)?
     /// Folders with things in them waiting for their delete to be confirmed
     /// (`name`: the folder's, or how many things when several were picked).
     @State private var confirmDelete: (ids: [UUID], name: String)?
@@ -155,8 +155,14 @@ struct SidebarView: View {
                                 let end = SidebarProfile.Spot.items(parent: nil, index: profile.items.count)
                                 // The New Tab row stays at the top once scrolled to it (#39).
                                 StickyRowStack(scroll: listScroll, content: Self.listContent, rowHeight: DS.Size.sizeRow, spacing: DS.Space.space2) {
-                                    DropSwap(showing: allowed(end, profile), height: DS.Size.sizeRow) {
-                                        dropZone("Drag here to save", at: end, profile, windowTabs)
+                                    // Saved rows dragged here go back to being tabs; a tab dragged here is saved.
+                                    let unsaving = dragging.map(SidebarDrag.onlySaved) ?? false
+                                    DropSwap(showing: unsaving || allowed(end, profile), height: DS.Size.sizeRow) {
+                                        if unsaving {
+                                            unsaveZone(gap: Self.firstLooseGap(loose, in: windowTabs), profile, m)
+                                        } else {
+                                            dropZone("Drag here to save", at: end, profile, windowTabs)
+                                        }
                                     } line: {
                                         newTabField(m, clearing: TabClear.closing(windowTabs, claimed: m.links.claimed))
                                     }
@@ -616,6 +622,71 @@ struct SidebarView: View {
                 .strokeBorder(pal.textTertiary, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
             .contentShape(Rectangle())
             .onDrop(of: SidebarDrag.accepted, isTargeted: nil) { drop($0, at: spot, p, open) }
+    }
+
+    /// Where saved rows dropped on the New Tab row go among the window's
+    /// tabs: before the first tab under it, or after the last tab when there
+    /// is none. Never among the pinned tabs, which the browser keeps first.
+    static func firstLooseGap(_ loose: [BrowserTab], in window: [BrowserTab]) -> Int {
+        let pinned = window.filter(\.pinned).count
+        let gap = loose.map(\.index).min() ?? ((window.map(\.index).max() ?? -1) + 1)
+        return max(gap, pinned)
+    }
+
+    /// The New Tab row while saved rows are dragged: dropped here, they are
+    /// no longer saved and stay (or open) as the window's tabs (`unsave`).
+    private func unsaveZone(gap: Int, _ p: SidebarProfile, _ m: Match) -> some View {
+        Text("Drag here to unsave")
+            .font(DS.TextStyle.caption)
+            .foregroundStyle(pal.textTertiary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: DS.Radius.radiusSm, style: .continuous)
+                .strokeBorder(pal.textTertiary, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            .contentShape(Rectangle())
+            .onDrop(of: SidebarDrag.accepted, isTargeted: nil) { providers in
+                guard let d = dragging, SidebarDrag.onlySaved(d) else { dragging = nil; return false }
+                SidebarDrag.keys(from: providers) { keys in
+                    dragging = nil
+                    unsave(keys, gap: gap, p, m)
+                }
+                return true
+            }
+    }
+
+    /// Saved rows dropped among the window's tabs: they are no longer saved,
+    /// as in Arc and Dia. A saved link's open tab stays open and moves to
+    /// `gap` (the browser's index: before the tab now there); a link with no
+    /// tab opens there, behind the tab you are on. A folder does this for
+    /// every link in it. Undo puts the saved rows back.
+    private func unsave(_ dropped: [String], gap: Int, _ p: SidebarProfile, _ m: Match) {
+        let ids = dropped.flatMap(SidebarDrag.keys(in:)).compactMap(Self.savedID)
+        guard !ids.isEmpty else { return }
+        var out: (removed: [SidebarProfile.Removed], links: [SavedLink]) = ([], [])
+        edit(p.id) { out = $0.unsave(ids) }
+        guard !out.removed.isEmpty else { return }
+        // Which tab each link had, from the sidebar as it was before the drop.
+        var seen = Set<Int>()
+        let open = out.links.compactMap { m.tab(for: $0) }.filter { seen.insert($0.id).inserted }
+        let closed = out.links.filter { m.tab(for: $0) == nil }
+        if let window = m.window, m.session.can(.move) {
+            let order = window.tabs.sorted { $0.index < $1.index }.map(\.id)
+            for step in TabMove.steps(open.map(\.id), to: gap, in: order) {
+                tabs.move(tab: step.tab, to: step.index, in: m.session, windowId: window.id)
+            }
+        }
+        // The new tabs after the ones that moved, in the links' order.
+        let first = gap - open.filter { $0.index < gap }.count + open.count
+        for (i, l) in closed.enumerated() {
+            tabs.openBehind(l.url, in: m.session, windowId: m.window?.id, at: first + i)
+        }
+        animate { selection.clear() }
+        let label: String
+        switch (out.removed.count, out.removed.first?.item) {
+        case (1, .folder(let f)?): label = f.name
+        case (1, .link(let l)?): label = l.title
+        default: label = "\(out.removed.count) items"
+        }
+        offerUndo(out.removed, label, p, verb: "Unsaved")
     }
 
     /// A drop on a zone or on the Favorites' empty space. The keys arrive
@@ -1469,6 +1540,21 @@ struct SidebarView: View {
                 selection.extend(to: row, current: n.current, in: n.rows)
             }
         }
+        // Picked rows are for the keys that act on them (Delete closes their
+        // tabs): the list takes the keyboard, as the New Tab field does when
+        // clicked, from the browser that still had it. The panel never
+        // activates betterlink, so the browser stays the active app; Escape
+        // or a click in the browser gives the keyboard back.
+        if !selection.isEmpty { takeKeyboard(at: row) }
+    }
+
+    /// The list has the keyboard, its cursor on `row`.
+    private func takeKeyboard(at row: SidebarRowID) {
+        if let panel = sidebar.shownPanel, !panel.isKeyWindow { panel.makeKey() }
+        cursor = row
+        newTabFocused = false
+        // A turn later: SwiftUI moves the focus only once the panel is key.
+        DispatchQueue.main.async { listFocused = true }
     }
 
     /// What is picked, for the menu on all of it: the tabs open behind it
@@ -1726,9 +1812,9 @@ struct SidebarView: View {
 
     // MARK: - Drag and drop
 
-    static func savedKey(_ id: UUID) -> String { "betterlink-saved:\(id.uuidString)" }
+    static func savedKey(_ id: UUID) -> String { SidebarDrag.savedPrefix + id.uuidString }
     static func savedID(_ key: String) -> UUID? {
-        key.hasPrefix("betterlink-saved:") ? UUID(uuidString: String(key.dropFirst("betterlink-saved:".count))) : nil
+        key.hasPrefix(SidebarDrag.savedPrefix) ? UUID(uuidString: String(key.dropFirst(SidebarDrag.savedPrefix.count))) : nil
     }
 
     /// Whether what this sidebar is dragging may land at `spot`: only moves
@@ -1883,17 +1969,24 @@ struct SidebarView: View {
     private func deleteWithUndo(_ ids: [UUID], _ label: String, _ p: SidebarProfile) {
         var removed: [SidebarProfile.Removed] = []
         edit(p.id) { removed = $0.take(ids) }
+        offerUndo(removed, label, p, verb: nil)
+    }
+
+    /// The bar that puts back what was just taken out, for a few seconds.
+    /// `verb`: what happened, when not Removed or Deleted.
+    private func offerUndo(_ removed: [SidebarProfile.Removed], _ label: String, _ p: SidebarProfile, verb: String?) {
         guard !removed.isEmpty else { return }
         let now = Date()
-        withAnimation(Motion.quick(reduceMotion)) { undo = (p.id, removed, label, now) }
+        withAnimation(Motion.quick(reduceMotion)) { undo = (p.id, removed, label, verb, now) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
             if undo?.at == now { withAnimation(Motion.quick(reduceMotion)) { undo = nil } }
         }
     }
 
-    private func undoBar(_ u: (profile: UUID, removed: [SidebarProfile.Removed], label: String, at: Date)) -> some View {
+    private func undoBar(_ u: (profile: UUID, removed: [SidebarProfile.Removed], label: String, verb: String?, at: Date)) -> some View {
         HStack(spacing: DS.Space.space2) {
-            Text(u.removed.count == 1 ? "\(u.removed[0].item.isFolder ? "Deleted" : "Removed") \u{201C}\(u.label)\u{201D}" : "Removed \(u.label)")
+            Text(u.removed.count == 1 ? "\(u.verb ?? (u.removed[0].item.isFolder ? "Deleted" : "Removed")) \u{201C}\(u.label)\u{201D}"
+                                      : "\(u.verb ?? "Removed") \(u.label)")
                 .lineLimit(1).foregroundStyle(pal.textSecondary)
             Spacer(minLength: 0)
             Button("Undo") {
@@ -2183,12 +2276,19 @@ struct SidebarView: View {
                                allowed: { zone in
                                    // A link from outside the sidebar opens as a new tab.
                                    if dragging == nil { return true }
+                                   // Saved rows go back to being tabs, there (`unsave`).
+                                   if let d = dragging, SidebarDrag.onlySaved(d) { return true }
                                    // Chrome keeps pinned tabs first: no drop across that line (review F1).
                                    guard m.session.can(.move), let t = dragged(), t.pinned == target.pinned else { return false }
                                    return TabMove.index(moving: t.index, nextTo: target.index, after: zone == .after) != nil
                                }) { keys, zone in
             dragging = nil
-            let outside = keys.flatMap(SidebarDrag.keys(in:)).compactMap(SidebarDrag.link(fromKey:))
+            let all = keys.flatMap(SidebarDrag.keys(in:))
+            if !all.isEmpty, all.allSatisfy({ $0.hasPrefix(SidebarDrag.savedPrefix) }), let n = now() {
+                unsave(all, gap: zone == .after ? target.index + 1 : target.index, n.profile, n.match)
+                return
+            }
+            let outside = all.compactMap(SidebarDrag.link(fromKey:))
             if !outside.isEmpty {
                 for l in outside { tabs.open(l.url, in: m.session, windowId: m.window?.id) }
                 return

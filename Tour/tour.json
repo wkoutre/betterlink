@@ -448,9 +448,10 @@
         },
         {
           "id": "sidebar-select",
-          "revision": 1,
+          "revision": 2,
+          "changed": "Picking rows now gives the sidebar the keyboard, so Delete closes their tabs.",
           "title": "Act on several rows at once",
-          "body": "Hold Command and click rows in the sidebar to pick several, or hold Shift and click to pick every row from the last one clicked to this one. Right-click one of them, or use Actions at the bottom of the sidebar, and what you choose happens to all of them, such as moving them into a new folder or closing their tabs.",
+          "body": "Hold Command and click rows in the sidebar to pick several, or hold Shift and click to pick every row from the last one clicked to this one. Right-click one of them, or use Actions at the bottom of the sidebar, and what you choose happens to all of them, such as moving them into a new folder. Delete closes their tabs.",
           "cli": "betterlink tabs save 12,34 --folder \"Read later\""
         },
         {
@@ -478,6 +479,13 @@
           "title": "Drop in links from pages and apps",
           "body": "Drag a link from a web page, the address bar, Notes or Mail onto the Favorites or a folder to save it there, named by its title or its site. Dropped on the tabs, it opens as a new tab. Only web addresses are taken, never files.",
           "cli": "betterlink sidebar add-link --url https://example.com --to favorites"
+        },
+        {
+          "id": "sidebar-unsave",
+          "revision": 1,
+          "title": "Drag a saved row back to the tabs",
+          "body": "Drag a Favorite, saved link or folder below New Tab and it is no longer saved. Its tab stays open where you dropped it, and a link with no tab opens one there. Undo at the bottom of the sidebar puts it back.",
+          "cli": "betterlink sidebar remove <id>"
         }
       ]
     },

@@ -161,6 +161,18 @@ private nonisolated(unsafe) var made: String?
         #expect(inked(idle, from: changed[0].upperBound, to: size.height) > 20)
     }
 
+    /// A dragged saved link has nothing to save: the New Tab line becomes the
+    /// place to unsave it, not the place to save, so it is drawn unlike a
+    /// dragged tab's, there and only there.
+    @Test func aSavedLinkIsOfferedUnsavingNotSaving() throws {
+        try show(profile(favorites: 3))
+        let tab = try drawn(dragging: "betterlink-tab:\(window.id):\(tabs[1].id)")
+        let saved = try drawn(dragging: SidebarView.savedKey(inFolder.id))
+        let changed = try bands(tab, saved)
+        try #require(changed.count == 1, "\(changed)")
+        #expect(height(changed[0]) <= DS.Size.sizeRow)
+    }
+
     /// A window of 56 tabs, each changing its title twice a second, another
     /// app in front: every 2 s every title is new (PublishPacer). The sidebar
     /// isn't told its whole look changed for that, so nothing but the titles is
