@@ -135,10 +135,10 @@ final class BrowserWatcher {
                   kAXWindowMovedNotification, kAXWindowResizedNotification,
                   kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
                   kAXApplicationHiddenNotification, kAXApplicationShownNotification,
-                  // A window closed behind another moves no focus, and Chrome
-                  // sends no destroyed notification betterlink can match to
-                  // the window (PR 210, measured on a Mac mini): what comes
-                  // is the destruction of elements, heard on the app.
+                  // A window closed behind another moves no focus, and asked
+                  // for on the window alone, Chrome's destroyed notification
+                  // never came: asked for on the browser, it comes as the
+                  // window starts to close (PR 210, measured on a Mac mini).
                   kAXUIElementDestroyedNotification] {
             let answer = AXObserverAddNotification(obs, element, n as CFString, refcon)
             guard answer == .cannotComplete else { continue }
@@ -518,8 +518,7 @@ final class BrowserWatcher {
             // A window is often announced before it has its title bar's buttons.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.scan() }
         case kAXUIElementDestroyedNotification:
-            // Asked for each followed window and for the whole browser. A
-            // followed window's own is rare (Chrome's never matched); the
+            // Asked for each followed window and for the whole browser. The
             // rest say an element is gone, and Accessibility then says which
             // followed windows no longer exist (`dropClosed`). The window
             // server's count stays the last word for one it misses.
@@ -528,8 +527,8 @@ final class BrowserWatcher {
                 remove(w)
             } else if !lookingForClosed {
                 // Something else is gone: an element in a window, often a
-                // dozen at once as a window closes, or any time a page
-                // changes. One look for them all, once they are told.
+                // dozen in a row as a window closes. At most one look is
+                // waiting at a time, a few reads of followed windows each.
                 lookingForClosed = true
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
