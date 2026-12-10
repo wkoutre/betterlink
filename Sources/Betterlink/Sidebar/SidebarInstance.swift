@@ -318,6 +318,8 @@ final class SidebarInstance: ObservableObject {
     private var stops: CGFloat?
     private var afterSteps: (() -> Void)?
     private var ticker: Timer?
+    /// This slide's record, with BETTERLINK_TRACE (`MotionTrace`).
+    private var motion: MotionRecorder?
 
     /// The browser's enhanced user interface held off for this window's
     /// motion (`EnhancedUI`), from right before its first set until its
@@ -529,9 +531,31 @@ final class SidebarInstance: ObservableObject {
         ticker = nil
     }
 
+    /// Starts this slide's record (`MotionTrace`).
+    private func beginMotion(_ run: SlideRun) {
+        guard MotionTrace.enabled, let panel else { return }
+        motion?.finish()
+        let w = CGFloat(width)
+        motion = MotionRecorder(window: panel, dir: run.slide.phase == .hiding ? "out" : "in", side: run.side, outer: run.outer, width: w,
+                                hidden: run.hiddenWindow, shown: run.shownWindow, started: clock(), ends: run.slide.ends,
+                                sample: { [weak self] t in self?.motionSample(target: t) },
+                                browser: { [weak self] in self.flatMap { AXWindow.shownFrame(of: $0.window.handle) } })
+    }
+
+    private func motionSample(target t: Double) -> MotionRecorder.Sample? {
+        guard let run = slideRun else { return nil }
+        let now = clock()
+        let p = run.slide.progress(at: t)
+        return .init(progressTarget: p, progressNow: run.slide.progress(at: now),
+                     inner: SidebarSlide.innerEdge(outerEdge: run.outer, width: CGFloat(width), side: run.side, progress: p),
+                     reveal: panel?.reveal, sliding: true)
+    }
+
     /// One tick: the browser's next call once its last is on screen, then the
     /// panel's slide.
     func stepSlide() {
+        motion?.tickBegan()
+        defer { motion?.tickEnded() }
         stepRefitWait()
         stepWindow()
         stepPanel()
@@ -568,7 +592,8 @@ final class SidebarInstance: ObservableObject {
     private func stepWindow() {
         if var g = glide {
             let now = clock()
-            let q = slideRun.map { $0.slide.progress(at: now) } ?? 1
+            // A hide's frames are aimed ahead by the browser's own latency (`SidebarSlide.browserProgress`).
+            let q = slideRun.map { $0.slide.browserProgress(at: now) } ?? 1
             let end = slideRun.map { $0.slide.done(at: now) } ?? true
             var call = g.step(seen: onScreenFrame, now: now, progress: q, end: end, deadline: glideDeadline)
             let sending = call != nil
@@ -576,12 +601,16 @@ final class SidebarInstance: ObservableObject {
             // together land as one frame. The width read back after a size places the far edge.
             while let c = call {
                 holdFlag()
+                let t0 = CACurrentMediaTime()
                 AXWindow.send(c, to: window.handle)
+                motion?.call(c, sent: t0, back: CACurrentMediaTime())
                 var w: CGFloat?, unanswered = false
                 // Read back at once. A read that got no answer in time (the browser busy) is no width: the window
                 // server says what the size did.
                 if case .size = c {
+                    let r0 = CACurrentMediaTime()
                     let read = window.handle.size()
+                    motion?.read(sent: r0, back: CACurrentMediaTime())
                     if let read, !window.handle.missed { w = read.width } else { unanswered = true }
                 }
                 call = g.next(width: w, unanswered: unanswered)
@@ -708,6 +737,7 @@ final class SidebarInstance: ObservableObject {
         var run = SlideRun(slide: SidebarSlide(shown: true), side: side, outer: outer, hiddenWindow: back, shownWindow: b)
         run.slide.hide(at: clock(), reduceMotion: reducesMotion())
         slideRun = run
+        beginMotion(run)
         move(to: back, keep: side, retreats: false, deadline: ends, glides: true) { [weak self] in self?.closed(at: back) }
         stepPanel()
     }
@@ -777,6 +807,7 @@ final class SidebarInstance: ObservableObject {
             var run = SlideRun(slide: SidebarSlide(shown: false), side: side, outer: outer, hiddenWindow: frame, shownWindow: browser)
             run.slide.show(at: clock(), reduceMotion: reducesMotion())
             slideRun = run
+            beginMotion(run)
         }
         move(to: browser, keep: side, widest: frame.width - least, deadline: o.ends, glides: slide) { [weak self] in
             self?.answer()

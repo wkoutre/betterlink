@@ -22,6 +22,30 @@ struct SidebarSlideTests {
         #expect(s.phase == .shown)
     }
 
+    /// A hide's browser frames are aimed `hideLead` ahead of the slide, so the
+    /// browser, a refresh or two late, lands where the sidebar is (sidebar
+    /// motion trace, MAC-MINI-16, 2026-12-10: its lag on hides 60-65 pt to
+    /// 13-20 pt, no gap). A show's are not: a browser ahead of the sidebar
+    /// opens a gap between them (60-90 pt in the same trace).
+    @Test func aHidesBrowserIsAimedAheadAndAShowsIsNot() {
+        var hide = SidebarSlide(shown: true)
+        hide.hide(at: 0, reduceMotion: false)
+        let t = SidebarSlide.duration * 0.4
+        #expect(hide.browserProgress(at: t) == hide.progress(at: t + SidebarSlide.hideLead))
+        #expect(hide.browserProgress(at: t) < hide.progress(at: t))
+        // Never past where the slide ends.
+        #expect(hide.browserProgress(at: SidebarSlide.duration - 0.001) == 0)
+
+        var show = SidebarSlide(shown: false)
+        show.show(at: 0, reduceMotion: false)
+        #expect(show.browserProgress(at: t) == show.progress(at: t))
+
+        // Turned back mid-hide, the show isn't aimed ahead.
+        hide.show(at: t, reduceMotion: false)
+        #expect(hide.browserProgress(at: t + 0.01) == hide.progress(at: t + 0.01))
+        #expect(SidebarSlide.hideLead > 0 && SidebarSlide.hideLead < SidebarSlide.duration)
+    }
+
     @Test func interruptingTurnsBackFromWhereItIs() {
         var s = SidebarSlide(shown: true)
         s.hide(at: 0, reduceMotion: false)
