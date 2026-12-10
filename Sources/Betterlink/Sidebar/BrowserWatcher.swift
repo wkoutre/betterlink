@@ -134,7 +134,12 @@ final class BrowserWatcher {
         for n in [kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification, kAXWindowCreatedNotification,
                   kAXWindowMovedNotification, kAXWindowResizedNotification,
                   kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
-                  kAXApplicationHiddenNotification, kAXApplicationShownNotification] {
+                  kAXApplicationHiddenNotification, kAXApplicationShownNotification,
+                  // A window closed behind another moves no focus, and Chrome
+                  // sends no destroyed notification betterlink can match to
+                  // the window (PR 210, measured on a Mac mini): what comes
+                  // is the destruction of elements, heard on the app.
+                  kAXUIElementDestroyedNotification] {
             let answer = AXObserverAddNotification(obs, element, n as CFString, refcon)
             guard answer == .cannotComplete else { continue }
             if triesLeft > 0 {
@@ -421,6 +426,10 @@ final class BrowserWatcher {
         tracker.removed(w, closed: closed)
     }
 
+    /// A look for closed windows is due (`dropClosed`), for the destroyed
+    /// notifications told so far.
+    private var lookingForClosed = false
+
     /// Lets go at once of the followed windows Accessibility says no longer
     /// exist (`WindowGone`): asked when the browser says a window was
     /// destroyed or the focus moved, which it does as a window starts to
@@ -509,16 +518,25 @@ final class BrowserWatcher {
             // A window is often announced before it has its title bar's buttons.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.scan() }
         case kAXUIElementDestroyedNotification:
-            // Only a followed window's is asked for. A browser can be late
-            // with it (the window server's list is what says a window is
-            // gone meanwhile), and if this isn't one known by that name, the
-            // count finds which is gone.
+            // Asked for each followed window and for the whole browser. A
+            // followed window's own is rare (Chrome's never matched); the
+            // rest say an element is gone, and Accessibility then says which
+            // followed windows no longer exist (`dropClosed`). The window
+            // server's count stays the last word for one it misses.
             if let w = tracked(el) {
                 DragTrace.log("closed: macOS says window \(w.number) of \(bundleId) is gone")
                 remove(w)
-            } else if !dropClosed() {
-                DragTrace.log("closed: macOS says a window of \(bundleId) is gone, none followed by that name")
-                tracker.focusChanged()
+            } else if !lookingForClosed {
+                // Something else is gone: an element in a window, often a
+                // dozen at once as a window closes, or any time a page
+                // changes. One look for them all, once they are told.
+                lookingForClosed = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.lookingForClosed = false
+                    DragTrace.log("closed: \(self.bundleId) says something is gone, looking for closed windows")
+                    self.dropClosed()
+                }
             }
         case kAXApplicationHiddenNotification, kAXApplicationShownNotification:
             refresh()
