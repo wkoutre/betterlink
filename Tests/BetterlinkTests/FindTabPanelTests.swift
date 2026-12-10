@@ -34,4 +34,57 @@ struct FindTabPanelTests {
         #expect(FindTabPanel.message(query: "zzz", tabs: 42, browsers: 3).title == "No open tab matches")
         #expect(FindTabPanel.message(query: "", tabs: 0, browsers: 0).title == "No browser is connected")
     }
+
+    // Where it opens (Nick, 2026-12-10: over the browser window in front, not
+    // the middle of the screen). A 1440 x 875 visible area above a 25 pt Dock.
+    let screen = CGRect(x: 0, y: 25, width: 1440, height: 875)
+    let tallest: CGFloat = 458
+
+    @Test func centersOnTheBrowserWindow() {
+        let window = CGRect(x: 800, y: 300, width: 600, height: 500)
+        let place = FindTabPanel.place(over: window, screen: screen, tallest: tallest)
+        #expect(place.midX == window.midX)
+        // A little below the window's top, as it sat on the whole screen.
+        #expect(place.top == window.maxY - window.height * 0.18)
+        let frame = FindTabPanel.frame(width: 560, height: 200, at: place)
+        #expect(frame.midX == window.midX)
+        #expect(frame.maxY == place.top)
+    }
+
+    @Test func withNoWindowItTakesTheMiddleOfTheScreen() {
+        let place = FindTabPanel.place(over: nil, screen: screen, tallest: tallest)
+        #expect(place.midX == screen.midX)
+        #expect(place.top == screen.maxY - screen.height * 0.18)
+    }
+
+    @Test func aWindowPartlyOffTheScreenCentersOnWhatShows() {
+        // Half of it past the left edge.
+        let window = CGRect(x: -400, y: 200, width: 800, height: 600)
+        let place = FindTabPanel.place(over: window, screen: screen, tallest: tallest)
+        #expect(place.midX == 200)
+        let frame = FindTabPanel.frame(width: 560, height: 200, at: place)
+        #expect(frame.minX == screen.minX) // moved right to stay on screen
+        #expect(frame.width == 560)
+    }
+
+    @Test func aWindowLowOnTheScreenLeavesRoomForEveryResult() {
+        let window = CGRect(x: 300, y: 25, width: 700, height: 300)
+        let place = FindTabPanel.place(over: window, screen: screen, tallest: tallest)
+        let frame = FindTabPanel.frame(width: 560, height: tallest, at: place)
+        #expect(frame.minY >= screen.minY)
+        #expect(frame.maxY <= screen.maxY)
+    }
+
+    @Test func aWindowOnAnotherScreenFallsBackToThisOne() {
+        let window = CGRect(x: 2000, y: 100, width: 800, height: 600)
+        let place = FindTabPanel.place(over: window, screen: screen, tallest: tallest)
+        #expect(place == FindTabPanel.place(over: nil, screen: screen, tallest: tallest))
+    }
+
+    @Test func neverWiderThanTheScreen() {
+        let narrow = CGRect(x: 0, y: 0, width: 400, height: 800)
+        let place = FindTabPanel.place(over: nil, screen: narrow, tallest: tallest)
+        let frame = FindTabPanel.frame(width: 560, height: 100, at: place)
+        #expect(frame.minX == 0 && frame.width == 400)
+    }
 }

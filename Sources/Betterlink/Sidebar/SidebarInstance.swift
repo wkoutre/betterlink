@@ -400,6 +400,10 @@ final class SidebarInstance: ObservableObject {
     /// the change is still animating), so what is on screen decides.
     private var onScreenFrame: CGRect { AXWindow.shownFrame(of: window.handle) ?? window.target.frame }
 
+    /// The browser window as it shows now, without the sidebar: what Find a
+    /// Tab opens over.
+    var browserFrame: CGRect { onScreenFrame }
+
     /// The browser's frame when the sidebar closes from a browser at `b` (rule 4).
     private func closedFrame(from b: CGRect, side: SidebarSide) -> CGRect {
         SidebarGeometry.closed(browser: b, width: CGFloat(width), side: side, displays: Displays.all.map(\.frame))

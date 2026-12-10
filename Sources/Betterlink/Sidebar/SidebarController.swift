@@ -141,7 +141,9 @@ final class SidebarController: ObservableObject {
         tracker.onDragStart = { [weak self] id in self?.instances[id]?.panel?.windowNumber }
         hotKey.onPress = { [weak self] in self?.toggle() }
         hotKey.shortcut = shortcut
-        findHotKey.onPress = { FindTabPanel.shared.toggle() }
+        // Over the attached browser window in front; with none in front, in
+        // the middle of the screen with the pointer.
+        findHotKey.onPress = { [weak self] in FindTabPanel.shared.toggle(over: self?.front?.browserFrame) }
         findHotKey.shortcut = findShortcut
         for (n, hk) in favoriteHotKeys.enumerated() { hk.onPress = { [weak self] in self?.visitFavorite(n) } }
         pickedHotKeys[.saveTab]?.onPress = { [weak self] in self?.saveFrontTab() }
