@@ -424,18 +424,22 @@ final class BrowserWatcher {
     private func tracked(_ win: AXUIElement) -> TrackedWindow? { windows.first { CFEqual($0.element, win) } }
 
     private func updateFocus() {
-        var now: TrackedWindow?, elsewhere = false
-        for attr in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] where now == nil {
-            guard let win: AXUIElement = AXWindow.copy(element, attr) else { continue }
+        // The focused window, then the main one (`BrowserFocus`).
+        var reads: [BrowserFocus.Read?] = []
+        for attr in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+            guard let win: AXUIElement = AXWindow.copy(element, attr), let n = AXWindow.number(of: win) else { reads.append(nil); continue }
             consider([win], changed: false)
-            now = tracked(win)
-            // A standard window that isn't followed: a palette, an app window.
-            if now == nil, let n = AXWindow.number(of: win), !kinds.isNew(n) { elsewhere = true }
+            reads.append(BrowserFocus.Read(followed: tracked(win).map(\.id), judged: !kinds.isNew(n)))
         }
+        let has: TrackedWindow?
+        switch BrowserFocus.answer(focused: reads[0], main: reads[1]) {
+        case .followed(let id): has = windows.first { $0.id == id }
+        case .elsewhere: has = nil
         // A popup or panel can have the focus with no main window reported:
-        // the last one keeps it. Not for the pairing while a standard window
-        // that isn't followed has it.
-        let has = now ?? (elsewhere ? nil : focused)
+        // the last one keeps it.
+        case .kept: has = focused
+        }
+        let now = has.flatMap { w in reads.contains { $0?.followed == w.id } ? w : nil }
         let shown = now.flatMap { $0.awaitsWord ? nil : $0 }
         guard has !== hasFocus || (shown != nil && shown !== focused) else { return }
         hasFocus = has

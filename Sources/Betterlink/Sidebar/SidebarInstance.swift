@@ -31,6 +31,9 @@ final class SidebarInstance: ObservableObject {
     /// What the sidebar shows of the library: told to the view only when it
     /// differs (`libraryChanged`).
     private(set) var shelf = SidebarShelf()
+    /// Which folders this window's sidebar has open: its own, not every
+    /// window's of the same Sidebar Profile (`WindowFolders`).
+    private(set) var folders: WindowFolders
     private var libraryWatch: AnyCancellable?
     /// The look's match with its saved links resolved (`resolved()`), and
     /// what it was resolved from.
@@ -98,8 +101,9 @@ final class SidebarInstance: ObservableObject {
         SidebarNoticeWindow.shared.show(notice.text, over: window)
     }
 
-    init(window: TrackedWindow, sidebar: SidebarController, hidden: Bool, width: Double) {
+    init(window: TrackedWindow, sidebar: SidebarController, hidden: Bool, width: Double, folders: [UUID: Bool] = [:]) {
         self.window = window
+        self.folders = WindowFolders(open: folders)
         self.sidebar = sidebar
         self.hidden = hidden
         compact = SidebarGeometry.isCompact(CGFloat(width))
@@ -108,7 +112,8 @@ final class SidebarInstance: ObservableObject {
         chosenWidth = width
         reported = window.target
         cornerDisplay = display(for: window.target.frame)?.number
-        shelf = shelf.next(SidebarLibraryModel.shared.library, ref: nil)
+        self.folders.follow(SidebarLibraryModel.shared.library)
+        shelf = shelf.next(self.folders.applied(to: SidebarLibraryModel.shared.library), ref: nil)
         readCorner("followed")
         // Told with the new library before it is published (@Published), in
         // the same turn: an edit's animation (withAnimation) covers the redraw.
@@ -122,10 +127,28 @@ final class SidebarInstance: ObservableObject {
     /// if what it shows of the library did (`SidebarShelf`).
     func libraryChanged(_ library: SidebarLibrary) {
         restyle(library: library)
-        let next = shelf.next(library, ref: look.match?.profile?.ref)
+        let was = folders
+        folders.follow(library)
+        // The file opened or closed a folder for every window (the command line).
+        if folders.open != was.open { sidebar.remember(folders: self, in: library) }
+        let next = shelf.next(folders.applied(to: library), ref: look.match?.profile?.ref)
         guard next != shelf else { return }
         objectWillChange.send()
         shelf = next
+    }
+
+    /// Opens or closes folders in this window's sidebar, from a click in it.
+    func setOpen(_ change: SidebarOpenChange) { sidebar.setOpen(change, from: self) }
+
+    /// A click in this window's sidebar (`SidebarController.setOpen`).
+    func applyOpen(_ change: SidebarOpenChange, in library: SidebarLibrary) {
+        folders.apply(change, in: library)
+        libraryChanged(library)
+    }
+
+    /// A click in another window's sidebar: this one keeps what it shows.
+    func absorbOpen(_ change: SidebarOpenChange, in library: SidebarLibrary) {
+        folders.absorb(change, in: library)
     }
 
     /// The look's match with the profile's saved links resolved against the
@@ -210,7 +233,7 @@ final class SidebarInstance: ObservableObject {
         look = new
         restyle()
         // Another browser profile: told above with the look.
-        shelf = shelf.next(SidebarLibraryModel.shared.library, ref: new.match?.profile?.ref)
+        shelf = shelf.next(folders.applied(to: SidebarLibraryModel.shared.library), ref: new.match?.profile?.ref)
         var kept: [Int: TabTitle] = [:]
         for t in new.match?.window?.tabs ?? [] {
             guard let title = titles[t.id] else { continue }
