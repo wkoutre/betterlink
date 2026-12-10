@@ -202,7 +202,26 @@ b4: the panel set once per refresh at its target time, the browser still on the 
 
 <h2 id="verification">Verification: the shipped build against 533cd4a</h2>
 
-VERIFY
+The two builds side by side, after the change: `base` is 533cd4a with no prototype on, `hidelead33` is df4a88b's build. Run 23:02-23:09 UTC, nothing else on the screen. Hides: panel error 63-64 pt to 16-24 pt, step error 35-38 pt to 13-18 pt, browser lag 61-63 pt to 14-20 pt, slides 10-18 ms shorter; gap unchanged, far edge never in. Shows: unchanged within run to run noise. Costs as in round 3: stalls on fill hides 0.4-0.6 to 0.7-0.8 a slide, doubles on fill-left hides 1.9 to 2.4.
+
+| config | variant | dir | slides | dur ms | panel err | step err | stalls | doubles | b cad ms | b lag | gap max | over max | far in | far out | tick p95 | uneven | lat p50 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| fill-left | base | in | 20 | 329 | 14.9 | 10.17 | 0.15 | 2.55 | 22.4 | 30.6 | 0.0 | 162.5 | 0.0 | 167.0 | 5.68 | 4.65 | 19.0 |
+| fill-left | base | out | 20 | 187 | 63.3 | 34.94 | 0.40 | 1.90 | 18.9 | 62.3 | 1.0 | 95.0 | 0.0 | 135.0 | 5.23 | 2.45 | 22.8 |
+| fill-left | hidelead33 | in | 20 | 333 | 14.7 | 9.52 | 0.15 | 2.40 | 22.5 | 34.1 | 0.0 | 255.7 | 0.0 | 116.0 | 9.33 | 4.85 | 21.0 |
+| fill-left | hidelead33 | out | 20 | 171 | 24.4 | 17.94 | 0.70 | 2.40 | 22.5 | 20.3 | 1.0 | 172.0 | 0.0 | 225.0 | 5.05 | 2.80 | 21.4 |
+| fill-right | base | in | 20 | 327 | 15.7 | 10.08 | 0.70 | 2.80 | 19.3 | 33.2 | 4.0 | 189.0 | 0.0 | 0.0 | 4.49 | 3.45 | 20.0 |
+| fill-right | base | out | 20 | 172 | 63.9 | 37.64 | 0.60 | 2.10 | 18.3 | 63.0 | 0.0 | 85.0 | 0.0 | 0.0 | 4.49 | 1.80 | 21.8 |
+| fill-right | hidelead33 | in | 20 | 326 | 14.5 | 8.73 | 0.40 | 2.60 | 18.5 | 32.5 | 2.0 | 132.8 | 0.0 | 0.0 | 6.35 | 4.25 | 20.3 |
+| fill-right | hidelead33 | out | 20 | 162 | 17.5 | 15.79 | 0.80 | 2.00 | 20.4 | 13.7 | 0.0 | 153.0 | 0.0 | 0.0 | 6.53 | 4.70 | 19.0 |
+| half-left | base | in | 20 | 336 | 15.6 | 10.03 | 0.05 | 2.60 | 20.2 | 33.3 | 0.0 | 166.7 | 0.0 | 6.0 | 4.39 | 3.70 | 22.4 |
+| half-left | base | out | 20 | 181 | 64.4 | 37.24 | 1.05 | 2.10 | 19.9 | 62.8 | 0.0 | 125.0 | 0.0 | 154.0 | 4.40 | 1.50 | 22.7 |
+| half-left | hidelead33 | in | 20 | 337 | 15.0 | 10.21 | 0.15 | 2.60 | 20.2 | 32.3 | 0.0 | 157.4 | 0.0 | 146.0 | 6.74 | 5.05 | 20.8 |
+| half-left | hidelead33 | out | 20 | 163 | 22.4 | 18.42 | 1.05 | 2.10 | 22.4 | 17.1 | 0.0 | 177.0 | 0.0 | 153.0 | 5.90 | 2.65 | 21.7 |
+| half-right | base | in | 20 | 326 | 15.3 | 9.73 | 0.40 | 2.85 | 19.0 | 31.8 | 5.0 | 165.0 | 0.0 | 0.0 | 6.31 | 5.15 | 19.4 |
+| half-right | base | out | 20 | 173 | 63.7 | 37.19 | 0.60 | 2.25 | 18.6 | 61.0 | 0.0 | 148.0 | 0.0 | 0.0 | 6.20 | 1.80 | 19.9 |
+| half-right | hidelead33 | in | 20 | 326 | 16.0 | 10.56 | 0.70 | 2.55 | 19.8 | 32.9 | 3.0 | 175.9 | 0.0 | 0.0 | 5.85 | 4.80 | 19.4 |
+| half-right | hidelead33 | out | 20 | 162 | 16.1 | 12.93 | 0.60 | 1.60 | 18.6 | 13.9 | 0.0 | 146.0 | 0.0 | 0.0 | 6.56 | 2.60 | 21.1 |
 
 <h2 id="columns">Columns</h2>
 
