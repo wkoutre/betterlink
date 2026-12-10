@@ -28,11 +28,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// for (`LinkActivation`); it goes back under `above`, the window that
     /// was in front of it (nil: nothing was).
     private var keptBehind: KeptBehind?
-    private struct KeptBehind { var above: Int? }
+    /// `before`: the app that was active when the link's activation came.
+    private struct KeptBehind { var above: Int?; var before: NSRunningApplication? }
+    /// The last app other than betterlink to be the active app.
+    private var lastOtherApp: NSRunningApplication?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
                                                      forEventClass: kInternetEventClass, andEventID: kAEGetURL)
+        // The app a link is clicked in, to give it the front back when the link goes nowhere.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
+            guard let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+            MainActor.assumeIsolated { self?.lastOtherApp = app }
+        }
         // Clicks in other apps, for the keys a link was clicked with. Mouse
         // events need no permission, unlike key events.
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp, .otherMouseUp]) { [weak self] e in
@@ -100,7 +109,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         guard let w = window, LinkActivation.keepsWindowBehind(startedByApp: activatingSelf,
                                                               eventWindow: NSApp.currentEvent?.windowNumber ?? 0,
                                                               windowVisible: w.isVisible) else { return }
-        keptBehind = KeptBehind(above: LinkActivation.windowAbove(w.windowNumber, frontToBack: Self.onScreenWindows()))
+        keptBehind = KeptBehind(above: LinkActivation.windowAbove(w.windowNumber, frontToBack: Self.onScreenWindows()),
+                                before: lastOtherApp)
         w.orderOut(nil)
     }
 
@@ -134,12 +144,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// of betterlink staying active with nothing on screen.
     func linkWentNowhere(opener: String?) {
         // A click elsewhere cancelled it: the clicked app takes the front itself.
-        guard keptBehind != nil, NSApp.isActive, NSEvent.pressedMouseButtons == 0 else { return }
-        if let id = opener, let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first {
-            app.activate()
-        } else {
-            NSApp.deactivate()
-        }
+        guard let kept = keptBehind, NSApp.isActive, NSEvent.pressedMouseButtons == 0 else { return }
+        // The app that was in front when the link came, else the one that sent
+        // it. `NSApp.deactivate()` alone left betterlink active with nothing
+        // on screen (macOS 27), so it is only the last resort.
+        let back = [kept.before, opener.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }]
+            .compactMap { $0 }.first { !$0.isTerminated }
+        if let back { back.activate() } else { NSApp.deactivate() }
     }
 
     /// Numbers of the normal on-screen windows, front to back.
