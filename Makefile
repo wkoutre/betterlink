@@ -43,6 +43,14 @@ SWIFT_TEST_FLAGS ?= -Xswiftc -F -Xswiftc $(CLT_FRAMEWORKS) -Xlinker -F -Xlinker 
 	-Xlinker -rpath -Xlinker $(CLT_FRAMEWORKS) -Xlinker -rpath -Xlinker $(DEVELOPER_DIR)/Library/Developer/usr/lib
 endif
 
+# The SDK, for the link. Swift 6.4's build system links with the toolchain's
+# clang and hands it the SDK as --sysroot, but clang reads the SDK's version
+# only from -isysroot (or SDKROOT, which that build system doesn't pass on).
+# Without it the app says it was built with the macOS 15 SDK, its deployment
+# target, and macOS runs it as such an old app: the sidebar's drags never
+# started in local builds, while release builds, which name the right SDK, worked.
+LINK_SDK = -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc $(shell xcrun --show-sdk-path 2>/dev/null)
+
 .PHONY: fetch tokens tour icon cli build test test-cli test-tabs test-browser check-idle install run clean
 
 # The TypeScript compiler bundled for config.ts, checksum-pinned.
@@ -128,10 +136,13 @@ icon:
 build: fetch icon cli
 	# Only the versions Package.resolved pins (Sparkle, by commit): a tag moved
 	# upstream fails the build instead of being built in.
-	$(SWIFTPM_LOCK) swift build -c release --only-use-versions-from-resolved-file $(SWIFT_JOBS)
+	$(SWIFTPM_LOCK) swift build -c release --only-use-versions-from-resolved-file $(SWIFT_JOBS) $(LINK_SDK)
 	rm -rf $(APP)
 	mkdir -p $(CONTENTS)/MacOS $(CONTENTS)/Helpers $(CONTENTS)/Resources/typescript/lib
 	cp .build/release/Betterlink $(CONTENTS)/MacOS/Betterlink
+	# Linked with the SDK's version, not the deployment target's (LINK_SDK above).
+	@v=$$(vtool -show-build $(CONTENTS)/MacOS/Betterlink | awk '$$1 == "minos" {m = $$2} $$1 == "sdk" {s = $$2} END {print m, s}'); \
+	  if [ "$${v% *}" = "$${v#* }" ]; then echo "Betterlink says it was built with the macOS $${v#* } SDK, its deployment target (LINK_SDK in the Makefile)" >&2; exit 1; fi
 	# Sparkle (auto-update) ships in Contents/Frameworks; ditto keeps its symlinks.
 	mkdir -p $(CONTENTS)/Frameworks
 	ditto "$$(swift build -c release --show-bin-path)/Sparkle.framework" $(CONTENTS)/Frameworks/Sparkle.framework
