@@ -189,6 +189,7 @@ final class AppModel: ObservableObject {
             let target = AskWhere.opensIn(outcome, routed: profile.ref)
             guard let target else {
                 self.record(raw, opener, nil, "Holding \(keys.symbols) asked where: cancelled, not opened.")
+                (NSApp.delegate as? AppDelegate)?.linkWentNowhere(opener: opener)
                 return
             }
             guard case .chose(let choice) = outcome, choice.kind != .open, let into = self.catalog.profile(target) else {

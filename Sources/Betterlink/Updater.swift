@@ -61,7 +61,8 @@ final class Updater: ObservableObject {
     }
 
     func checkNow() {
-        NSApp.activate(ignoringOtherApps: true)
+        // On purpose, so Sparkle's window shows in front.
+        if let app = NSApp.delegate as? AppDelegate { app.activateSelf() } else { NSApp.activate(ignoringOtherApps: true) }
         controller?.checkForUpdates(nil)
     }
 
