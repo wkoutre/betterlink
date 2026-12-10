@@ -421,6 +421,34 @@ final class BrowserWatcher {
         tracker.removed(w, closed: closed)
     }
 
+    /// Lets go at once of the followed windows Accessibility says no longer
+    /// exist (`WindowGone`): asked when the browser says a window was
+    /// destroyed or the focus moved, which it does as a window starts to
+    /// close, well before the window server lets the window go. True when
+    /// one was let go.
+    @discardableResult
+    private func dropClosed() -> Bool {
+        guard !isStalled, !windows.isEmpty else { return false }
+        let answers = windows.map { (id: $0.id, answer: Self.answer($0.element)) }
+        let closed = WindowGone.closed(answers)
+        for id in closed {
+            guard let w = windows.first(where: { $0.id == id }) else { continue }
+            DragTrace.log("closed: Accessibility says window \(w.number) of \(bundleId) no longer exists")
+            remove(w)
+        }
+        return !closed.isEmpty
+    }
+
+    /// What Accessibility answers for the window now.
+    private static func answer(_ win: AXUIElement) -> WindowGone.Answer {
+        var role: CFTypeRef?
+        switch AXUIElementCopyAttributeValue(win, kAXRoleAttribute as CFString, &role) {
+        case .invalidUIElement: return .invalid
+        case .cannotComplete: return .noAnswer
+        default: return .there
+        }
+    }
+
     private func tracked(_ win: AXUIElement) -> TrackedWindow? { windows.first { CFEqual($0.element, win) } }
 
     private func updateFocus() {
@@ -469,6 +497,9 @@ final class BrowserWatcher {
         if isStalled { isStalled = false; scan() }
         switch name {
         case kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification:
+            // Closing a window moves the focus off it: the browser says so
+            // while macOS is still fading the window out.
+            dropClosed()
             updateFocus()
             tracker.orderMayHaveChanged()
         case kAXWindowCreatedNotification:
@@ -485,7 +516,7 @@ final class BrowserWatcher {
             if let w = tracked(el) {
                 DragTrace.log("closed: macOS says window \(w.number) of \(bundleId) is gone")
                 remove(w)
-            } else {
+            } else if !dropClosed() {
                 DragTrace.log("closed: macOS says a window of \(bundleId) is gone, none followed by that name")
                 tracker.focusChanged()
             }
