@@ -149,7 +149,9 @@ final class SidebarController: ObservableObject {
             self.toggle(i)
         }
         hotKey.shortcut = shortcut
-        findHotKey.onPress = { FindTabPanel.shared.toggle() }
+        // Over the attached browser window in front; with none in front, in
+        // the middle of the screen with the pointer.
+        findHotKey.onPress = { [weak self] in FindTabPanel.shared.toggle(over: self?.front?.browserFrame) }
         findHotKey.shortcut = findShortcut
         for (n, hk) in favoriteHotKeys.enumerated() { hk.onPress = { [weak self] in self?.visitFavorite(n) } }
         pickedHotKeys[.saveTab]?.onPress = { [weak self] in self?.saveFrontTab() }
@@ -413,7 +415,7 @@ final class SidebarController: ObservableObject {
     /// sidebar is hidden (a hidden sidebar's own look isn't kept up to date).
     private func favorites(of i: SidebarInstance, library: SidebarLibrary? = nil) -> (profile: SidebarProfile, match: SidebarLook.Match)? {
         guard let m = look(for: i).match,
-              let p = (library ?? SidebarLibraryModel.shared.library).profile(for: m.profile?.ref) else { return nil }
+              let p = i.folders.applied(to: library ?? SidebarLibraryModel.shared.library).profile(for: m.profile?.ref) else { return nil }
         return (p, m.resolving(p))
     }
 
@@ -422,6 +424,23 @@ final class SidebarController: ObservableObject {
     private func visitFavorite(_ index: Int) {
         guard enabled, let i = front, let f = favorites(of: i), f.profile.favorites.indices.contains(index) else { return }
         i.openOrSwitch(f.profile.favorites[index], f.match)
+    }
+
+    /// Opens or closes folders from a click in one window's sidebar: in that
+    /// window only (`WindowFolders`). The file takes the click too, as the
+    /// state a new window starts with.
+    func setOpen(_ change: SidebarOpenChange, from clicked: SidebarInstance) {
+        let lib = SidebarLibraryModel.shared
+        for i in instances.values where i !== clicked { i.absorbOpen(change, in: lib.library) }
+        clicked.applyOpen(change, in: lib.library)
+        remember(folders: clicked, in: lib.library)
+        lib.setOpen(change)
+    }
+
+    /// Keeps which folders a window's sidebar has open across launches.
+    func remember(folders i: SidebarInstance, in library: SidebarLibrary) {
+        chosen.set(folders: i.folders.kept(in: library), window: i.window.number, pid: i.window.target.pid)
+        saveChosen()
     }
 
     // MARK: - Lifecycle
@@ -576,7 +595,8 @@ final class SidebarController: ObservableObject {
         let t = w.target
         instances[w.id] = SidebarInstance(window: w, sidebar: self,
                                           hidden: chosen.hidden(window: w.number, pid: t.pid) ?? collapsed,
-                                          width: chosen.width(window: w.number, pid: t.pid) ?? width)
+                                          width: chosen.width(window: w.number, pid: t.pid) ?? width,
+                                          folders: chosen.folders(window: w.number, pid: t.pid))
         pair(countingWindows: true)
         arrange()
     }

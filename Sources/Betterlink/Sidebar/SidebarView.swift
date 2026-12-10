@@ -117,10 +117,10 @@ struct SidebarView: View {
 
     private func closeTabs(_ tab: BrowserTab, in s: BrowserSession) { closeTabs([tab], in: s) }
 
-    /// Opens or closes folders, animated. On screen at once; the file follows
-    /// (`SidebarLibraryModel.setOpen`).
+    /// Opens or closes folders in this window's sidebar, animated. On screen
+    /// at once; the file follows (`SidebarController.setOpen`).
     private func setOpen(_ change: SidebarOpenChange) {
-        animate { lib.setOpen(change) }
+        animate { sidebar.setOpen(change) }
     }
     @FocusState private var nameFocused: Bool
 
@@ -538,7 +538,7 @@ struct SidebarView: View {
             }
             Spacer(minLength: 0)
             // Needs no Browser Profile, so it works before the window's is known.
-            Button { FindTabPanel.shared.show() } label: { headerIcon("magnifyingglass") }
+            Button { FindTabPanel.shared.show(over: sidebar.browserFrame) } label: { headerIcon("magnifyingglass") }
                 .buttonStyle(PressStyle())
                 .help("Find a Tab (\(SidebarController.shared.findShortcut.display))")
                 .accessibilityLabel("Find a Tab")

@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import TabSyncCore
 
-/// Find Tab: a small panel in the middle of the screen that finds any open tab
+/// Find Tab: a small panel over the browser window that finds any open tab
 /// in every attached browser and profile as you type, and switches to it.
 /// Opened with its shortcut (⌃⌥F unless changed) while an attached browser is
 /// in front, or from the sidebar's menu. Like the sidebar it never takes the
@@ -17,9 +17,12 @@ final class FindTabPanel {
 
     var isShown: Bool { panel?.isVisible == true }
 
-    func toggle() { isShown ? close() : show() }
+    /// `window`: the attached browser window it opens over (Cocoa
+    /// coordinates), or nil to open in the middle of the screen with the
+    /// pointer, when no attached browser window is in front.
+    func toggle(over window: CGRect?) { isShown ? close() : show(over: window) }
 
-    func show() {
+    func show(over window: CGRect?) {
         TabsModel.shared.start()
         state.query = ""
         state.selected = 0
@@ -28,8 +31,23 @@ final class FindTabPanel {
         // Made each time it opens and dropped when it closes, so tab changes
         // redraw nothing while it is closed.
         panel.contentView = NSHostingView(rootView: FindTabView(state: state) { [weak self] item in self?.pick(item) })
-        let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
-        area = screen?.visibleFrame
+        // The screen showing the most of the window, else the one with the pointer.
+        let screens = NSScreen.screens
+        var screen: NSScreen? = nil
+        if let w = window {
+            screen = screens.filter { $0.frame.intersects(w) }
+                .max { $0.frame.intersection(w).area < $1.frame.intersection(w).area }
+        }
+        if screen == nil {
+            screen = screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
+        }
+        if let visible = screen?.visibleFrame {
+            let m = Metrics.current
+            let tallest = Self.height(rows: m.visibleRows, metrics: m, limit: visible.height * 0.8)
+            area = Self.place(over: window, screen: visible, tallest: tallest)
+        } else {
+            area = nil
+        }
         state.resized = nil
         state.show([])
         state.resized = { [weak self] rows in self?.fit(rows: rows) }
@@ -38,21 +56,52 @@ final class FindTabPanel {
         watchKeys(true)
     }
 
-    /// The screen area it opened on: its top stays put while it grows and
-    /// shrinks with the results.
-    private var area: NSRect?
+    /// Where it opened: its top stays put while it grows and shrinks with
+    /// the results.
+    private var area: Place?
+
+    /// Where the panel opens: the middle it centers on, the height its top
+    /// edge sits at, and the screen area it keeps inside.
+    struct Place: Equatable {
+        var midX: CGFloat
+        var top: CGFloat
+        var visible: CGRect
+    }
+
+    /// Centered on the part of `window` on screen, its top a little below the
+    /// window's, as it sat on the whole screen before (Nick, 2026-12-10: it
+    /// opened in the middle of the screen, away from a browser window off to
+    /// one side). With no window, or one wholly off this screen, the screen's
+    /// visible area stands in for it. The top is low enough on the screen for
+    /// the panel at its `tallest` to fit above the bottom, so a window low on
+    /// the screen never pushes the results off it.
+    nonisolated static func place(over window: CGRect?, screen visible: CGRect, tallest: CGFloat) -> Place {
+        let shown = window.map { $0.intersection(visible) } ?? .null
+        let region = shown.isNull || shown.width < 1 || shown.height < 1 ? visible : shown
+        var top = region.maxY - region.height * 0.18
+        top = max(top, visible.minY + tallest)
+        top = min(top, visible.maxY)
+        return Place(midX: region.midX, top: top, visible: visible)
+    }
+
+    /// The panel's frame for a place and size: centered on `midX`, moved
+    /// sideways as far as needed to stay on the screen.
+    nonisolated static func frame(width: CGFloat, height: CGFloat, at place: Place) -> CGRect {
+        let v = place.visible
+        let w = min(width, v.width)
+        let x = min(max(place.midX - w / 2, v.minX), v.maxX - w)
+        return CGRect(x: x, y: place.top - height, width: w, height: height)
+    }
 
     /// Sizes the panel to what it shows: the field and the hint while nothing
     /// is typed, then up to `Metrics.visibleRows` results before they scroll.
     /// Its top edge stays where it was, so the field never moves under the
     /// pointer or the eye.
     private func fit(rows: Int) {
-        guard let panel, let visible = area else { return }
+        guard let panel, let place = area else { return }
         let m = Metrics.current
-        let width = min(m.width, visible.width)
-        let height = Self.height(rows: rows, metrics: m, limit: visible.height * 0.8)
-        let top = visible.maxY - visible.height * 0.18
-        let frame = NSRect(x: visible.midX - width / 2, y: top - height, width: width, height: height)
+        let height = Self.height(rows: rows, metrics: m, limit: place.visible.height * 0.8)
+        let frame = Self.frame(width: m.width, height: height, at: place)
         if panel.frame != frame { panel.setFrame(frame, display: panel.isVisible) }
     }
 
