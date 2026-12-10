@@ -295,6 +295,19 @@ final class SidebarInstance: ObservableObject {
     private var stops: CGFloat?
     private var afterSteps: (() -> Void)?
     private var ticker: Timer?
+    /// `MotionVariant.displayLink`: the ticker is the panel's display link, and
+    /// `frameTime` the refresh's target time, which the slide's progress is taken at.
+    private var linkTicker: CADisplayLink?
+    private var linkProxy: LinkProxy?
+    private var frameTime: Double?
+    /// `MotionVariant.offMain`: a glide frame's calls are on their way on the
+    /// window's own queue; a turn back meanwhile waits for them.
+    private var glideBusy = false
+    private var glideToken = 0
+    private var pendingRetarget: (closed: CGRect, open: CGRect)?
+    private lazy var axQueue = DispatchQueue(label: "betterlink.glide.\(window.number)", qos: .userInteractive)
+    /// This slide's record, with BETTERLINK_TRACE (`MotionTrace`).
+    private var motion: MotionRecorder?
 
     /// The browser's enhanced user interface held off for this window's
     /// motion (`EnhancedUI`), from right before its first set until its
@@ -423,7 +436,9 @@ final class SidebarInstance: ObservableObject {
         if glides, let keep, let run = slideRun {
             if var g = glide {
                 // Turned back mid-glide: the same glide goes on with the slide.
-                g.retarget(closed: run.hiddenWindow, open: run.shownWindow)
+                if glideBusy { pendingRetarget = (run.hiddenWindow, run.shownWindow) } else {
+                    g.retarget(closed: run.hiddenWindow, open: run.shownWindow)
+                }
                 glide = g
                 glideSteps = make
                 glideDeadline = deadline
@@ -446,6 +461,7 @@ final class SidebarInstance: ObservableObject {
                 let atStop = keep == .left && frame.width < onScreenFrame.width - 0.5 && stops.map { onScreenFrame.width <= $0 + 0.5 } ?? false
                 if flagOff, !reducesMotion(), !atStop, setsInstant || growsInPlace {
                     glide = WindowGlide(closed: run.hiddenWindow, open: run.shownWindow, side: keep, right: right, proven: setsInstant)
+                    glideToken += 1
                     glide?.slack = slack
                     glideSteps = make
                     glideDeadline = deadline
@@ -458,6 +474,7 @@ final class SidebarInstance: ObservableObject {
         }
         let earlier = glideInFlight ?? steps
         glide = nil
+        glideToken += 1
         glideSteps = nil
         steps = WindowSteps(target: frame, keep: keep, widest: widest, retreats: retreats, deadline: deadline, stops: stops,
                             after: earlier)
@@ -489,9 +506,17 @@ final class SidebarInstance: ObservableObject {
     private var cap: Double { clock() + WindowSteps.cap }
 
     private func runTicker() {
-        guard sliding, ticker == nil else { return }
+        guard sliding, ticker == nil, linkTicker == nil else { return }
+        if MotionVariant.displayLink, let w = panel ?? NSApp.windows.first(where: { $0.isVisible }) {
+            let proxy = LinkProxy { [weak self] l in self?.stepSlide(at: l.targetTimestamp, source: "link") }
+            let l = w.displayLink(target: proxy, selector: #selector(LinkProxy.fire(_:)))
+            l.add(to: .main, forMode: .common)
+            linkProxy = proxy
+            linkTicker = l
+            return
+        }
         let t = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.stepSlide() }
+            MainActor.assumeIsolated { self?.stepSlide(source: "timer") }
         }
         RunLoop.main.add(t, forMode: .common)
         ticker = t
@@ -500,11 +525,47 @@ final class SidebarInstance: ObservableObject {
     private func stopTicker() {
         ticker?.invalidate()
         ticker = nil
+        linkTicker?.invalidate()
+        linkTicker = nil
+        linkProxy = nil
+    }
+
+    /// The time the slide's progress is taken at: the refresh's target time
+    /// on the display link (`MotionVariant.displayLink`), else now.
+    private var progressTime: Double { frameTime ?? clock() }
+
+    /// One tick at `target`, the time its frame is shown (`MotionVariant.displayLink`).
+    private func stepSlide(at target: Double, source: String) {
+        frameTime = target
+        stepSlide(source: source)
+        frameTime = nil
+    }
+
+    /// Starts this slide's record (`MotionTrace`).
+    private func beginMotion(_ run: SlideRun) {
+        guard MotionTrace.enabled, let panel else { return }
+        motion?.finish()
+        let w = CGFloat(width)
+        motion = MotionRecorder(window: panel, dir: run.slide.phase == .hiding ? "out" : "in", side: run.side, outer: run.outer, width: w,
+                                hidden: run.hiddenWindow, shown: run.shownWindow, started: clock(), ends: run.slide.ends,
+                                sample: { [weak self] t in self?.motionSample(target: t) },
+                                browser: { [weak self] in self.flatMap { AXWindow.shownFrame(of: $0.window.handle) } })
+    }
+
+    private func motionSample(target t: Double) -> MotionRecorder.Sample? {
+        guard let run = slideRun else { return nil }
+        let now = clock()
+        let p = run.slide.progress(at: t)
+        return .init(progressTarget: p, progressNow: run.slide.progress(at: now),
+                     inner: SidebarSlide.innerEdge(outerEdge: run.outer, width: CGFloat(width), side: run.side, progress: p),
+                     reveal: panel?.reveal, sliding: true)
     }
 
     /// One tick: the browser's next call once its last is on screen, then the
     /// panel's slide.
-    func stepSlide() {
+    func stepSlide(source: String = "direct") {
+        motion?.tickBegan(source: source)
+        defer { motion?.tickEnded() }
         stepRefitWait()
         stepWindow()
         stepPanel()
@@ -539,22 +600,32 @@ final class SidebarInstance: ObservableObject {
     }
 
     private func stepWindow() {
+        if glideBusy { return }
         if var g = glide {
             let now = clock()
-            let q = slideRun.map { $0.slide.progress(at: now) } ?? 1
-            let end = slideRun.map { $0.slide.done(at: now) } ?? true
+            let pt = progressTime + MotionVariant.lead
+            let q = slideRun.map { $0.slide.progress(at: pt) } ?? 1
+            let end = slideRun.map { $0.slide.done(at: progressTime) } ?? true
             var call = g.step(seen: onScreenFrame, now: now, progress: q, end: end, deadline: glideDeadline)
+            if MotionVariant.offMain, let first = call, let ax = window.handle as? AXHandle, let h = Displays.primaryHeight {
+                holdFlag()
+                return sendOffMain(g, first: first, element: ax.element, primaryHeight: h, now: now)
+            }
             let sending = call != nil
             // Every call of a frame in one go, within one display refresh: a size and a position sent
             // together land as one frame. The width read back after a size places the far edge.
             while let c = call {
                 holdFlag()
+                let t0 = CACurrentMediaTime()
                 AXWindow.send(c, to: window.handle)
+                motion?.call(c, sent: t0, back: CACurrentMediaTime())
                 var w: CGFloat?, unanswered = false
                 // Read back at once. A read that got no answer in time (the browser busy) is no width: the window
                 // server says what the size did.
                 if case .size = c {
+                    let r0 = CACurrentMediaTime()
                     let read = window.handle.size()
+                    motion?.read(sent: r0, back: CACurrentMediaTime())
                     if let read, !window.handle.missed { w = read.width } else { unanswered = true }
                 }
                 call = g.next(width: w, unanswered: unanswered)
@@ -601,6 +672,69 @@ final class SidebarInstance: ObservableObject {
         if s.interrupted { takenByOther() } else { then?() }
         if steps == nil, glide == nil { restFrame = hidden ? nil : onScreenFrame; systemSlack = 0 }
         releaseFlagIfIdle()
+    }
+
+    /// `MotionVariant.offMain`: this glide frame's calls, `first` and those
+    /// `next` gives after it, sent on the window's own queue, each size read
+    /// back there; the glide comes back to the main thread with them sent,
+    /// and the main thread never waits for the browser meanwhile.
+    private func sendOffMain(_ start: WindowGlide, first: WindowSteps.Call, element: AXUIElement, primaryHeight h: CGFloat, now: Double) {
+        glideBusy = true
+        let token = glideToken
+        let box = UncheckedBox((element, start))
+        let me = UncheckedBox(self)
+        axQueue.async {
+            let (el, g0) = box.value
+            var g = g0
+            var call: WindowSteps.Call? = first
+            var log: [(call: WindowSteps.Call?, sent: Double, back: Double)] = []
+            while let c = call {
+                let t0 = CACurrentMediaTime()
+                switch c {
+                case .size(let f):
+                    var sz = f.size
+                    if let v = AXValueCreate(.cgSize, &sz) { AXUIElementSetAttributeValue(el, kAXSizeAttribute as CFString, v) }
+                case .position(let f):
+                    var o = SidebarGeometry.ax(fromCocoa: f, mainScreenHeight: h).origin
+                    if let v = AXValueCreate(.cgPoint, &o) { AXUIElementSetAttributeValue(el, kAXPositionAttribute as CFString, v) }
+                }
+                log.append((c, t0, CACurrentMediaTime()))
+                var w: CGFloat?, unanswered = false
+                if case .size = c {
+                    let r0 = CACurrentMediaTime()
+                    var v: CFTypeRef?
+                    let answer = AXUIElementCopyAttributeValue(el, kAXSizeAttribute as CFString, &v)
+                    var read = CGSize.zero
+                    if answer == .success, let v, CFGetTypeID(v) == AXValueGetTypeID(), AXValueGetValue(v as! AXValue, .cgSize, &read) {
+                        w = read.width
+                    } else { unanswered = true }
+                    log.append((nil, r0, CACurrentMediaTime()))
+                }
+                call = g.next(width: w, unanswered: unanswered)
+            }
+            let back = CACurrentMediaTime()
+            let out = UncheckedBox((g, log))
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { me.value.glideReturned(out.value.0, token: token, back: back, began: now, log: out.value.1) }
+            }
+        }
+    }
+
+    private func glideReturned(_ sent: WindowGlide, token: Int, back: Double, began: Double,
+                               log: [(call: WindowSteps.Call?, sent: Double, back: Double)]) {
+        glideBusy = false
+        for e in log {
+            if let c = e.call { motion?.call(c, sent: e.sent, back: e.back) } else { motion?.read(sent: e.sent, back: e.back) }
+        }
+        // Let go or replaced meanwhile: what was sent is the window server's to show, the glide is gone.
+        guard token == glideToken, glide != nil else { return }
+        var g = sent
+        g.sent(at: back)
+        if back - began > WindowGlide.instant {
+            DragTrace.log(String(format: "glide: window %d calls took %.0f ms to return (off main)", window.number, (back - began) * 1000))
+        }
+        if let r = pendingRetarget { g.retarget(closed: r.closed, open: r.open); pendingRetarget = nil }
+        glide = g
     }
 
     /// Someone else moved or resized the window while betterlink was moving
@@ -681,6 +815,7 @@ final class SidebarInstance: ObservableObject {
         var run = SlideRun(slide: SidebarSlide(shown: true), side: side, outer: outer, hiddenWindow: back, shownWindow: b)
         run.slide.hide(at: clock(), reduceMotion: reducesMotion())
         slideRun = run
+        beginMotion(run)
         move(to: back, keep: side, retreats: false, deadline: ends, glides: true) { [weak self] in self?.closed(at: back) }
         stepPanel()
     }
@@ -750,6 +885,7 @@ final class SidebarInstance: ObservableObject {
             var run = SlideRun(slide: SidebarSlide(shown: false), side: side, outer: outer, hiddenWindow: frame, shownWindow: browser)
             run.slide.show(at: clock(), reduceMotion: reducesMotion())
             slideRun = run
+            beginMotion(run)
         }
         move(to: browser, keep: side, widest: frame.width - least, deadline: o.ends, glides: slide) { [weak self] in
             self?.answer()
@@ -763,9 +899,9 @@ final class SidebarInstance: ObservableObject {
     private func stepPanel() {
         guard var run = slideRun, let panel else { return }
         let now = clock()
-        let inner = SidebarSlide.innerEdge(outerEdge: run.outer, width: CGFloat(width), side: run.side, progress: run.slide.progress(at: now))
+        let inner = SidebarSlide.innerEdge(outerEdge: run.outer, width: CGFloat(width), side: run.side, progress: run.slide.progress(at: progressTime))
         var seam = inner, atWindow = false
-        if run.hiddenWindow != run.shownWindow, let real = AXWindow.shownFrame(of: window.handle) {
+        if !MotionVariant.pureCurve, run.hiddenWindow != run.shownWindow, let real = AXWindow.shownFrame(of: window.handle) {
             let edge = run.side == .left ? real.minX : real.maxX
             let hidden = run.side == .left ? run.hiddenWindow.minX : run.hiddenWindow.maxX
             run.worstGap = max(run.worstGap, abs(edge - inner))
@@ -778,7 +914,7 @@ final class SidebarInstance: ObservableObject {
         }
         panel.reveal(to: seam, atWindow: atWindow)
         run.frames += 1
-        guard run.slide.done(at: now), steps == nil, glide == nil else { slideRun = run; return runTicker() }
+        guard run.slide.done(at: max(now, progressTime)), steps == nil, glide == nil else { slideRun = run; return runTicker() }
         run.slide.settle(at: now)
         slideRun = nil
         finishSlide(run)
@@ -1689,4 +1825,16 @@ final class TabTitle: ObservableObject {
 final class SidebarEdgeWidth: ObservableObject {
     @Published fileprivate(set) var width: Double
     init(_ width: Double) { self.width = width }
+}
+
+
+/// A value handed to another queue as it is (`sendOffMain`).
+private struct UncheckedBox<T>: @unchecked Sendable { let value: T; init(_ v: T) { value = v } }
+
+/// The display link's target for the slide's ticker (`MotionVariant.displayLink`).
+@MainActor
+private final class LinkProxy: NSObject {
+    let handler: (CADisplayLink) -> Void
+    init(_ handler: @escaping (CADisplayLink) -> Void) { self.handler = handler }
+    @objc func fire(_ l: CADisplayLink) { handler(l) }
 }

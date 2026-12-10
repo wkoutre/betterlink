@@ -110,7 +110,9 @@ final class SidebarController: ObservableObject {
 
     private init() {
         let saved = SidebarSettings.load(defaults)
-        let attach = saved.browsers ?? Self.defaultBrowsers()
+        // BETTERLINK_TRACE only: a browser to attach to that no installed betterlink does (`MotionTrace`'s runs).
+        let traceAttach = DragTrace.enabled ? ProcessInfo.processInfo.environment["BETTERLINK_TRACE_ATTACH"].map { Set([$0]) } : nil
+        let attach = traceAttach ?? saved.browsers ?? Self.defaultBrowsers()
         tracker = WindowTracker(browserBundleIds: attach)
         attachTo = attach
         collapsed = defaults.bool(forKey: "sidebar.collapsed")
@@ -140,6 +142,12 @@ final class SidebarController: ObservableObject {
         tracker.onScreen = { [weak self] settled in self?.arrange(settled: settled) }
         tracker.onDragStart = { [weak self] id in self?.instances[id]?.panel?.windowNumber }
         hotKey.onPress = { [weak self] in self?.toggle() }
+        MotionTrace.listen { [weak self] n in
+            guard let self, let i = self.instances.values.first(where: { $0.window.number == n }) else {
+                return DragTrace.log("trace toggle: no sidebar for window \(n)")
+            }
+            self.toggle(i)
+        }
         hotKey.shortcut = shortcut
         findHotKey.onPress = { FindTabPanel.shared.toggle() }
         findHotKey.shortcut = findShortcut
