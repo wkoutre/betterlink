@@ -19,6 +19,16 @@ public enum SidebarDrag {
         key.split(separator: "\n").map(String.init)
     }
 
+    /// The start of a saved row's key (a favorite, saved link or folder).
+    public static let savedPrefix = "betterlink-saved:"
+
+    /// Whether a drag of `key` holds saved rows only: those go back to being
+    /// tabs when dropped among the tabs, and have nothing to save.
+    public static func onlySaved(_ key: String) -> Bool {
+        let all = keys(in: key)
+        return !all.isEmpty && all.allSatisfy { $0.hasPrefix(savedPrefix) }
+    }
+
     /// The key in dropped data, or nil when there is none to read.
     public static func key(from data: Data) -> String? {
         guard !data.isEmpty else { return nil }

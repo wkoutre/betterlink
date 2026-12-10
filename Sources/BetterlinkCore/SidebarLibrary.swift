@@ -518,6 +518,15 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
         return out
     }
 
+    /// Unsaves favorites, saved links and folders dragged among the window's
+    /// tabs: they go as `take(_:)` takes them (for Undo), and the links they
+    /// held, folders' included, come back in order, to stay or open as tabs.
+    @discardableResult
+    public mutating func unsave(_ ids: [UUID]) -> (removed: [Removed], links: [SavedLink]) {
+        let removed = take(ids)
+        return (removed, Self.links(in: removed.map(\.item)))
+    }
+
     /// Puts back what `take(_:)` removed of several: the last taken first, so
     /// each lands where it was.
     public mutating func restore(_ removed: [Removed]) {

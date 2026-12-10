@@ -28,6 +28,12 @@ extension TabsModel {
         send(.move(tab.id, to: max(0, index), windowId: windowId), to: s)
     }
 
+    /// Moves the tab with this id to `index` (the browser's, as `move` takes it).
+    func move(tab id: Int, to index: Int, in s: BrowserSession, windowId: Int?) {
+        guard s.can(.move) else { return }
+        send(.move(id, to: max(0, index), windowId: windowId), to: s)
+    }
+
     func moveToNewWindow(_ tab: BrowserTab, in s: BrowserSession) {
         guard s.can(.newWindow) else { return }
         send(.newWindow(with: tab.id), to: s)
