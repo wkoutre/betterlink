@@ -836,8 +836,10 @@ final class SidebarInstance: ObservableObject {
             let real = onScreenFrame
             shown.reveal(to: side == .left ? real.minX : real.maxX, atWindow: true)
         }
-        let panel = placePanel(placement(beside: browser))
-        if slide {
+        // A panel not on screen is placed by the layout that follows, beside the frame the window really
+        // has: placed here beside the frame only asked for, it sat there 1-4 ms for nothing (Dia, 2026-12-11).
+        if slide || self.panel?.isVisible == true { placePanel(placement(beside: browser)) }
+        if slide, let panel = self.panel {
             let outer = side == .left ? panel.frame.minX : panel.frame.maxX
             panel.reveal(to: outer, atWindow: false)
             panel.showNow(at: place(panel))
