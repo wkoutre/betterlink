@@ -694,18 +694,13 @@ final class SidebarInstance: ObservableObject {
         }
         guard var s = steps else { return }
         if let call = s.step(seen: onScreenFrame, now: clock()) {
-            // Through the extension when it can: Dia (1.60.1, MAC-MINI-16, 2026-12-11) holds every window
-            // at 500 pt wide or more against Accessibility's size, while its `chrome.windows.update` takes
-            // 400 and 220, so a Dia window under 780 pt never made room for its sidebar.
-            if let route = oneCallRoute, let h = Displays.primaryHeight {
-                let r = WindowGlide.oneFrame([call], from: onScreenFrame, mainScreenHeight: h)
-                TabsModel.shared.send(.setBounds(windowId: route.windowId, frame: WindowBounds(left: r.minX, top: r.minY, width: r.width, height: r.height)), to: route.session)
-            } else {
-                holdFlag()
-                AXWindow.send(call, to: window.handle)
-                // Its answer, read back at once: a browser that won't go that narrow says so (`answered`).
-                if case .size = call, let read = window.handle.size(), !window.handle.missed { s.answered(width: read.width) }
-            }
+            // Always Accessibility: its size keeps to the browser's own minimum, which the extension's
+            // `setBounds` doesn't (Dia 1.60.1 holds 500 pt against one and takes 220 from the other; Nick,
+            // 2026-12-11: respect it).
+            holdFlag()
+            AXWindow.send(call, to: window.handle)
+            // Its answer, read back at once: a browser that won't go that narrow says so (`answered`).
+            if case .size = call, let read = window.handle.size(), !window.handle.missed { s.answered(width: read.width) }
         }
         guard s.done else { steps = s; return }
         DragTrace.log("steps: window \(window.number) to \(s.target) done at \(onScreenFrame)\(s.capped ? ", capped" : "")\(s.interrupted ? ", interrupted" : "")\(s.stoppedShort ? ", stopped short" : "")")
