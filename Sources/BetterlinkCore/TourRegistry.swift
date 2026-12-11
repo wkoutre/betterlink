@@ -29,6 +29,7 @@ public enum TourControl: String, CaseIterable, Sendable {
     case sidebarTheme
     case chooseSyncFolder
     case installCommand
+    case installSkill
     case addDefaultApp
     case askDiaAutomation
     case createConfig
@@ -48,6 +49,7 @@ public enum TourProbe: String, CaseIterable, Sendable {
     case safariExtension
     case syncFolder
     case command
+    case skill
     case automationDia
     case config
     case proAccess
@@ -410,12 +412,12 @@ public enum TourRegistry {
                      changed: nil, symbol: "terminal.fill",
                      status: .command, control: .installCommand, requires: nil,
                      cli: nil, cliWhy: "This step installs the command itself."),
-            TourStep(id: "skill", revision: 1,
+            TourStep(id: "skill", revision: 2,
                      title: "Give your agent the betterlink skill",
-                     body: "The betterlink skill teaches a coding agent the betterlink command, and has it install betterlink first on a Mac without it. Copy Command on the Agents page copies the line that adds it, npx skills add wkoutre/betterlink, for you to run in Terminal.",
-                     changed: nil, symbol: "terminal.fill",
-                     status: nil, control: nil, requires: nil,
-                     cli: nil, cliWhy: nil),
+                     body: "The betterlink skill teaches a coding agent the betterlink command, and has it install betterlink first on a Mac without it. Install Skill adds it for every coding agent found on this Mac, such as Claude Code, Codex or Cursor.",
+                     changed: "Install Skill now adds the skill to your coding agents in one click, with no Terminal.", symbol: "terminal.fill",
+                     status: .skill, control: .installSkill, requires: nil,
+                     cli: "betterlink agent-skill install", cliWhy: nil),
         ]),
         TourTopic(id: "default-apps", title: "Default apps",
                   summary: "Pick the app that opens each kind of file or link.",

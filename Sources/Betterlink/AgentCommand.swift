@@ -63,6 +63,14 @@ enum AgentCommand {
             case .failure(let refusal): return emit(AgentResponseJSON.failure(refusal.message))
             }
         }
+        if SkillAgent.commands.contains(command) {
+            switch SkillAgent.run(command, input: input, installer: AgentSkill.bundledInstaller()) {
+            case .success(let data):
+                if command != "agent-skill.status" { notifyApp() }  // the Agents page shows each agent's state
+                return emit(AgentResponseJSON.success(data))
+            case .failure(let refusal): return emit(AgentResponseJSON.failure(refusal.message))
+            }
+        }
         if ProAgent.commands.contains(command) {
             let context = ProAgent.Context(defaults: ProLicense.defaults(),
                                            officialBuild: ProLicense.isOfficialBuild(info: Bundle.main.infoDictionary ?? [:]),
@@ -96,7 +104,7 @@ enum AgentCommand {
         return emit(out)
     }
 
-    static var allCommands: [String] { Agent.commands + appCommands + tabCommands + TourAgent.commands + ChangelogAgent.commands + ProAgent.commands }
+    static var allCommands: [String] { Agent.commands + appCommands + tabCommands + TourAgent.commands + ChangelogAgent.commands + ProAgent.commands + SkillAgent.commands }
 
     private static func changes(_ command: String) -> Bool {
         !command.hasSuffix(".get") && !command.hasSuffix(".list") && !["status", "test", "config.path", "config.check", "sync.paused", "sync.history", "default-apps.show"].contains(command)
@@ -520,5 +528,17 @@ enum AgentResponseJSON {
 enum SymbolCheck {
     static func exists(_ name: String) -> Bool {
         NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil
+    }
+}
+
+extension AgentSkill {
+    /// The skill this copy of betterlink carries (Contents/Resources/skills/betterlink/SKILL.md,
+    /// copied there by `make build`), for the person's home folder. Nil when the build has none.
+    /// A test run (BETTERLINK_HOME set) never touches agents' real folders: it uses
+    /// BETTERLINK_SKILL_HOME, or a home inside the test settings folder.
+    static func bundledInstaller() -> Installer? {
+        guard let url = Bundle.main.resourceURL?.appendingPathComponent("skills/betterlink/SKILL.md"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        return Installer(home: home(environment: ProcessInfo.processInfo.environment), skill: text)
     }
 }

@@ -17,5 +17,6 @@ enum AgentCapabilities {
         ("toast · ask", "The toast naming the profile a link opened in; the keys that ask where to open a link."),
         ("updates · analytics", "Automatic updates and anonymous usage stats."),
         ("tour · changelog · license", "The tour, what changed in each release, and betterlink Pro."),
+        ("agent-skill", "This skill, installed for the coding agents on the Mac (Claude Code, Codex, Cursor and others)."),
     ]
 }

@@ -564,6 +564,8 @@ final class AppModel: ObservableObject {
                 SidebarController.shared.reloadSettings()
                 // `betterlink tabs setup` and `betterlink sync set` write theirs too.
                 TabsModel.shared.registrationChanged()
+                // `betterlink agent-skill install|remove` writes agents' skill folders.
+                self.refreshSkill()
                 SyncController.shared.reloadSettings()
                 // `betterlink license activate` and `deactivate` write the license.
                 ProModel.shared.reload()
@@ -604,6 +606,7 @@ final class AppModel: ObservableObject {
             }
         }
         watchFolder()
+        refreshOutdatedSkills()
         let tsDir = resourceDirectory.appendingPathComponent("typescript")
         Task.detached(priority: .userInitiated) {
             let c = try? TypeScriptCompiler(typescriptJS: tsDir.appendingPathComponent("typescript.js"),
@@ -770,6 +773,64 @@ final class AppModel: ObservableObject {
             launchError = "Couldn't uninstall the command: \(error.localizedDescription)"
         }
         refreshCommandInstall()
+    }
+
+    // MARK: Agent skill
+
+    /// One coding agent's row on the Agents page and in the tour.
+    struct SkillRow: Identifiable, Equatable {
+        let agent: AgentSkill.CodingAgent
+        let state: AgentSkill.State
+        let folder: String
+        var id: String { agent.id }
+    }
+
+    /// The skill this copy carries, for the person's home folder (nil if the build has none).
+    private let skillInstaller = AgentSkill.bundledInstaller()
+    var hasBundledSkill: Bool { skillInstaller != nil }
+    /// The agents found on this Mac, plus any other agent that already has the skill.
+    @Published private(set) var skillRows: [SkillRow] = []
+
+    func refreshSkill() {
+        guard let installer = skillInstaller else { skillRows = []; return }
+        skillRows = AgentSkill.agents.compactMap { agent in
+            let state = installer.state(agent)
+            guard installer.detected(agent) || state != .missing else { return nil }
+            return SkillRow(agent: agent, state: state,
+                            folder: installer.folder(agent).path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+        }
+    }
+
+    /// The agents Install for All writes to: every row that isn't current and isn't someone else's skill.
+    var skillToInstall: [AgentSkill.CodingAgent] {
+        skillRows.filter { $0.state == .missing || $0.state == .outdated }.map(\.agent)
+    }
+
+    /// Same as `betterlink agent-skill install` (SkillAgent): writes the bundled SKILL.md for each agent.
+    func installSkill(_ agents: [AgentSkill.CodingAgent]) {
+        guard let installer = skillInstaller else { return }
+        var failed: [String] = []
+        for agent in agents {
+            do { try installer.install(agent) } catch { failed.append(error.localizedDescription) }
+        }
+        if !failed.isEmpty { launchError = "Couldn't install the skill: \(failed.joined(separator: " "))" }
+        else if !agents.isEmpty { note("Installed the betterlink skill for \(agents.map(\.name).joined(separator: ", ")).") }
+        refreshSkill()
+    }
+
+    /// Same as `betterlink agent-skill remove --agents <id>`.
+    func removeSkill(_ agent: AgentSkill.CodingAgent) {
+        do { try skillInstaller?.remove(agent) } catch { launchError = "Couldn't remove the skill: \(error.localizedDescription)" }
+        refreshSkill()
+    }
+
+    /// Brings every installed betterlink skill up to this version's (an update changes SKILL.md).
+    func refreshOutdatedSkills() {
+        guard let installer = skillInstaller else { return }
+        Task.detached(priority: .utility) {
+            let updated = installer.refreshOutdated()
+            await MainActor.run { if !updated.isEmpty { self.refreshSkill() } }
+        }
     }
 
     /// The prompt the Agents page offers to copy: everything an agent needs

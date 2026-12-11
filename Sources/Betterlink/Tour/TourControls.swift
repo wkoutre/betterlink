@@ -72,6 +72,7 @@ struct TourControlView: View {
     private func refresh() {
         model.refreshPermissions()
         model.refreshCommandInstall()
+        if control == .installSkill { model.refreshSkill() }
         trusted = WindowTracker.isTrusted
         if control == .askDiaAutomation { dia.check() }
         // Only the steps about the sidebar's browsers listen for them.
@@ -158,6 +159,7 @@ struct TourControlView: View {
             }
         case .chooseSyncFolder: chooseSyncFolder
         case .installCommand: installCommand
+        case .installSkill: installSkill
         case .askDiaAutomation: askDiaAutomation
         case .createConfig:
             row(model.configStatus == .absent ? "There is no config.ts yet. Creating one changes nothing until you edit it."
@@ -374,6 +376,21 @@ struct TourControlView: View {
         }
     }
 
+    private var installSkill: some View {
+        row(skillText) {
+            if !model.skillToInstall.isEmpty {
+                Button("Install Skill") { model.installSkill(model.skillToInstall) }.buttonStyle(.dsPrimary)
+            }
+        }
+    }
+
+    private var skillText: String {
+        if !model.hasBundledSkill { return "This build doesn't carry the skill." }
+        if model.skillRows.isEmpty { return "No coding agent found on this Mac yet." }
+        let names = model.skillRows.map(\.agent.name).joined(separator: ", ")
+        return model.skillToInstall.isEmpty ? "Installed for \(names)." : "Found \(names)."
+    }
+
     private var askDiaAutomation: some View {
         row(dia.state.explanation) {
             switch dia.state {
@@ -438,6 +455,13 @@ struct TourControlView: View {
             case .loaded: return StatusBadge(text: "Running", kind: .success, symbol: "checkmark")
             case .failed: return StatusBadge(text: "Not loaded", kind: .warning)
             }
+        case .skill:
+            let rows = model.skillRows
+            if rows.isEmpty { return StatusBadge(text: "No agent found", kind: .neutral) }
+            let installed = rows.filter { $0.state == .installed }.count
+            if installed == 0 { return StatusBadge(text: "Not installed", kind: .neutral) }
+            return model.skillToInstall.isEmpty ? StatusBadge(text: "Installed", kind: .success, symbol: "checkmark")
+                                                : StatusBadge(text: "Installed for \(installed) of \(rows.count)", kind: .neutral)
         case .proAccess:
             switch ProModel.shared.access {
             case .standard: return StatusBadge(text: "Standard", kind: .neutral)
