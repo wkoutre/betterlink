@@ -77,7 +77,7 @@ extension SidebarRows {
         }.filter { seen.insert($0).inserted }
     }
 
-    /// Tab Above and Tab Below (⌘↑ and ⌘↓): the open tab `step` places from
+    /// Tab Above and Tab Below: the open tab `step` places from
     /// `from` in `tabs` (`openTabs`), wrapping around at the ends as the
     /// browser's own next and previous tab do. With `from` not among them
     /// (in a collapsed group, say): the first going down, the last going up.

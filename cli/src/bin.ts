@@ -496,13 +496,13 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         .string()
         .optional()
         .describe(
-          'Tab Above: the open tab above the one you are on, in the order the sidebar shows them, wrapping at the top. Command or Control with a key ("cmd+up", the default), or "none"',
+          'Tab Above: the open tab above the one you are on, in the order the sidebar shows them, wrapping at the top. Command or Control with a key ("cmd+up"), or "none" (the default)',
         ),
       tabBelowShortcut: z
         .string()
         .optional()
         .describe(
-          'Tab Below: the open tab below, in the sidebar\'s order, wrapping at the bottom. Command or Control with a key ("cmd+down", the default), or "none"',
+          'Tab Below: the open tab below, in the sidebar\'s order, wrapping at the bottom. Command or Control with a key ("cmd+down"), or "none" (the default)',
         ),
       undoShortcut: z
         .string()

@@ -3,8 +3,10 @@ import Carbon.HIToolbox
 import Foundation
 
 /// A system-wide keyboard shortcut. Registered only while it is needed, so it
-/// never takes the keys from other apps the rest of the time. No permission is
-/// needed for a registered hot key (unlike watching every key press).
+/// never takes the keys from other apps the rest of the time, and a press
+/// while another app has the keyboard goes on to that app (`KeyFocus`). No
+/// permission is needed for a registered hot key (unlike watching every key
+/// press).
 @MainActor
 final class SidebarHotKey {
     /// Which of betterlink's shortcuts this is: each press names the one
@@ -52,7 +54,7 @@ final class SidebarHotKey {
                 let hk = Unmanaged<SidebarHotKey>.fromOpaque(refcon).takeUnretainedValue()
                 // Another of betterlink's shortcuts: leave it to its own handler.
                 guard read == noErr, pressed.id == hk.number else { return OSStatus(eventNotHandledErr) }
-                MainActor.assumeIsolated { hk.onPress?() }
+                MainActor.assumeIsolated { hk.pressed() }
                 return noErr
             }, 1, &spec, me, &handler)
             if installed != noErr {
@@ -68,6 +70,15 @@ final class SidebarHotKey {
             ref = nil
             refused = shortcut
             problem = "macOS refused \(shortcut.display) (error \(status)); another app may use it. Pick another."
+        }
+    }
+
+    /// A press: the shortcut's when the browser or betterlink has the
+    /// keyboard, else the app that has it gets the press (`KeyFocus`).
+    private func pressed() {
+        switch KeyFocusProcess.owner {
+        case .betterlink: onPress?()
+        case .other(let pid): KeyFocusProcess.handOn(shortcut, to: pid)
         }
     }
 

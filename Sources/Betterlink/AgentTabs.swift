@@ -801,7 +801,7 @@ extension AgentCommand {
             "saveTabShortcut": PickedShortcut.saveTab.load(d)?.display ?? "none",
             "recentBackShortcut": PickedShortcut.recentBack.load(d)?.display ?? "none",
             "recentForwardShortcut": PickedShortcut.recentForward.load(d)?.display ?? "none",
-            // The open tab above or below in the sidebar's order: ⌘↑ and ⌘↓ until changed.
+            // The open tab above or below in the sidebar's order: none until picked.
             "tabAboveShortcut": PickedShortcut.tabAbove.load(d)?.display ?? "none",
             "tabBelowShortcut": PickedShortcut.tabBelow.load(d)?.display ?? "none",
             // Undo and Redo in the sidebar with the browser in front: ⌃⌥Z and ⌃⌥⇧Z until changed.

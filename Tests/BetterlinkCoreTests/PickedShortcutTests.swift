@@ -12,31 +12,29 @@ struct PickedShortcutTests {
         PickedShortcut.saveTab.save(cmdD, d)
         #expect(PickedShortcut.saveTab.load(d) == cmdD)
         #expect(PickedShortcut.recentBack.load(d) == nil)
-        #expect(PickedShortcut.loadAll(d) == [.saveTab: cmdD, .tabAbove: PickedShortcut.tabAbove.standard!,
-                                              .tabBelow: PickedShortcut.tabBelow.standard!,
+        #expect(PickedShortcut.loadAll(d) == [.saveTab: cmdD,
                                               .undo: PickedShortcut.undo.standard!, .redo: PickedShortcut.redo.standard!])
         PickedShortcut.saveTab.save(nil, d)
         #expect(PickedShortcut.saveTab.load(d) == nil)
     }
 
-    /// Tab Above and Tab Below are ⌘↑ and ⌘↓ until changed, and stay none
-    /// once set to none.
-    @Test func tabAboveAndBelowStartAsCommandArrows() throws {
+    /// Tab Above and Tab Below are none until picked (Nick, 2026-12-11: ⌘↑
+    /// and ⌘↓ by default were intrusive), also on a Mac that saved none
+    /// while they had keys; keys a person picked, ⌘↑ included, stay.
+    @Test func tabAboveAndBelowAreNoneUntilPicked() throws {
         let d = try #require(UserDefaults(suiteName: "bl-picked-\(UUID().uuidString)"))
+        #expect(PickedShortcut.tabAbove.standard == nil && PickedShortcut.tabBelow.standard == nil)
+        #expect(PickedShortcut.tabAbove.load(d) == nil)
+        #expect(PickedShortcut.tabBelow.load(d) == nil)
+        // A Mac that set them to none while they started as ⌘↑ and ⌘↓.
+        d.set("none", forKey: "sidebar.tabAboveShortcut")
+        #expect(PickedShortcut.tabAbove.load(d) == nil)
+        let cmdUp = try #require(Shortcut.parseAny("cmd+up"))
+        PickedShortcut.tabAbove.save(cmdUp, d)
         #expect(PickedShortcut.tabAbove.load(d)?.display == "⌘↑")
-        #expect(PickedShortcut.tabBelow.load(d)?.display == "⌘↓")
         PickedShortcut.tabAbove.save(nil, d)
         #expect(PickedShortcut.tabAbove.load(d) == nil)
-        let ctrlUp = try #require(Shortcut.parseAny("ctrl+opt+up"))
-        PickedShortcut.tabAbove.save(ctrlUp, d)
-        #expect(PickedShortcut.tabAbove.load(d)?.display == "⌃⌥↑")
-        PickedShortcut.tabAbove.save(PickedShortcut.tabAbove.standard, d)
-        #expect(PickedShortcut.tabAbove.load(d) == PickedShortcut.tabAbove.standard)
-        // Its standard keys clash with nothing else the sidebar has.
-        for p in [PickedShortcut.tabAbove, .tabBelow] {
-            #expect(p.problem(p.standard, toggle: .sidebarDefault, find: .findTabDefault, favorites: .standard,
-                              picked: PickedShortcut.loadAll(d)) == nil)
-        }
+        #expect(d.object(forKey: "sidebar.tabAboveShortcut") == nil)
     }
 
     /// Undo and Redo in the sidebar with the browser in front: ⌃⌥Z and
@@ -55,8 +53,8 @@ struct PickedShortcutTests {
     }
 
     @Test func arrowsAreReadAsWordsOrGlyphs() {
-        #expect(PickedShortcut.parse("cmd+up") == .some(PickedShortcut.tabAbove.standard))
-        #expect(PickedShortcut.parse("⌘↓") == .some(PickedShortcut.tabBelow.standard))
+        #expect(PickedShortcut.parse("cmd+up") == .some(Shortcut(keyCode: 126, modifiers: Shortcut.command, key: "↑")))
+        #expect(PickedShortcut.parse("⌘↓") == .some(Shortcut(keyCode: 125, modifiers: Shortcut.command, key: "↓")))
         #expect(PickedShortcut.parse("ctrl+left")??.key == "←")
         #expect(PickedShortcut.parse("cmd+right")??.keyCode == 124)
         // An arrow alone moves the caret.
