@@ -20,4 +20,16 @@ struct WindowGoneTests {
     @Test func everyClosedOneIsNamed() {
         #expect(WindowGone.closed([(id: 4, answer: .invalid), (id: 5, answer: .invalid)]) == [4, 5])
     }
+
+    /// The closing window was asked last, behind windows Chrome answers only
+    /// once it is done closing (22 to 77 ms a close, MAC-MINI-16 trace,
+    /// 2026-12-11): the window that had the focus is asked first.
+    @Test func theWindowThatHadTheFocusIsAskedFirst() {
+        #expect(WindowGone.order([1, 2, 3, 4], focused: 4) == [4, 1, 2, 3])
+    }
+
+    @Test func withNoFocusedWindowTheOrderStays() {
+        #expect(WindowGone.order([1, 2, 3], focused: nil) == [1, 2, 3])
+        #expect(WindowGone.order([1, 2, 3], focused: 9) == [1, 2, 3])
+    }
 }

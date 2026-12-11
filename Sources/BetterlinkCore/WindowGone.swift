@@ -30,4 +30,16 @@ public enum WindowGone {
     public static func closed(_ answers: [(id: Int, answer: Answer)]) -> [Int] {
         answers.filter { $0.answer == .invalid }.map(\.id)
     }
+
+    /// The order the followed windows are asked in: the window that had the
+    /// focus first. A close moves the focus off the closing window, and while
+    /// a browser is busy closing it, it answers for its other windows only
+    /// once it is done (9 to 56 ms each, measured on MAC-MINI-16, macOS
+    /// 27.2.1, Chrome for Testing, 2026-12-11), but says at once that the
+    /// closing one is gone (under 1 ms). Asked last, its answer waited behind
+    /// the others' every time: 22 to 77 ms per close.
+    public static func order(_ ids: [Int], focused: Int?) -> [Int] {
+        guard let f = focused, ids.contains(f) else { return ids }
+        return [f] + ids.filter { $0 != f }
+    }
 }

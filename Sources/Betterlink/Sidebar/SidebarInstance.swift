@@ -220,6 +220,14 @@ final class SidebarInstance: ObservableObject {
         peekPanel?.orderOut(nil)
         peekPanel = nil
         isShown = false
+        // A closed window's sidebar leaves the screen now, not when this turn
+        // of the main thread ends: AppKit hands window ordering to the window
+        // server with the next Core Animation commit, and the rest of the turn
+        // (pairing again, arranging, asking the browser about its other
+        // windows while it is busy closing) held it back 19 to 68 ms
+        // (MAC-MINI-16 trace, 2026-12-11).
+        if closed { CATransaction.flush() }
+        DragTrace.log("closed: sidebar of window \(window.number) ordered out")
     }
 
     /// A window of 56 tabs changing their titles brings a new look every 2 s

@@ -438,14 +438,25 @@ final class BrowserWatcher {
     @discardableResult
     private func dropClosed() -> Bool {
         guard !isStalled, !windows.isEmpty else { return false }
-        let answers = windows.map { (id: $0.id, answer: Self.answer($0.element)) }
-        let closed = WindowGone.closed(answers)
-        for id in closed {
+        // The window that had the focus first, and each one found gone is
+        // let go as soon as it is found, not after the rest are asked: the
+        // browser keeps the others' answers until it is done closing
+        // (`WindowGone.order`).
+        let ids = WindowGone.order(windows.map(\.id), focused: focused?.id)
+        var any = false
+        for id in ids {
             guard let w = windows.first(where: { $0.id == id }) else { continue }
+            let began = CACurrentMediaTime()
+            let answer = Self.answer(w.element)
+            if DragTrace.enabled {
+                DragTrace.log(String(format: "closed?: window %u of %@ answered %@ in %.1f ms", w.number, bundleId, "\(answer)", (CACurrentMediaTime() - began) * 1000))
+            }
+            guard WindowGone.closed([(id: id, answer: answer)]) == [id] else { continue }
             DragTrace.log("closed: Accessibility says window \(w.number) of \(bundleId) no longer exists")
             remove(w)
+            any = true
         }
-        return !closed.isEmpty
+        return any
     }
 
     /// What Accessibility answers for the window now.
