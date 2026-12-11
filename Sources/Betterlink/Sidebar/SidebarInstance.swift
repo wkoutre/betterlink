@@ -711,8 +711,6 @@ final class SidebarInstance: ObservableObject {
             // 2026-12-11: respect it).
             holdFlag()
             AXWindow.send(call, to: window.handle)
-            // Its answer, read back at once: a browser that won't go that narrow says so (`answered`).
-            if case .size = call, let read = window.handle.size(), !window.handle.missed { s.answered(width: read.width, seen: onScreenFrame) }
         }
         guard s.done else { steps = s; return }
         DragTrace.log("steps: window \(window.number) to \(s.target) done at \(onScreenFrame)\(s.capped ? ", capped" : "")\(s.interrupted ? ", interrupted" : "")\(s.stoppedShort ? ", stopped short" : "")")
