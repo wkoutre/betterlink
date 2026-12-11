@@ -746,6 +746,11 @@ struct AboutPage: View {
 struct AgentsPage: View {
     @EnvironmentObject var model: AppModel
     @State private var copied = false
+    @State private var skillCopied = false
+
+    /// Installs skills/betterlink/SKILL.md from the public repo for the person's agents
+    /// (Claude Code, Codex, Cursor and others), with https://github.com/vercel-labs/skills.
+    static let skillCommand = "npx skills add wkoutre/betterlink"
 
     var body: some View {
         PageForm {
@@ -803,11 +808,30 @@ struct AgentsPage: View {
             } header: {
                 Text("Prompt")
             }
+            DSSection {
+                Text(AgentsPage.skillCommand)
+                    .font(DS.TextStyle.code)
+                    .foregroundStyle(DS.Palette.text)
+                    .textSelection(.enabled)
+                HStack {
+                    Text("Run this in Terminal. Your agent then knows betterlink in every chat, and installs it on a Mac that doesn't have it.")
+                        .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button { copySkill() } label: {
+                        Label(skillCopied ? "Copied" : "Copy Command", systemImage: skillCopied ? "checkmark" : "doc.on.doc")
+                    }
+                    .buttonStyle(.dsSecondary)
+                }
+            } header: {
+                Text("Skill")
+            }
             DSSection("What agents can do") {
-                ForEach(capabilities, id: \.0) { item in
+                ForEach(AgentCapabilities.rows, id: \.commands) { item in
                     HStack(alignment: .firstTextBaseline, spacing: DS.Space.space3) {
-                        Text(item.0).font(DS.TextStyle.code).foregroundStyle(DS.Palette.text).frame(width: DS.scaled(190), alignment: .leading)
-                        Text(item.1).foregroundStyle(DS.Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                        Text(item.commands).font(DS.TextStyle.code).foregroundStyle(DS.Palette.text)
+                            .frame(width: DS.scaled(190), alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                        Text(item.what).foregroundStyle(DS.Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -816,17 +840,6 @@ struct AgentsPage: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshCommandInstall()
         }
-    }
-
-    private var capabilities: [(String, String)] {
-        [("rules", "List, add, change, reorder and remove Link Rules, all at once or one profile at a time."),
-         ("keys", "Choose modifier keys, such as ⌃⌘, that open a clicked link in a profile."),
-         ("fallback", "Choose where links that match no rule open."),
-         ("profiles", "List, add, rename and recolour profiles, or import them from your browsers."),
-         ("test", "Show where any link would open, and why, without opening it."),
-         ("config", "Create config.ts and type-check it exactly as betterlink does."),
-         ("folder · settings", "Move the settings folder; show or hide the Log page."),
-         ("default-browser · login", "Ask macOS to make betterlink the default browser; open at login.")]
     }
 
     private var installBadge: StatusBadge {
@@ -845,6 +858,13 @@ struct AgentsPage: View {
         case .pointsElsewhere(let p): "The link points at \(p.replacingOccurrences(of: NSHomeDirectory(), with: "~")). Reinstall to point it at this copy."
         case .blocked: "Something that isn't betterlink's link is already at ~/.local/bin/betterlink, so betterlink leaves it alone."
         }
+    }
+
+    private func copySkill() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(AgentsPage.skillCommand, forType: .string)
+        skillCopied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { skillCopied = false }
     }
 
     private func copy() {

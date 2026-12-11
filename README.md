@@ -251,6 +251,14 @@ betterlink --llms                                    # the full command list, fo
 betterlink skills add                                # installs one skill per command group for your agents
 ```
 
+To give an agent betterlink before it is even installed, add the betterlink skill ([skills/betterlink/SKILL.md](skills/betterlink/SKILL.md)). It shows the agent how to find the command, install betterlink with Homebrew when it is missing, and learn the rest from `betterlink --llms`. With [skills](https://github.com/vercel-labs/skills), for Claude Code, Codex, Cursor and other agents:
+
+```sh
+npx skills add wkoutre/betterlink
+```
+
+Or copy the `skills/betterlink` folder into your agent's skills folder (`~/.claude/skills/` for Claude Code). The Agents page has the same line under **Skill**.
+
 How it works:
 - It is built with [incur](https://github.com/wevm/incur) and compiled with Bun.
 - Every command calls the app's own binary (`Betterlink agent <command> '<json>'`), so each check and each write uses the code the app routes with.
