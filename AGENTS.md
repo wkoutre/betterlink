@@ -15,6 +15,12 @@ The Changelog page, `betterlink changelog list` and each GitHub Release's notes 
 - When you squash-merge, a `Changelog: <line>` in the commit message replaces the title in the changelog, and `Changelog: none` leaves out a change nobody would notice (a refactor, a build fix). Use these when the title is about how, not what.
 - `scripts/release.sh` fails a release with no entry, and `make test` runs the generator's own cases (`--self-test`).
 
+## The agent skill
+
+`skills/betterlink/SKILL.md` is the skill people give their agents (`npx skills add wkoutre/betterlink`). It stays short on purpose: find or install the `betterlink` command, learn it from `betterlink --llms` and `--help`, what each command group changes, and what to leave to the person. Never copy command options or examples from `--help` into it; the command describes itself and can't go stale.
+
+Its "What it can do" table is the one list of what the command can change: `make skill` (`scripts/gen-skill.py`) writes the Agents page's list from it. `make test` fails when a command group is added, renamed or removed without the table following, when the skill names a command or option that doesn't exist, or when the generated Swift is out of date. It can't tell when a row's sentence no longer says what its group does, or when the install steps change (a new cask name, a new download link). Those are yours: read the skill against your change.
+
 ## The tour
 
 betterlink has a tour: the first-run flow and What's New, both drawn from the steps in `Tour/tour.json` ([docs/tour.md](docs/tour.md) says how it works and how to edit it). It is only useful while it is true, so every change is weighed against it.

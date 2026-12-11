@@ -51,7 +51,7 @@ endif
 # started in local builds, while release builds, which name the right SDK, worked.
 LINK_SDK = -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc $(shell xcrun --show-sdk-path 2>/dev/null)
 
-.PHONY: fetch tokens tour icon cli build test test-cli test-tabs test-browser check-idle install run clean
+.PHONY: fetch tokens tour skill icon cli build test test-cli test-tabs test-browser check-idle install run clean
 
 # The TypeScript compiler bundled for config.ts, checksum-pinned.
 fetch:
@@ -66,9 +66,16 @@ tokens:
 tour:
 	python3 scripts/gen-tour.py
 
+# Regenerates the Agents page's list from the agent skill's table and checks
+# the skill against the command line (skills/betterlink/SKILL.md).
+skill:
+	python3 scripts/gen-skill.py
+
 test: fetch
 	python3 scripts/gen-tokens.py --check
 	python3 scripts/gen-tour.py --check
+	python3 scripts/gen-skill.py --check
+	python3 scripts/gen-skill.py --self-test
 	python3 scripts/check-tour-pr.py --self-test
 	python3 scripts/gen-changelog.py --self-test
 	python3 scripts/amo-version.py --self-test

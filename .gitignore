@@ -9,3 +9,4 @@
 
 # The browser test's Playwright
 /e2e/browser/node_modules/
+__pycache__/
