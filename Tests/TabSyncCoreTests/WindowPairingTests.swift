@@ -567,4 +567,88 @@ struct WindowPairingTests {
         #expect(WindowPairing.followed(pairedWith: .init(session: "chrome.sock", windowId: 5), in: found) == nil)
         #expect(WindowPairing.followed(pairedWith: .init(session: "dia.sock", windowId: 9), in: found) == nil)
     }
+
+    // MARK: - Dia: every profile in one window, its title naming the profile shown
+
+    /// Dia (1.60.1, MAC-MINI-24, 2026-12-11) shows all its profiles in one
+    /// window at one frame and titles it "<profile>: <tab>". Each profile's
+    /// copy of the extension reports a window of its own at that frame.
+    private func dia(_ path: String, _ wins: [SnapshotWindow]) -> BrowserSession {
+        var s = BrowserSession(socketPath: path)
+        s.browserPid = 7
+        s.browser = "Dia"
+        s.store.apply(snapshot(wins))
+        return s
+    }
+    private func diaWindow(_ title: String, focused: Bool = true) -> WindowPairing.Window {
+        .init(id: 100, pid: 7, app: "Dia", frame: WindowBounds(left: 0, top: 31, width: 748, height: 1259), title: title, focused: focused)
+    }
+    private let diaNames = ["/primary": "Primary", "/uniswap": "Uniswap", "/utility": "UTILITY"]
+
+    /// Nick's report: after Primary was shown, switching the window to
+    /// Uniswap (whose copy had reported no window yet) kept the window
+    /// paired with Primary's, since the frame never changes and the title
+    /// had agreed once; so the sidebar's "Show for" linked Primary's profile.
+    @Test func diaSwitchingToAnotherProfileLetsGoOfTheFirstProfilesWindow() {
+        let primary = dia("/primary", [theirs(1, "Inbox")]), uniswap = dia("/uniswap", [])
+        var p = WindowPairing()
+        #expect(p.update([diaWindow("Primary: Inbox")], others: [:], in: [primary, uniswap], now: 0, profileNames: diaNames) == [100: hit("/primary", 1)])
+        #expect(p.update([diaWindow("Uniswap: Figma: The coll…")], others: [:], in: [primary, uniswap], now: 1, profileNames: diaNames) == [100: .unseen])
+    }
+
+    /// The same with Uniswap's window reported: the window is Uniswap's.
+    @Test func diaSwitchingToAnotherProfilePairsThatProfilesWindow() {
+        let primary = dia("/primary", [theirs(1, "Inbox")]), uniswap = dia("/uniswap", [theirs(2, "Figma: The collaborative interface design tool")])
+        var p = WindowPairing()
+        #expect(p.update([diaWindow("Primary: Inbox")], others: [:], in: [primary, uniswap], now: 0, profileNames: diaNames) == [100: hit("/primary", 1)])
+        #expect(p.update([diaWindow("Uniswap: Figma: The coll…")], others: [:], in: [primary, uniswap], now: 1, profileNames: diaNames) == [100: hit("/uniswap", 2)])
+    }
+
+    /// A profile without the extension ("Simply Automated") has no session:
+    /// its title still says the window isn't Primary's, so its sidebar says
+    /// it can't see the tabs instead of showing Primary's (and Primary's
+    /// Sidebar Profile).
+    @Test func diaProfileWithoutTheExtensionIsNobodysWindow() {
+        let primary = dia("/primary", [theirs(1, "Inbox")])
+        var p = WindowPairing()
+        #expect(p.update([diaWindow("Primary: Inbox")], others: [:], in: [primary], now: 0, profileNames: diaNames) == [100: hit("/primary", 1)])
+        #expect(p.update([diaWindow("Simply Automated: Inbox")], others: [:], in: [primary], now: 1, profileNames: diaNames) == [100: .unseen])
+        // Never paired by the frame alone either, a title being there.
+        var q = WindowPairing()
+        #expect(q.update([diaWindow("Simply Automated: Inbox")], others: [:], in: [primary], now: 0, profileNames: diaNames) == [100: .unseen])
+    }
+
+    /// Hidden Dia profiles keep saying they have the focus (their copy hears
+    /// no focus lost; Primary and UTILITY both said focused: true at once on
+    /// MAC-MINI-24): the title rules the others out, so the focus decides
+    /// between look-alikes again.
+    @Test func diaFocusIsTheProfileTheTitleNames() {
+        let primary = dia("/primary", [theirs(1, "Docs", focused: true)]), utility = dia("/utility", [theirs(2, "Docs", focused: true)])
+        var p = WindowPairing()
+        #expect(p.update([diaWindow("UTILITY: Docs")], others: [:], in: [primary, utility], now: 0, profileNames: diaNames) != [100: hit("/primary", 1)])
+        #expect(p.update([diaWindow("UTILITY: Docs")], others: [:], in: [primary, utility], now: WindowPairing.moment + 0.01, profileNames: diaNames) == [100: hit("/utility", 2)])
+        #expect(p.byFocus == [100: .init(session: "/utility", windowId: 2)])
+    }
+
+    /// Profile names not known yet: as before, by title and frame.
+    @Test func diaWithoutProfileNamesPairsAsBefore() {
+        let primary = dia("/primary", [theirs(1, "Inbox")])
+        var p = WindowPairing()
+        #expect(p.update([diaWindow("Primary: Inbox")], others: [:], in: [primary], now: 0) == [100: hit("/primary", 1)])
+    }
+
+    @Test func whichTitlesNameAnotherProfile() {
+        // Dia: anything but "<profile>: " is another profile's.
+        #expect(WindowPairing.namesOtherProfile("Uniswap: Figma", app: "Dia", profile: "Primary", others: [], tab: "Figma"))
+        #expect(!WindowPairing.namesOtherProfile("Primary: Figma", app: "Dia", profile: "Primary", others: [], tab: "Figma"))
+        #expect(WindowPairing.namesOtherProfile("Uniswap: Figma", app: "Dia", profile: "Primary", others: [], tab: "Uniswap: Figma"))
+        #expect(!WindowPairing.namesOtherProfile("", app: "Dia", profile: "Primary", others: [], tab: "Figma"))
+        // A profile name with ": " in it.
+        #expect(!WindowPairing.namesOtherProfile("Work: Home: Inbox", app: "Dia", profile: "Work: Home", others: [], tab: "Inbox"))
+        // Chrome starts with the tab's title: only another session's profile
+        // name and ": " says no, and never when the tab's title starts it.
+        #expect(!WindowPairing.namesOtherProfile("Re: lunch - Google Chrome - Work", app: "Google Chrome", profile: "Work", others: ["Personal"], tab: "Re: lunch"))
+        #expect(WindowPairing.namesOtherProfile("Personal: x", app: "Google Chrome", profile: "Work", others: ["Personal"], tab: "Inbox"))
+        #expect(!WindowPairing.namesOtherProfile("Personal: x - Google Chrome - Work", app: "Google Chrome", profile: "Work", others: ["Personal"], tab: "Personal: x"))
+    }
 }
