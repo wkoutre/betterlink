@@ -75,10 +75,10 @@ public struct WindowKinds: Equatable, Sendable {
     /// only opening gets its sidebar at once.
     public static let waits: [TimeInterval] = [0.1, 0.2, 0.4, 0.8, 1.5]
 
-    /// How long a new window waits for the browser's word where tabs can't
-    /// tell and the extension is connected: twice the moment the pairing
-    /// gives a word on the focus to hold. Provisional until the time from a
-    /// window appearing to its pairing has been measured.
+    /// How long a new window waits for the browser's word while the
+    /// extension is connected: twice the moment the pairing gives a word on
+    /// the focus to hold. A new Dia window's word came 165 to 175 ms after it
+    /// appeared (5 windows, MAC-MINI-16, 2026-12-11).
     public static let wordWait: TimeInterval = 0.6
 
     /// Whether the extension is connected for this browser, so that a word
@@ -153,7 +153,12 @@ public struct WindowKinds: Equatable, Sendable {
         // What the window itself shows outweighs a pairing that says popup.
         if s.tabs || s.word == .normal { return .browser }
         if s.word == .other { return .notBrowser }
-        if readable, !s.emptyGroup { return Self.lookedOut(s) ? .notBrowser : .unknown }
+        if readable, !s.emptyGroup {
+            guard Self.lookedOut(s) else { return .unknown }
+            // Looked out, with the extension connected: the browser's word
+            // decides (`awaitsWord`), and only no word in time makes it not one.
+            return listening && !s.waited ? .unknown : .notBrowser
+        }
         return listening && !s.waited ? .unknown : .browser
     }
 
@@ -167,13 +172,24 @@ public struct WindowKinds: Equatable, Sendable {
         return s.looks == 0 ? 0 : Self.waits[s.looks - 1]
     }
 
-    /// Whether the window is not known yet for want of the browser's word
-    /// alone: no look will tell (tabs can't tell this browser's windows
-    /// apart, or this window shows an empty group of tabs), and `wordWait`
-    /// after it appeared it counts as a browser window (`waited`).
+    /// Whether the window waits for the browser's word: the extension is
+    /// connected, and the window has shown no tabs and has no word yet. It
+    /// waits from its first look, while any looks it has left go on, so
+    /// whichever tells first decides: tabs seen or the word "normal" make it a
+    /// browser window, the word for a popup makes it not one. `wordWait` after
+    /// it appeared the wait is over (`waited`): where looks can't tell (tabs
+    /// don't tell this browser's windows apart, or it shows an empty group of
+    /// tabs) it is then a browser window, and where they can, its looks decide.
+    ///
+    /// Waiting only once the looks were over cost a new Dia window its
+    /// sidebar, then three and a half seconds: Dia (1.60.1, MAC-MINI-16,
+    /// 2026-12-11) shows a new window's one tab to Accessibility as rows of
+    /// AXUnknown, no tab, until the window has had a second, so its looks
+    /// (about 3.2 s) can never tell it, while its word comes about 170 ms
+    /// after it appears.
     public func awaitsWord(_ window: UInt32) -> Bool {
         let s = seen[window] ?? Seen()
-        return (!readable || s.emptyGroup) && listening && !s.tabs && s.word == nil && !s.waited
+        return listening && !s.tabs && s.word == nil && !s.waited
     }
 
     /// Whether a look at a window that an event merely lists is of use: not

@@ -132,6 +132,10 @@ import Testing
         k.listening = true
         k.saw([1: normal])
         for _ in 0..<looks { k.saw([2: popup]) }
+        // Listening: looked out, it waits for the extension's word first.
+        #expect(k.kind(of: 2) == .unknown)
+        #expect(k.awaitsWord(2))
+        k.waited(2)
         #expect(k.kind(of: 2) == .notBrowser)
         #expect(!k.awaitsWord(2))
     }
@@ -357,11 +361,14 @@ import Testing
         var d = WindowKinds()
         d.saw([1: untabbed])
         #expect(d.kind(of: 1) == .browser && !d.awaitsWord(1))
-        // Where tabs do tell, a look decides and no word is waited for.
+        // Where tabs do tell, the word is waited for while the looks go on.
         var c = WindowKinds()
         c.listening = true
         c.saw([1: normal])
         c.saw([2: popup])
+        #expect(c.awaitsWord(2) && c.kind(of: 2) == .unknown && c.wait(for: 2) == WindowKinds.waits[0])
+        // Its wait over before its looks: still not known, and looked at.
+        c.waited(2)
         #expect(!c.awaitsWord(2) && c.kind(of: 2) == .unknown && c.wait(for: 2) == WindowKinds.waits[0])
     }
 
@@ -426,12 +433,60 @@ import Testing
             k.saw([1: dia, 2: popup])
             #expect(k.readable)
             #expect(k.kind(of: 1) == .browser && !k.awaitsWord(1))
-            #expect(k.kind(of: 2) == .unknown && !k.awaitsWord(2))
+            // With the extension it waits for a word that could call it
+            // normal (a new Dia window reads the same), still without a
+            // sidebar, from its first look.
+            #expect(k.kind(of: 2) == .unknown && k.awaitsWord(2) == listening)
             for _ in 1..<looks { k.saw([2: popup]) }
-            #expect(k.kind(of: 2) == .notBrowser)
+            #expect(k.kind(of: 2) == (listening ? .unknown : .notBrowser))
+            #expect(k.awaitsWord(2) == listening)
             // No word ever came for the palette: it stays one.
             k.waited(2)
             #expect(k.kind(of: 2) == .notBrowser)
         }
+    }
+
+    /// Dia 1.60.1 (MAC-MINI-16, 2026-12-11): a new window with one tab shows
+    /// it to Accessibility as AXUnknown rows, no tab, until it has had a
+    /// second. It was looked out and never got a sidebar, and the word that
+    /// would have saved it never came: only a window waiting for its word is
+    /// paired. With the extension connected it now waits for that word from
+    /// its first look, not only once its looks are over (3.5 s, live).
+    @Test func aNewDiaWindowWhoseTabDoesNotShowWaitsForTheWordFromItsFirstLook() {
+        var k = WindowKinds()
+        k.listening = true
+        k.saw([1: dia])
+        k.saw([2: untabbed])
+        #expect(k.kind(of: 2) == .unknown && k.awaitsWord(2))
+        // Its word comes before its looks are over: a browser window at once.
+        var early = k
+        early.said([2: .normal])
+        #expect(early.kind(of: 2) == .browser)
+        for _ in 2...looks { k.saw([2: untabbed]) }
+        #expect(k.kind(of: 2) == .unknown && k.awaitsWord(2))
+        #expect(k.wait(for: 2) == nil)
+        // Dia calls it normal: a browser window, and tabs no longer decide.
+        k.said([2: .normal])
+        #expect(k.kind(of: 2) == .browser && !k.readable)
+        // A popup looked out the same way and called one is not.
+        var p = WindowKinds()
+        p.listening = true
+        p.saw([1: dia])
+        for _ in 1...looks { p.saw([3: popup]) }
+        #expect(p.awaitsWord(3))
+        p.said([3: .other])
+        #expect(p.kind(of: 3) == .notBrowser)
+        // No word in time: not one, as before.
+        var n = WindowKinds()
+        n.listening = true
+        n.saw([1: dia])
+        for _ in 1...looks { n.saw([4: popup]) }
+        n.waited(4)
+        #expect(n.kind(of: 4) == .notBrowser && !n.awaitsWord(4))
+        // Without the extension nothing is waited for.
+        var d = WindowKinds()
+        d.saw([1: dia])
+        for _ in 1...looks { d.saw([5: untabbed]) }
+        #expect(d.kind(of: 5) == .notBrowser && !d.awaitsWord(5))
     }
 }
