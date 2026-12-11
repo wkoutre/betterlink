@@ -617,11 +617,11 @@ final class SidebarInstance: ObservableObject {
     private func stepWindow() {
         if var g = glide {
             let now = clock()
-            Self.provenWidths.saw(window.target.bundleId, width: onScreenFrame.width)
             // A hide's frames are aimed ahead by the time this browser takes to show one (`FrameTimes`).
             let q = slideRun.map { $0.slide.browserProgress(at: now, lead: frameTimes.lead) } ?? 1
             let end = slideRun.map { $0.slide.done(at: now) } ?? true
             let seen = onScreenFrame
+            Self.provenWidths.saw(window.target.bundleId, width: seen.width)
             var call = g.step(seen: seen, now: now, progress: q, end: end, deadline: glideDeadline)
             let sending = call != nil
             // Through the browser's extension, the frame's calls go as one (`oneFrame`), which lands as
@@ -1527,7 +1527,8 @@ final class SidebarInstance: ObservableObject {
     func present(onScreen: [UInt32], settled: Bool) {
         guard slideRun == nil else { return }
         let t = window.target
-        Self.provenWidths.saw(t.bundleId, width: onScreenFrame.width)
+        // The frame already read (a read more is a call to the browser).
+        Self.provenWidths.saw(t.bundleId, width: t.frame.width)
         let p = placement(beside: t.frame)
         let decision = SidebarPresence.decide(window: window.number, panel: panel.flatMap { $0.isVisible ? UInt32(exactly: $0.windowNumber) : nil },
                                               onScreen: onScreen, hidden: hidden || t.fullScreen || t.minimized || t.appHidden,
