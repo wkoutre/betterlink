@@ -271,7 +271,12 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     expect(run(d, 'test', 'https://example.com/').json.profileName).toBe('Work')
 
     expect(run(d, 'rules', 'update', rule.id, '--then', 'none').code).toBe(0)
-    expect(run(d, 'rules', 'list').json[0].backups).toEqual([])
+    // With only the missing browser's profile left, this Mac passes the rule
+    // over: it stays for the Macs that have it, and only --all lists it here.
+    expect(run(d, 'rules', 'list').json).toEqual([])
+    const [kept] = run(d, 'rules', 'list', '--all').json
+    expect(kept.backups).toEqual([])
+    expect(kept.appliesHere).toBe(false)
   })
 
   test('modifier keys pick a profile for the held keys only', () => {
