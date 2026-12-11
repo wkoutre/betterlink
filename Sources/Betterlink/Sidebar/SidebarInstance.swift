@@ -689,6 +689,8 @@ final class SidebarInstance: ObservableObject {
             } else {
                 holdFlag()
                 AXWindow.send(call, to: window.handle)
+                // Its answer, read back at once: a browser that won't go that narrow says so (`answered`).
+                if case .size = call, let read = window.handle.size(), !window.handle.missed { s.answered(width: read.width) }
             }
         }
         guard s.done else { steps = s; return }

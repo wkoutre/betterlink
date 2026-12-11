@@ -311,4 +311,61 @@ import Testing
         var s = WindowSteps(target: full, keep: nil)
         #expect(s.step(seen: full, now: 0) == nil && s.done)
     }
+
+    /// Dia 1.60.1 (MAC-MINI-16, 2026-12-11) holds its windows at 500 pt or
+    /// more against Accessibility's size: a 500 pt window asked to 220 doesn't
+    /// move, and the size reads back as 500. Waiting to see it start ran to the
+    /// cap (3.16 s with the sidebar on screen, five windows of five). Its
+    /// answer is taken: the open stops short at once.
+    @Test func aSizeTheBrowserAnswersItWontTakeStopsShortAtOnce() {
+        let start = CGRect(x: 1178, y: 0, width: 500, height: 1040)
+        let target = CGRect(x: 1458, y: 0, width: 220, height: 1040)
+        var s = WindowSteps(target: target, keep: .left, widest: 500 - 180, deadline: WindowSteps.cap)
+        var t = 0.0, sizes = 0
+        while !s.done, t < 10 {
+            if let c = s.step(seen: start, now: t), case .size = c {
+                sizes += 1
+                s.answered(width: 500)
+            }
+            t += 1.0 / 120
+        }
+        #expect(s.stoppedShort && !s.capped)
+        #expect(t < 0.1, "ended after \(t) s")
+        #expect(sizes <= 2)
+    }
+
+    /// Wider than its minimum: it narrows to the width it answered, and stops
+    /// there once it has arrived, without waiting to see it hold still.
+    @Test func aSizeAnsweredWithItsMinimumStopsThereOnceArrived() {
+        let start = CGRect(x: 1078, y: 0, width: 600, height: 1040)
+        let target = CGRect(x: 1358, y: 0, width: 320, height: 1040)
+        var s = WindowSteps(target: target, keep: .left, widest: 600 - 180, deadline: WindowSteps.cap)
+        var w = start, t = 0.0
+        while !s.done, t < 10 {
+            if let c = s.step(seen: w, now: t), case .size = c {
+                s.answered(width: 500)
+                w.size.width = 500
+            }
+            t += 1.0 / 120
+        }
+        #expect(s.stoppedShort && !s.capped)
+        #expect(t < 0.1, "ended after \(t) s")
+    }
+
+    /// A size it takes reads back as asked (macOS 27, before its animation
+    /// begins): that says nothing, and the steps go on as before.
+    @Test func aSizeReadBackAsAskedChangesNothing() {
+        var s = WindowSteps(target: narrowed, keep: .left)
+        var w = full, t = 0.0
+        while !s.done, t < 10 {
+            if let c = s.step(seen: w, now: t) {
+                switch c {
+                case .size(let f): s.answered(width: f.width); w.size.width = f.width
+                case .position(let f): w.origin.x = f.minX
+                }
+            }
+            t += 1.0 / 120
+        }
+        #expect(w == narrowed)
+    }
 }

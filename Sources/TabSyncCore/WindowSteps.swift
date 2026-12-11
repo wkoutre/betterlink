@@ -166,6 +166,9 @@ public struct WindowSteps: Sendable {
     /// The size didn't move a window already at a width its browser was seen
     /// to stop at (`stops`), sent once more either: it stopped there.
     private var stayed = false
+    /// The browser's own answer to the narrower size in flight, read back
+    /// right after it was sent (`answered(width:)`): the width it will stop at.
+    private var answer: (call: Call, width: CGFloat)?
     /// `resends`: the calls still to send, and whether the last was one sent twice.
     private var finals: [Call]?
     private var echoed = false
@@ -295,6 +298,18 @@ public struct WindowSteps: Sendable {
         }
     }
 
+    /// What the browser answered when the size just sent was read back:
+    /// `width`. A narrower size answered with a width it didn't ask is
+    /// refused below that width, the browser's minimum (Dia 1.60.1 answers a
+    /// 220 or 400 pt size with 500, and its window doesn't move): once the
+    /// window is at that width, the size has landed there, whatever time is
+    /// left. On macOS 27 a size it takes reads back as asked at once, though
+    /// its animation may not have begun, so only a refusal says anything.
+    public mutating func answered(width: CGFloat) {
+        guard let s = sent, case .size(let f) = s.call, Self.narrows(s.call, s.from), width > f.width + 0.5 else { return }
+        answer = (s.call, width)
+    }
+
     /// The next call, given the window's frame on screen now (`seen`) and the
     /// time; nil while waiting for the last one, or when done.
     public mutating func step(seen: CGRect, now: Double) -> Call? {
@@ -340,7 +355,9 @@ public struct WindowSteps: Sendable {
             // Still, once it has moved: landed short. Not moved at all yet: not started.
             // A narrower size of a show or hide, the window already no wider than this window's browser
             // was seen to stop at (`stops`), at or above the width asked: not moving is its answer too.
-            let atStop = capped && !foreign && Self.narrows(s.call, s.from) && !s.moved
+            // The browser answered that it stops at a width, and the window is there: landed.
+            let told = !foreign && answer.map { $0.call == s.call && Self.near(seen.width, $0.width) } ?? false
+            let atStop = told || capped && !foreign && Self.narrows(s.call, s.from) && !s.moved
                 && { if case .size(let f) = s.call, let stops, stops >= f.width - 0.5, seen.width <= stops + 0.5 { true } else { false } }()
             let still = (s.moved || atStop) && (s.checkedAt == nil || s.resumed) && now - s.changed >= Self.still
             // Reached, and no longer changing: an animation is never cut short a point from its end. A
@@ -355,14 +372,14 @@ public struct WindowSteps: Sendable {
             // still another `still`, it has stopped there (its minimum, or a screen's edge). Not a call
             // taken over that isn't these steps' own: it has landed where it holds, and the next call
             // (these steps' own) cuts short whatever of it is still to come.
-            if capped || resends, !foreign, still, !Self.reached(s.call, seen), s.checkedAt == nil {
+            if capped || resends, !foreign, !told, still, !Self.reached(s.call, seen), s.checkedAt == nil {
                 s.checkedAt = now
                 s.changed = now
                 sent = s
                 return s.call
             }
             // Once more, it hasn't moved within `still` plus the longest these steps' calls took to start.
-            let stopped = s.checkedAt.map { !s.resumed && now - $0 >= Self.still + startLag } ?? false
+            let stopped = told || s.checkedAt.map { !s.resumed && now - $0 >= Self.still + startLag } ?? false
             if stopped, atStop { stayed = true }
             if !arrived, !still, !stopped {
                 guard !s.moved, now - s.at >= patience else { return nil }
