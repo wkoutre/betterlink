@@ -631,7 +631,17 @@ final class SidebarInstance: ObservableObject {
                 if !calls.isEmpty {
                     let r = WindowGlide.oneFrame(calls, from: seen, mainScreenHeight: h)
                     let t0 = CACurrentMediaTime()
-                    TabsModel.shared.send(.setBounds(windowId: route.windowId, frame: WindowBounds(left: r.minX, top: r.minY, width: r.width, height: r.height)), to: route.session)
+                    // The browser's answer that it has set the frame is the first sign that it follows the slide:
+                    // a show leads from it (`SidebarSlide.leads`), not from the refresh that shows the frame (Dia,
+                    // MAC-MINI-16, 2026-12-11: answered at 34.8 ms from the press, seen moved by a tick at 49.1).
+                    let was = SidebarGeometry.ax(fromCocoa: seen, mainScreenHeight: h)
+                    let moves = abs(r.minX - was.minX) > 0.5 || abs(r.width - was.width) > 0.5
+                    TabsModel.shared.send(.setBounds(windowId: route.windowId, frame: WindowBounds(left: r.minX, top: r.minY, width: r.width, height: r.height)),
+                                          to: route.session) { [weak self] ok in
+                        guard ok, moves, let self, var run = self.slideRun, run.slide.phase == .showing else { return }
+                        run.movedAt = self.clock()
+                        self.slideRun = run
+                    }
                     for c in calls { motion?.call(c, sent: t0, back: CACurrentMediaTime()) }
                 }
             }

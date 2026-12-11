@@ -318,6 +318,7 @@ final class TabsModel: ObservableObject {
     }
 
     private func answered(command: String, ok: Bool, tab: Int?) {
+        if let a = acks.removeValue(forKey: command) { return a(ok) }
         if let r = reopening.removeValue(forKey: command), ok, let tab {
             reopened[r.step, default: []].append(tab)
             try? r.store.reopened(reopened[r.step] ?? [], in: r.step)
@@ -457,6 +458,15 @@ final class TabsModel: ObservableObject {
         hub?.send(cmd, to: s.socketPath)
         return cmd.id
     }
+
+    /// Sends a command and hears the browser's answer: whether it did it
+    /// (`answered`, on the main thread). No answer within a second, none.
+    func send(_ cmd: Command, to s: BrowserSession, answered: @escaping (Bool) -> Void) {
+        let id = send(cmd, to: s)
+        acks[id] = answered
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.acks.removeValue(forKey: id) }
+    }
+    private var acks: [String: (Bool) -> Void] = [:]
     func activate(_ tab: BrowserTab, in s: BrowserSession) { hub?.send(.activate(tab.id), to: s.socketPath) }
     func close(_ tab: BrowserTab, in s: BrowserSession) { close([tab], in: s) }
 
