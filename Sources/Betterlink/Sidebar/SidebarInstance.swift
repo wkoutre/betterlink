@@ -626,7 +626,9 @@ final class SidebarInstance: ObservableObject {
             let end = slideRun.map { $0.slide.done(at: now) } ?? true
             let seen = onScreenFrame
             Self.provenWidths.saw(window.target.bundleId, width: seen.width)
-            var call = g.step(seen: seen, now: now, progress: q, end: end, deadline: glideDeadline)
+            // Which way the slide goes: a hide aimed ahead starts short of 1, and its first frame still goes with the press.
+            let heading = slideRun.flatMap { r -> Bool? in r.slide.phase == .showing ? true : r.slide.phase == .hiding ? false : nil }
+            var call = g.step(seen: seen, now: now, progress: q, end: end, deadline: glideDeadline, heading: heading)
             let sending = call != nil
             // Through the browser's extension, the frame's calls go as one (`oneFrame`), which lands as
             // one frame: Accessibility's two can show apart for a refresh, the far edge out by the step.
@@ -710,7 +712,7 @@ final class SidebarInstance: ObservableObject {
             holdFlag()
             AXWindow.send(call, to: window.handle)
             // Its answer, read back at once: a browser that won't go that narrow says so (`answered`).
-            if case .size = call, let read = window.handle.size(), !window.handle.missed { s.answered(width: read.width) }
+            if case .size = call, let read = window.handle.size(), !window.handle.missed { s.answered(width: read.width, seen: onScreenFrame) }
         }
         guard s.done else { steps = s; return }
         DragTrace.log("steps: window \(window.number) to \(s.target) done at \(onScreenFrame)\(s.capped ? ", capped" : "")\(s.interrupted ? ", interrupted" : "")\(s.stoppedShort ? ", stopped short" : "")")

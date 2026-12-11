@@ -323,7 +323,7 @@ import Testing
         var s = WindowSteps(target: target, keep: .left, widest: 500 - 180, deadline: WindowSteps.cap, stops: 500)
         var t = 0.0
         while !s.done, t < 10 {
-            if let c = s.step(seen: start, now: t), case .size = c { s.answered(width: 500) }
+            if let c = s.step(seen: start, now: t), case .size = c { s.answered(width: 500, seen: start) }
             t += 1.0 / 120
         }
         #expect(s.stoppedShort && !s.capped)
@@ -340,7 +340,7 @@ import Testing
         while !s.done, t < 10 {
             if let c = s.step(seen: w, now: t) {
                 switch c {
-                case .size: s.answered(width: w.width); if sentAt == nil { sentAt = t }
+                case .size: s.answered(width: w.width, seen: w); if sentAt == nil { sentAt = t }
                 case .position(let f): w.origin.x = f.minX
                 }
             }
@@ -361,7 +361,7 @@ import Testing
         var w = start, t = 0.0
         while !s.done, t < 10 {
             if let c = s.step(seen: w, now: t), case .size = c {
-                s.answered(width: 500)
+                s.answered(width: 500, seen: w)
                 w.size.width = 500
             }
             t += 1.0 / 120
@@ -378,12 +378,65 @@ import Testing
         while !s.done, t < 10 {
             if let c = s.step(seen: w, now: t) {
                 switch c {
-                case .size(let f): s.answered(width: f.width); w.size.width = f.width
+                case .size(let f): s.answered(width: f.width, seen: w); w.size.width = f.width
                 case .position(let f): w.origin.x = f.minX
                 }
             }
             t += 1.0 / 120
         }
         #expect(w == narrowed)
+    }
+    /// A late browser reads back the frame it has at that moment: after a
+    /// glide that is a width between the one asked and the one the window
+    /// started at, and still no refusal (guard seed 6221202 case 929: a glide
+    /// left the window at 1377 of 1381, the size to 1053 read back 1377 and
+    /// the open was turned down; the browser took 1053 398 ms later).
+    @Test func aLateBrowsersFrameOfTheMomentIsNoRefusal() {
+        let from = CGRect(x: 835, y: 0, width: 1381, height: 1094)
+        var w = CGRect(x: 835, y: 0, width: 1377, height: 1094)
+        let target = CGRect(x: 1163, y: 0, width: 1053, height: 1094)
+        let r = WindowSteps.Resume(from: from, seen: w, at: 0, changed: 0)
+        var s = WindowSteps(target: target, keep: .left, widest: 1381 - 200, deadline: WindowSteps.cap, resuming: r)
+        var t = 0.0, sentAt: Double?
+        while !s.done, t < 10 {
+            if let c = s.step(seen: w, now: t) {
+                switch c {
+                case .size: s.answered(width: w.width, seen: w); if sentAt == nil { sentAt = t }
+                case .position(let f): w.origin.x = f.minX
+                }
+            }
+            // Late by 398 ms.
+            if let at = sentAt, t - at >= 0.398, w.width != target.width { w.size.width = target.width }
+            t += 1.0 / 120
+        }
+        #expect(!s.stoppedShort && !s.capped, "done at \(w) after \(t) s")
+        #expect(w == target)
+    }
+
+    /// A dropped size leaves the window where a glide put it, and reads back
+    /// so: no refusal either (guard seed 6221202 case 7: 260 of a window that
+    /// began at 332 was taken as its minimum).
+    @Test func aDroppedSizeIsNoRefusal() {
+        let from = CGRect(x: 1334, y: 0, width: 800, height: 700)
+        let start = CGRect(x: 1534, y: 0, width: 600, height: 700)
+        let target = CGRect(x: 1834, y: 0, width: 300, height: 700)
+        let r = WindowSteps.Resume(from: from, seen: start, at: 0, changed: 0)
+        var s = WindowSteps(target: target, keep: .left, widest: 800 - 200, deadline: WindowSteps.cap, resuming: r)
+        var w = start, t = 0.0, sizes = 0
+        while !s.done, t < 10 {
+            if let c = s.step(seen: w, now: t) {
+                switch c {
+                case .size(let f):
+                    sizes += 1
+                    // The first is dropped.
+                    if sizes > 1 { w.size.width = f.width }
+                    s.answered(width: w.width, seen: w)
+                case .position(let f): w.origin.x = f.minX
+                }
+            }
+            t += 1.0 / 120
+        }
+        #expect(!s.stoppedShort && !s.capped, "done at \(w) after \(t) s")
+        #expect(w == target)
     }
 }

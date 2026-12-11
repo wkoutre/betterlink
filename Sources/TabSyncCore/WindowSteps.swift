@@ -307,11 +307,13 @@ public struct WindowSteps: Sendable {
     /// animation may not have begun, so only a refusal says anything. A window
     /// already at its minimum reads back unchanged, as a busy browser's does
     /// before it has taken the size: that is left to `stops`.
-    public mutating func answered(width: CGFloat) {
-        // Only a width between the two: one still at the width it had may only be read before the browser has
-        // taken the size (a busy browser answers late), and says nothing.
+    public mutating func answered(width: CGFloat, seen: CGRect) {
+        // Only a width the window hasn't had: one it has (where it was sent from, where it was last seen, where it
+        // is on screen now) may only be read before the browser has taken the size (a late browser answers with
+        // its frame of the moment, a dropped size leaves it there), and says nothing. A browser's own minimum is
+        // a width it works out, not one it shows already (Dia 1.60.1: a 600 pt window asked 400 reads 500 at once).
         guard let s = sent, case .size(let f) = s.call, Self.narrows(s.call, s.from), width > f.width + 0.5,
-              width < s.from.width - 0.5 else { return }
+              ![s.from.width, s.last.width, seen.width].contains(where: { abs($0 - width) <= 0.5 }) else { return }
         answer = (s.call, width)
     }
 
