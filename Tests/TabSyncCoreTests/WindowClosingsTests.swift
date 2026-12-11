@@ -16,16 +16,18 @@ import Testing
     /// closing, so windowRemoved is the only word, and it counts.
     @Test func aWindowClosedByItsLastTabIsLetGoByWindowRemoved() {
         var c = WindowClosings()
-        #expect(c.first(session: "a", windowId: 7, last: true))
+        let first = c.first(session: "a", windowId: 7, last: true)
+        #expect(first)
         #expect(c.count == 0)
     }
 
     @Test func windowsAndSessionsAreApart() {
         var c = WindowClosings()
-        #expect(c.first(session: "a", windowId: 7, last: false))
-        #expect(c.first(session: "a", windowId: 8, last: false))
-        #expect(c.first(session: "b", windowId: 7, last: false))
-        #expect(!c.first(session: "a", windowId: 7, last: false))
+        let a7 = c.first(session: "a", windowId: 7, last: false)
+        let a8 = c.first(session: "a", windowId: 8, last: false)
+        let b7 = c.first(session: "b", windowId: 7, last: false)
+        let again = c.first(session: "a", windowId: 7, last: false)
+        #expect(a7 && a8 && b7 && !again)
         #expect(c.count == 3)
     }
 }
