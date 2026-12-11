@@ -6,10 +6,11 @@ import Foundation
 /// the sidebar shows them. Like the Favorites' own shortcuts each takes
 /// Command or Control with a key and is registered only while a browser
 /// window with a sidebar is in front. Most are none until picked, so taking
-/// one of the browser's Command shortcuts (⌘D) is a choice a person makes;
-/// Tab Above and Tab Below start as ⌘↑ and ⌘↓, because moving through the
-/// sidebar's list is what a person with the sidebar expects those keys to
-/// do. Undo and Redo start as ⌃⌥Z and ⌃⌥⇧Z, keys browsers leave free.
+/// one of the browser's Command shortcuts (⌘D, ⌘↑) is a choice a person
+/// makes: Tab Above and Tab Below started as ⌘↑ and ⌘↓ and took those keys
+/// from every page (Nick, 2026-12-11: "intrusive"), so they are none until
+/// picked too, also for a Mac that never changed them. Undo and Redo start
+/// as ⌃⌥Z and ⌃⌥⇧Z, keys browsers leave free.
 /// Stored per Mac.
 public struct PickedShortcut: Hashable, Sendable {
     /// The UserDefaults key, also the name `betterlink sidebar settings` uses.
@@ -26,12 +27,10 @@ public struct PickedShortcut: Hashable, Sendable {
     public static let saveTab = PickedShortcut(name: "saveTabShortcut", does: "Add Tab to Favorites")
     public static let recentBack = PickedShortcut(name: "recentBackShortcut", does: "Previous Tab")
     public static let recentForward = PickedShortcut(name: "recentForwardShortcut", does: "Next Tab")
-    /// The open tab above the one you are on, as the sidebar lists them (⌘↑).
-    public static let tabAbove = PickedShortcut(name: "tabAboveShortcut", does: "Tab Above",
-                                                standard: Shortcut(keyCode: 126, modifiers: Shortcut.command, key: "↑"))
-    /// The open tab below the one you are on, as the sidebar lists them (⌘↓).
-    public static let tabBelow = PickedShortcut(name: "tabBelowShortcut", does: "Tab Below",
-                                                standard: Shortcut(keyCode: 125, modifiers: Shortcut.command, key: "↓"))
+    /// The open tab above the one you are on, as the sidebar lists them.
+    public static let tabAbove = PickedShortcut(name: "tabAboveShortcut", does: "Tab Above")
+    /// The open tab below the one you are on, as the sidebar lists them.
+    public static let tabBelow = PickedShortcut(name: "tabBelowShortcut", does: "Tab Below")
     /// Undo for the sidebar's last step (`SidebarHistory`) with the browser
     /// in front (⌃⌥Z): ⌘Z there is the browser's, so it is ⌘Z only while the
     /// sidebar itself has the keyboard.
