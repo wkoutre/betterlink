@@ -102,9 +102,8 @@ import Testing
         let d = try data(SkillAgent.run("agent-skill.install", input: [:], installer: installer))
         #expect(d["installed"] as? [String] == ["claude-code", "codex"])
         let s = states(d)
-        #expect(s["claude-code"] == "installed" && s["codex"] == "installed" && s["cursor"] == "missing")
-        // Cline reads the same folder as Codex.
-        #expect(s["cline"] == "installed")
+        // Only the agents found are listed; Cline reads Codex's folder but hasn't run here.
+        #expect(s == ["claude-code": "installed", "codex": "installed"])
     }
 
     @Test func installWithNoAgentFoundAsksForOne() {
@@ -146,5 +145,32 @@ import Testing
         #expect(AgentSkill.home(environment: ["BETTERLINK_HOME": "/tmp/t"], real: real).path == "/tmp/t/agent-home")
         #expect(AgentSkill.home(environment: ["BETTERLINK_HOME": "/tmp/t", "BETTERLINK_SKILL_HOME": "/tmp/h"], real: real).path == "/tmp/h")
         #expect(AgentSkill.home(environment: ["BETTERLINK_HOME": ""], real: real) == real)
+    }
+
+    @Test func installWithoutAgentsSkipsAFolderHoldingAnotherSkill() throws {
+        for d in [".claude", ".gemini"] { try fm.createDirectory(at: home.appendingPathComponent(d), withIntermediateDirectories: true) }
+        try write("---\nname: other\n---\n", at: ".gemini/skills/betterlink/SKILL.md")
+        let d = try data(SkillAgent.run("agent-skill.install", input: [:], installer: installer))
+        #expect(d["installed"] as? [String] == ["claude-code"])
+        #expect((d["skipped"] as? [[String: Any]])?.map { $0["id"] as? String } == ["gemini-cli"])
+        #expect(states(d)["gemini-cli"] == "other")
+        // Named, it is refused before anything is written.
+        guard case .failure = SkillAgent.run("agent-skill.install", input: ["agents": "cursor,gemini-cli"], installer: installer) else {
+            Issue.record("wrote over another skill"); return
+        }
+        #expect(installer.state(agent("cursor")) == .missing)
+    }
+
+    @Test func anAgentSharingAFoundAgentsFolderIsNotListed() throws {
+        try fm.createDirectory(at: home.appendingPathComponent(".codex"), withIntermediateDirectories: true)
+        try installer.install(agent("codex"))
+        #expect(installer.state(agent("cline")) == .installed)  // same ~/.agents/skills folder
+        #expect(installer.listed().map(\.id) == ["codex"])
+        let d = try data(SkillAgent.run("agent-skill.status", input: [:], installer: installer))
+        #expect(states(d).keys.sorted() == ["codex"])
+        #expect((d["known"] as? [String])?.count == AgentSkill.agents.count)
+        // Without a found agent there, a copy in that folder still shows.
+        try fm.removeItem(at: home.appendingPathComponent(".codex"))
+        #expect(installer.listed().map(\.id) == ["codex", "cline"])
     }
 }

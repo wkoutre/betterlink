@@ -959,7 +959,7 @@ const agentSkill = Cli.create('agent-skill', {
   description: 'The betterlink skill for your coding agents (Claude Code, Codex, Cursor and others): see where it is, install it, remove it',
 })
   .command('status', {
-    description: 'Every coding agent betterlink knows, whether it was found in your home folder, where it reads skills, and whether the skill is installed, outdated, missing or another skill',
+    description: 'The coding agents found in your home folder (and any other that has the skill), where each reads skills, and whether the skill is installed, outdated, missing or another skill. known lists every agent id betterlink can install for',
     run: () => core('agent-skill.status'),
   })
   .command('install', {

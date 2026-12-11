@@ -391,7 +391,7 @@ struct TourControlView: View {
             let installed = model.skillRows.filter { $0.state == .installed }.map(\.agent.name)
             return installed.isEmpty ? "Another skill named betterlink is already there." : "Installed for \(installed.joined(separator: ", "))."
         }
-        return "Found \(model.skillRows.map(\.agent.name).joined(separator: ", "))."
+        return "Found \(model.skillRows.filter { $0.state != .other }.map(\.agent.name).joined(separator: ", "))."
     }
 
     private var askDiaAutomation: some View {

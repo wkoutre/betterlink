@@ -134,6 +134,17 @@ public enum AgentSkill {
             AgentSkill.agents.filter { state($0) == .outdated && (try? install($0)) != nil }
         }
 
+        /// The agents worth showing: each one found here, and one that hasn't run here
+        /// only when the skill sits in a folder no found agent reads (Cline shares
+        /// Codex's ~/.agents/skills, so Codex's copy must not make Cline look installed).
+        public func listed() -> [CodingAgent] {
+            let found = AgentSkill.agents.filter(detected)
+            let foundFolders = Set(found.map(\.skills))
+            return AgentSkill.agents.filter { agent in
+                found.contains(agent) || (state(agent) != .missing && !foundFolders.contains(agent.skills))
+            }
+        }
+
         public func describe(_ agent: CodingAgent) -> [String: Any] {
             ["id": agent.id, "name": agent.name, "detected": detected(agent),
              "folder": folder(agent).path, "state": state(agent).rawValue]
@@ -159,7 +170,8 @@ public enum SkillAgent {
         case .failure(let r): return .failure(r)
         }
         func report(_ extra: [String: Any] = [:]) -> [String: Any] {
-            var out: [String: Any] = ["skill": AgentSkill.name, "agents": AgentSkill.agents.map(installer.describe)]
+            var out: [String: Any] = ["skill": AgentSkill.name, "agents": installer.listed().map(installer.describe),
+                                      "known": AgentSkill.agents.map(\.id)]
             for (k, v) in extra { out[k] = v }
             return out
         }
@@ -171,10 +183,19 @@ public enum SkillAgent {
             guard !targets.isEmpty else {
                 return .failure(Refusal(message: "No coding agent was found in your home folder. Name one with --agents, such as --agents claude-code. Agents: \(ids)."))
             }
-            for a in targets {
-                do { try installer.install(a) } catch { return .failure(Refusal(message: error.localizedDescription)) }
+            // A folder holding another skill is refused when named, and skipped (and said so) otherwise.
+            if named != nil, let taken = targets.first(where: { installer.state($0) == .other }) {
+                return .failure(Refusal(message: "\(installer.folder(taken).path) holds a skill that isn't betterlink's, so it was left alone."))
             }
-            return .success(report(["installed": targets.map(\.id)]))
+            var installed: [String] = [], skipped: [[String: Any]] = []
+            for a in targets {
+                if installer.state(a) == .other {
+                    skipped.append(["id": a.id, "reason": "\(installer.folder(a).path) holds a skill that isn't betterlink's."])
+                    continue
+                }
+                do { try installer.install(a); installed.append(a.id) } catch { return .failure(Refusal(message: error.localizedDescription)) }
+            }
+            return .success(report(["installed": installed, "skipped": skipped]))
         case "agent-skill.remove":
             let targets = named ?? AgentSkill.agents.filter { [.installed, .outdated].contains(installer.state($0)) }
             for a in targets {
