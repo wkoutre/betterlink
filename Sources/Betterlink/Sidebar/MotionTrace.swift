@@ -104,7 +104,7 @@ final class MotionRecorder: NSObject {
         self.side = side
         let screen = window.screen ?? NSScreen.main
         let v = ProcessInfo.processInfo.operatingSystemVersion
-        meta = [id, MotionTrace.label(), String(format: "hidelead%.0f", SidebarSlide.hideLead * 1000), dir, side == .left ? "left" : "right",
+        meta = [id, MotionTrace.label(), "measuredlead", dir, side == .left ? "left" : "right",
                 f(outer), f(width), f(hidden.minX), f(hidden.maxX), f(shown.minX), f(shown.maxX),
                 f(started), f(ends), String(screen?.maximumFramesPerSecond ?? 0), f(screen?.frame.width ?? 0),
                 "\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"].joined(separator: ",")

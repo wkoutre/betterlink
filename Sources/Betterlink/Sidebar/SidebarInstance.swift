@@ -305,6 +305,8 @@ final class SidebarInstance: ObservableObject {
         var lastEdge: CGFloat?, movedAt: Double?
     }
     private var slideRun: SlideRun?
+    /// How long this window's browser takes to show a slide's frame (`FrameTimes`).
+    private var frameTimes = FrameTimes()
 
     /// The browser on its way somewhere, one Accessibility call at a time,
     /// each waited for on screen (`WindowSteps`), and what follows once it is
@@ -612,8 +614,8 @@ final class SidebarInstance: ObservableObject {
     private func stepWindow() {
         if var g = glide {
             let now = clock()
-            // A hide's frames are aimed ahead by the browser's own latency (`SidebarSlide.browserProgress`).
-            let q = slideRun.map { $0.slide.browserProgress(at: now) } ?? 1
+            // A hide's frames are aimed ahead by the time this browser takes to show one (`FrameTimes`).
+            let q = slideRun.map { $0.slide.browserProgress(at: now, lead: frameTimes.lead) } ?? 1
             let end = slideRun.map { $0.slide.done(at: now) } ?? true
             let seen = onScreenFrame
             var call = g.step(seen: seen, now: now, progress: q, end: end, deadline: glideDeadline)
@@ -674,6 +676,8 @@ final class SidebarInstance: ObservableObject {
             }
             guard g.done else { glide = g; return }
             glide = nil
+            frameTimes.took(g.shown)
+            DragTrace.log(String(format: "glide: window %d frames: %d seen, a hide now leads by %.1f ms", window.number, g.shown.count, frameTimes.lead * 1000))
             // Slow: this motion's rest is the steps', and the next probes again. Never for good.
             if g.slow { setsInstant = false } else if g.proven { setsInstant = true }
             DragTrace.log("glide: window \(window.number) \(g.interrupted ? "moved by someone else" : g.slow ? "slow: sets animated or late (\(g.late) late frames in a row), this motion only" : g.capped ? "capped" : "done") at \(onScreenFrame)")
