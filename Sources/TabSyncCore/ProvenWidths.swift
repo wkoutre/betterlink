@@ -14,6 +14,7 @@ import CoreGraphics
 /// Dia's minimum).
 public struct ProvenWidths: Equatable, Sendable {
     private var narrowest: [String: CGFloat] = [:]
+    private var stops: [String: CGFloat] = [:]
 
     public init() {}
 
@@ -21,7 +22,20 @@ public struct ProvenWidths: Equatable, Sendable {
     public mutating func saw(_ app: String, width: CGFloat) {
         guard width > 0 else { return }
         narrowest[app] = min(narrowest[app] ?? width, width)
+        // Seen narrower than it stopped at: that was no minimum of the browser's.
+        if let m = stops[app], width < m - 1 { stops[app] = nil }
     }
+
+    /// A window of `app`'s, asked narrower, stopped at `width` (it took part
+    /// of the size and went no further): the browser's minimum, as far as
+    /// anything has shown, for all its windows (`WindowSteps.stops`).
+    public mutating func stopped(_ app: String, at width: CGFloat) {
+        guard width > 0 else { return }
+        stops[app] = width
+    }
+
+    /// The width `app`'s windows were last seen to stop at (`stopped`).
+    public func minimum(_ app: String) -> CGFloat? { stops[app] }
 
     /// Whether `app` is known to allow a window `width` wide.
     public func allows(_ app: String, width: CGFloat) -> Bool {

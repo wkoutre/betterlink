@@ -20,4 +20,18 @@ import Testing
         p.saw("chrome", width: 0)
         #expect(!p.allows("chrome", width: 1))
     }
+
+    /// A window that stopped at a width says so for every window of its
+    /// browser: Dia and Chrome hold all their windows at 500 pt or wider.
+    @Test func aWidthOneWindowStoppedAtIsTheBrowsersMinimum() {
+        var p = ProvenWidths()
+        #expect(p.minimum("dia") == nil)
+        p.stopped("dia", at: 500)
+        #expect(p.minimum("dia") == 500 && p.minimum("chrome") == nil)
+        p.saw("dia", width: 700)
+        #expect(p.minimum("dia") == 500)
+        // A window of it seen narrower: no minimum after all.
+        p.saw("dia", width: 420)
+        #expect(p.minimum("dia") == nil)
+    }
 }

@@ -299,14 +299,19 @@ public struct WindowSteps: Sendable {
     }
 
     /// What the browser answered when the size just sent was read back:
-    /// `width`. A narrower size answered with a width it didn't ask is
-    /// refused below that width, the browser's minimum (Dia 1.60.1 answers a
-    /// 220 or 400 pt size with 500, and its window doesn't move): once the
-    /// window is at that width, the size has landed there, whatever time is
-    /// left. On macOS 27 a size it takes reads back as asked at once, though
-    /// its animation may not have begun, so only a refusal says anything.
+    /// `width`. A narrower size answered with a width between the one asked
+    /// and the one the window had is refused below it, the browser's minimum
+    /// (Dia 1.60.1 and Chrome answer a 400 or 220 pt size of a 600 pt window
+    /// with 500): once the window is at that width, the size has landed there.
+    /// On macOS 27 a size it takes reads back as asked at once, though its
+    /// animation may not have begun, so only a refusal says anything. A window
+    /// already at its minimum reads back unchanged, as a busy browser's does
+    /// before it has taken the size: that is left to `stops`.
     public mutating func answered(width: CGFloat) {
-        guard let s = sent, case .size(let f) = s.call, Self.narrows(s.call, s.from), width > f.width + 0.5 else { return }
+        // Only a width between the two: one still at the width it had may only be read before the browser has
+        // taken the size (a busy browser answers late), and says nothing.
+        guard let s = sent, case .size(let f) = s.call, Self.narrows(s.call, s.from), width > f.width + 0.5,
+              width < s.from.width - 0.5 else { return }
         answer = (s.call, width)
     }
 

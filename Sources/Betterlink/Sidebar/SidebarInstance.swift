@@ -444,7 +444,8 @@ final class SidebarInstance: ObservableObject {
     private func move(to frame: CGRect, keep: SidebarSide?, widest: CGFloat? = nil, retreats: Bool = true, patience: Double = WindowSteps.timeout,
                       deadline: Double? = nil, glides: Bool = false, then: @escaping () -> Void = {}) {
         // Opening (only an open has `widest`): what this window's browser was seen to stop at.
-        let stops = widest == nil ? nil : self.stops
+        // Else what any window of this browser was seen to stop at: Dia and Chrome hold all of theirs at 500 pt.
+        let stops = widest == nil ? nil : self.stops ?? Self.provenWidths.minimum(window.target.bundleId)
         let plain = { (h: WindowGlide.Handover) -> WindowSteps in
             switch h {
             case .none: WindowSteps(target: frame, keep: keep, widest: widest, retreats: retreats, deadline: deadline, stops: stops)
@@ -612,7 +613,10 @@ final class SidebarInstance: ObservableObject {
     }
 
     /// The narrowest every browser's windows have been seen (`ProvenWidths`).
+    /// What each browser app has shown it can do, kept for the app's life. Tests that
+    /// stand in a fresh browser forget it with `forgetProvenWidths()`.
     private static var provenWidths = ProvenWidths()
+    static func forgetProvenWidths() { provenWidths = ProvenWidths() }
 
     private func stepWindow() {
         if var g = glide {
@@ -942,7 +946,10 @@ final class SidebarInstance: ObservableObject {
         // Past the cap: a browser slower than that, or one that never took the size.
         if lastCapped { return refuse(o, real: real, .noSize) }
         // Took part and stopped: as far as it goes. (Not moved at all and taken as stopped, `stops` already says so.)
-        if real.width > o.asked.width + 2, abs(real.width - o.frame.width) >= 2 { stops = real.width }
+        if real.width > o.asked.width + 2, abs(real.width - o.frame.width) >= 2 {
+            stops = real.width
+            Self.provenWidths.stopped(window.target.bundleId, at: real.width)
+        }
         // Stopped short where it was seen to stop before: no room, though it didn't move.
         if let notice = SidebarNotice.refusal(frame: o.frame, took: real.width, least: least) { return refuse(o, real: real, lastStoppedShort ? .noRoom : notice) }
         let room = o.frame.width - real.width
