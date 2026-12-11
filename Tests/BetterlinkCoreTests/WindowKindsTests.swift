@@ -132,6 +132,10 @@ import Testing
         k.listening = true
         k.saw([1: normal])
         for _ in 0..<looks { k.saw([2: popup]) }
+        // Listening: looked out, it waits for the extension's word first.
+        #expect(k.kind(of: 2) == .unknown)
+        #expect(k.awaitsWord(2))
+        k.waited(2)
         #expect(k.kind(of: 2) == .notBrowser)
         #expect(!k.awaitsWord(2))
     }
