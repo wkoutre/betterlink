@@ -163,6 +163,9 @@ build: fetch icon cli
 	cp Vendor/typescript/typescript.js Vendor/typescript/LICENSE.txt Vendor/typescript/ThirdPartyNoticeText.txt $(CONTENTS)/Resources/typescript/
 	cp Vendor/typescript/lib/lib.*.d.ts $(CONTENTS)/Resources/typescript/lib/
 	cp LICENSE $(CONTENTS)/Resources/LICENSE
+	# The agent skill Install Skill writes for coding agents (AgentSkill).
+	mkdir -p $(CONTENTS)/Resources/skills/betterlink
+	cp skills/betterlink/SKILL.md $(CONTENTS)/Resources/skills/betterlink/SKILL.md
 	# What changed in each release, read from git history (scripts/gen-changelog.py):
 	# the Changelog page and `betterlink changelog list` show it.
 	python3 scripts/gen-changelog.py --out $(CONTENTS)/Resources/changelog.json

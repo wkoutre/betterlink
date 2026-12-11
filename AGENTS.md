@@ -21,6 +21,8 @@ The Changelog page, `betterlink changelog list` and each GitHub Release's notes 
 
 Its "What it can do" table is the one list of what the command can change: `make skill` (`scripts/gen-skill.py`) writes the Agents page's list from it. `make test` fails when a command group is added, renamed or removed without the table following, when the skill names a command or option that doesn't exist, or when the generated Swift is out of date. It can't tell when a row's sentence no longer says what its group does, or when the install steps change (a new cask name, a new download link). Those are yours: read the skill against your change.
 
+The app carries the same file (`make build` copies it to `Contents/Resources/skills/betterlink/SKILL.md`). **Install Skill** on the Agents page, the tour's `skill` step and `betterlink agent-skill install` write it into each coding agent's skills folder (`AgentSkill` in BetterlinkCore, folders from vercel-labs/skills' agent table), with no network. Each launch replaces an older betterlink skill with the app's, so an installed skill follows updates. A test run never writes agents' real folders: with `BETTERLINK_HOME` set the skill goes under `$BETTERLINK_HOME/agent-home`, or `BETTERLINK_SKILL_HOME`.
+
 ## The tour
 
 betterlink has a tour: the first-run flow and What's New, both drawn from the steps in `Tour/tour.json` ([docs/tour.md](docs/tour.md) says how it works and how to edit it). It is only useful while it is true, so every change is weighed against it.

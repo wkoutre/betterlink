@@ -258,7 +258,7 @@ To give an agent betterlink before it is even installed, add the betterlink skil
 npx skills add wkoutre/betterlink
 ```
 
-Or copy the `skills/betterlink` folder into your agent's skills folder (`~/.claude/skills/` for Claude Code). The Agents page has the same line under **Skill**.
+With betterlink installed, **Install Skill** on the Agents page adds it for every coding agent found on your Mac in one click (or `betterlink agent-skill install`), and keeps it current as betterlink updates. You can also copy the `skills/betterlink` folder into your agent's skills folder yourself (`~/.claude/skills/` for Claude Code).
 
 How it works:
 - It is built with [incur](https://github.com/wevm/incur) and compiled with Bun.

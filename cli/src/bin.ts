@@ -506,13 +506,13 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         .string()
         .optional()
         .describe(
-          'Tab Above: the open tab above the one you are on, in the order the sidebar shows them, wrapping at the top. Command or Control with a key ("cmd+up", the default), or "none"',
+          'Tab Above: the open tab above the one you are on, in the order the sidebar shows them, wrapping at the top. Command or Control with a key ("cmd+up"), or "none" (the default)',
         ),
       tabBelowShortcut: z
         .string()
         .optional()
         .describe(
-          'Tab Below: the open tab below, in the sidebar\'s order, wrapping at the bottom. Command or Control with a key ("cmd+down", the default), or "none"',
+          'Tab Below: the open tab below, in the sidebar\'s order, wrapping at the bottom. Command or Control with a key ("cmd+down"), or "none" (the default)',
         ),
       undoShortcut: z
         .string()
@@ -961,6 +961,28 @@ const tour = Cli.create('tour', {
     },
   })
 
+// The betterlink skill (skills/betterlink/SKILL.md, bundled in the app) in
+// the folders coding agents read skills from, as Agents › Install Skill does.
+// Only files in your home folder; nothing is downloaded.
+const agentIds = z.string().describe('Agents, comma-separated: claude-code, codex, cursor, gemini-cli, github-copilot, opencode, windsurf, amp, goose, cline')
+const agentSkill = Cli.create('agent-skill', {
+  description: 'The betterlink skill for your coding agents (Claude Code, Codex, Cursor and others): see where it is, install it, remove it',
+})
+  .command('status', {
+    description: 'The coding agents found in your home folder (and any other that has the skill), where each reads skills, and whether the skill is installed, outdated, missing or another skill. known lists every agent id betterlink can install for',
+    run: () => core('agent-skill.status'),
+  })
+  .command('install', {
+    description: "Install this copy's skill for the coding agents found in your home folder, or the ones named. Replaces an older betterlink skill, never another skill",
+    options: z.object({ agents: agentIds.optional() }),
+    run: (c) => core('agent-skill.install', { agents: c.options.agents }),
+  })
+  .command('remove', {
+    description: 'Remove the betterlink skill from every agent that has it, or from the ones named',
+    options: z.object({ agents: agentIds.optional() }),
+    run: (c) => core('agent-skill.remove', { agents: c.options.agents }),
+  })
+
 // The changelog this copy of betterlink was built with (the Changelog page
 // shows the same). Read-only: it comes from git history at build time.
 const changelog = Cli.create('changelog', {
@@ -998,7 +1020,7 @@ export const cli = Cli.create('betterlink', {
   description:
     'Route every link to the right browser and profile. Change everything the betterlink window can: ' +
     'Link Rules, modifier keys, the fallback, profiles, config.ts and settings, the text size among them; the app each file type or link scheme opens in; the sidebar\'s Sidebar Profiles, Favorites, folders and their icons, saved links, imports and settings; ' +
-    "and open tabs in browsers with the Tabs extension; Sync between Macs; the tour (the first-run flow and What's New); and read the changelog. " +
+    "and open tabs in browsers with the Tabs extension; Sync between Macs; the tour (the first-run flow and What's New); the betterlink skill for coding agents; and read the changelog. " +
     '(The app keeps its log in memory only, so it is not here.)',
   // Set at build time from Info.plist (the Makefile's cli target).
   version: process.env.BETTERLINK_VERSION ?? 'dev',
@@ -1034,5 +1056,6 @@ export const cli = Cli.create('betterlink', {
   .command(tour)
   .command(changelog)
   .command(license)
+  .command(agentSkill)
 
 if (import.meta.main) cli.serve()

@@ -52,8 +52,8 @@ final class SidebarController: ObservableObject {
     /// moves to the top of the list, under the pinned tabs, in the browser's
     /// order too (`NewTabsFirst`). Off by default.
     @Published var newTabsFirst: Bool { didSet { save() } }
-    /// Add Tab to Favorites, Previous Tab and Next Tab: none until picked;
-    /// registered only while an attached browser is in front.
+    /// Add Tab to Favorites, Previous Tab, Next Tab, Tab Above and Tab Below:
+    /// none until picked; registered only while an attached browser is in front.
     @Published var picked: [PickedShortcut: Shortcut] { didSet { save(); updateHotKey() } }
 
     @Published private(set) var trusted = WindowTracker.isTrusted
@@ -317,7 +317,7 @@ final class SidebarController: ObservableObject {
             var problem = p.problem(s, toggle: shortcut, find: findShortcut, favorites: favoriteShortcuts, picked: picked)
             if let s { hk.shortcut = s }
             // Tab Above and Tab Below follow the list on screen, so a hidden
-            // sidebar leaves ⌘↑ and ⌘↓ to the browser.
+            // sidebar leaves their keys to the browser.
             let needsList = p == .tabAbove || p == .tabBelow
             let on = front.map { !needsList || !$0.hidden } ?? false
             hk.setRegistered(enabled && on && s != nil && problem == nil)

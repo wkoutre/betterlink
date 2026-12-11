@@ -29,6 +29,7 @@ public enum TourControl: String, CaseIterable, Sendable {
     case sidebarTheme
     case chooseSyncFolder
     case installCommand
+    case installSkill
     case addDefaultApp
     case askDiaAutomation
     case createConfig
@@ -48,6 +49,7 @@ public enum TourProbe: String, CaseIterable, Sendable {
     case safariExtension
     case syncFolder
     case command
+    case skill
     case automationDia
     case config
     case proAccess
@@ -312,10 +314,10 @@ public enum TourRegistry {
                      changed: nil, symbol: "keyboard",
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink sidebar settings set --saveTabShortcut cmd+d --recentBackShortcut ctrl+j", cliWhy: nil),
-            TourStep(id: "sidebar-order-keys", revision: 1,
+            TourStep(id: "sidebar-order-keys", revision: 2,
                      title: "Move up and down the sidebar's tabs",
-                     body: "While a browser window with its sidebar showing is in front, ⌘↑ goes to the open tab above the one you are on and ⌘↓ to the one below, in the sidebar's order rather than the browser's. Tabs a closed folder or collapsed group hides are skipped, and the ends wrap around. Pick other keys, or none, on the Sidebar page.",
-                     changed: nil, symbol: "keyboard",
+                     body: "Tab Above and Tab Below go to the open tab above or below the one you are on, in the sidebar's order rather than the browser's, while a browser window with its sidebar showing is in front. Hidden tabs are skipped and the ends wrap around. They have no keys until you record some on the Sidebar page, such as ⌘↑ and ⌘↓.",
+                     changed: "Tab Above and Tab Below no longer start as ⌘↑ and ⌘↓, so those keys stay the browser's until you record keys for them on the Sidebar page.", symbol: "keyboard",
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink sidebar settings set --tabAboveShortcut cmd+up --tabBelowShortcut cmd+down", cliWhy: nil),
             TourStep(id: "sidebar-undo", revision: 1,
@@ -410,12 +412,12 @@ public enum TourRegistry {
                      changed: nil, symbol: "terminal.fill",
                      status: .command, control: .installCommand, requires: nil,
                      cli: nil, cliWhy: "This step installs the command itself."),
-            TourStep(id: "skill", revision: 1,
+            TourStep(id: "skill", revision: 2,
                      title: "Give your agent the betterlink skill",
-                     body: "The betterlink skill teaches a coding agent the betterlink command, and has it install betterlink first on a Mac without it. Copy Command on the Agents page copies the line that adds it, npx skills add wkoutre/betterlink, for you to run in Terminal.",
-                     changed: nil, symbol: "terminal.fill",
-                     status: nil, control: nil, requires: nil,
-                     cli: nil, cliWhy: nil),
+                     body: "The betterlink skill teaches a coding agent the betterlink command, and has it install betterlink first on a Mac without it. Install Skill adds it for every coding agent found on this Mac, such as Claude Code, Codex or Cursor.",
+                     changed: "Install Skill now adds the skill to your coding agents in one click, with no Terminal.", symbol: "terminal.fill",
+                     status: .skill, control: .installSkill, requires: nil,
+                     cli: "betterlink agent-skill install", cliWhy: nil),
         ]),
         TourTopic(id: "default-apps", title: "Default apps",
                   summary: "Pick the app that opens each kind of file or link.",
