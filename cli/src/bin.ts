@@ -82,18 +82,24 @@ const thenInput = (v: string[] | undefined) => v === undefined ? undefined : v.l
 const kind = z.enum(['domain', 'startsWith', 'contains'])
   .describe('domain: the site and its subdomains; startsWith: a link prefix; contains: text anywhere in the link')
 
+/** `--all`: also what this Mac passes over, for profiles it doesn't have (synced from another Mac). */
+const all = z.boolean().optional()
+  .describe('Also list what this Mac passes over: rules synced from another Mac for a browser or profile this Mac doesn\'t have (appliesHere: false)')
+
 const rules = Cli.create('rules', { description: 'Link Rules: the first rule that matches a link decides where it opens' })
   .command('list', {
-    description: 'List rules in the order they are checked, each with the rules for other profiles that can take the same links',
+    description: 'List the rules this Mac uses in the order they are checked, each with the rules for other profiles that can take the same links',
     options: z.object({
       profile: z.string().optional().describe('Only this profile\'s rules, still numbered by their place in the full list'),
       browser: z.string().optional().describe('Browser name or bundle id, with --profile, when two browsers have the profile'),
+      all,
     }),
     run: (c) => core('rules.list', c.options),
   })
   .command('profiles', {
     description: 'List the profiles that have rules, as the Link Rules page does: rule count, positions, and how many another profile\'s rule hides',
-    run: () => core('rules.profiles'),
+    options: z.object({ all }),
+    run: (c) => core('rules.profiles', c.options),
   })
   .command('add', {
     description: 'Add a rule',
@@ -136,7 +142,11 @@ const keyNames = z.string()
 const keys = Cli.create('keys', {
   description: 'Modifier keys: hold them while clicking a link to open it in a profile. Checked before config.ts and Link Rules; the keys must match exactly',
 })
-  .command('list', { description: 'List modifier key rules', run: () => core('keys.list') })
+  .command('list', {
+    description: 'List the modifier key rules this Mac uses',
+    options: z.object({ all }),
+    run: (c) => core('keys.list', c.options),
+  })
   .command('add', {
     description: 'Open links clicked while holding these keys in a profile',
     options: z.object({ keys: keyNames, ...profileOptions }),

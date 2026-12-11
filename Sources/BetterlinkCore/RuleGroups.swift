@@ -16,6 +16,13 @@ public enum RuleGroups {
     /// The key the app and the CLI use: the first profile `has` accepts, else the first choice.
     public static func opensIn(_ has: @escaping (ProfileRef) -> Bool) -> Key { { $0.opensIn(has) ?? $0.target } }
 
+    /// Whether a rule names a profile `has` accepts, so it can open links on
+    /// this Mac. One that doesn't (synced from a Mac with another browser or
+    /// profile) is passed over when links are routed (`Router`): it is kept
+    /// for the Macs it was made for, and the Link Rules page and `rules list`
+    /// show it apart, as a rule for other Macs.
+    public static func applies(_ has: @escaping (ProfileRef) -> Bool) -> (Rule) -> Bool { { $0.opensIn(has) != nil } }
+
     /// One profile's rules: where they sit in the full list (0-based).
     public struct Group: Equatable, Sendable {
         public let target: ProfileRef
@@ -78,13 +85,16 @@ public enum RuleGroups {
     /// one link. Each rule is tried on the plainest link it is written for
     /// ("domains matching acme.com" on https://acme.com/), so the check is
     /// exact for domains and link starts; a "URLs containing" rule is
-    /// checked against the others' links but has no link of its own.
-    public static func crossings(_ rules: [Rule], key: Key = { $0.target }) -> [Crossing] {
+    /// checked against the others' links but has no link of its own. A rule
+    /// `applies` turns down is passed over when links are routed, so it
+    /// neither hides nor is hidden by another.
+    public static func crossings(_ rules: [Rule], key: Key = { $0.target }, applies: (Rule) -> Bool = { _ in true }) -> [Crossing] {
         let samples = rules.map(sample)
         let keys = rules.map(key)
+        let usable = rules.map { $0.problem == nil && applies($0) }
         var out: [Crossing] = []
-        for j in rules.indices where rules[j].problem == nil {
-            for i in 0..<j where rules[i].problem == nil && keys[i] != keys[j] {
+        for j in rules.indices where usable[j] {
+            for i in 0..<j where usable[i] && keys[i] != keys[j] {
                 if let s = samples[j], rules[i].matches(s) {
                     out.append(Crossing(earlier: i, later: j, hidesLater: true, example: s.href))
                 } else if let s = samples[i], rules[j].matches(s) {

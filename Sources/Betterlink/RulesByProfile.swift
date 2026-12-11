@@ -39,6 +39,37 @@ struct ProfileRulesRow: View {
     }
 }
 
+/// "Rules for Other Macs   3 rules  ›": rules for a browser or profile this
+/// Mac doesn't have, kept out of the way in one row (OtherMacs).
+struct OtherMacsRow: View {
+    let count: Int
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: DS.Space.space2) {
+                Image(systemName: "laptopcomputer.and.arrow.down")
+                    .foregroundStyle(DS.Palette.textTertiary)
+                    .accessibilityHidden(true)
+                Text(OtherMacs.title).foregroundStyle(DS.Palette.textSecondary)
+                Spacer(minLength: DS.Space.space2)
+                Text(count == 1 ? "1 rule" : "\(count) rules")
+                    .monospacedDigit()
+                    .foregroundStyle(DS.Palette.textTertiary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: DS.text(11), weight: .semibold))
+                    .foregroundStyle(DS.Palette.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Rules synced from your other Macs for a browser or profile this Mac doesn't have. Links pass them over here.")
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Shows the rules this Mac passes over")
+    }
+}
+
 /// "+ Add Rules for…": the profiles that have no rules yet.
 struct AddRulesMenu: View {
     @EnvironmentObject var model: AppModel
@@ -112,7 +143,8 @@ struct ProfileRulesDetail: View {
 
     var body: some View {
         let rules = model.rules
-        let crossings = RuleGroups.crossings(rules, key: model.ruleKey)
+        let crossings = RuleGroups.crossings(rules, key: model.ruleKey, applies: model.ruleApplies)
+        let here = model.has(target)
         let mine = rules.indices.filter { model.ruleKey(rules[$0]) == target }
         let profile = model.catalog.profile(target)
         let name = profile?.name ?? target.directory
@@ -121,7 +153,9 @@ struct ProfileRulesDetail: View {
                 BackHeader(title: name, back: back) {
                     ProfileDot(color: profile?.swiftUIColor ?? DS.Palette.textPlaceholder)
                 }
-                Text("Links that match one of these rules open in \(model.browserName(target.browser)) \(name). Each number is the rule's place in the full order: a rule for another profile with a lower number is checked first.")
+                Text(here
+                     ? "Links that match one of these rules open in \(model.browserName(target.browser)) \(name). Each number is the rule's place in the full order: a rule for another profile with a lower number is checked first."
+                     : OtherMacs.profileNote("\(model.browserName(target.browser)) \(name)"))
                     .foregroundStyle(DS.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -167,7 +201,7 @@ private struct ProfileRuleRow: View {
             .accessibilityElement(children: .combine)
             OtherProfilesNote(rule: rule, here: target)
             // A synced rule whose profile this Mac lacks (docs/sync.md, Rules on another Mac).
-            UnresolvedRuleNote(rule: rule.id)
+            UnresolvedRuleNote(rule: rule, applies: model.ruleApplies(rule))
             ForEach(crossings, id: \.self) { x in
                 note(x, rule: rule)
                     // Under the sentence, past the number column.
@@ -260,17 +294,21 @@ private struct OtherProfilesNote: View {
     }
 }
 
-/// Under a synced rule whose profile this Mac lacks (docs/sync.md, Rules on
-/// another Mac). Sync points such a rule at the fallback, or the same
-/// browser's Default profile, and that is the profile the rule shows here.
+/// Under a rule this Mac passes over: a synced rule whose profile this Mac
+/// lacks (docs/sync.md, Rules on another Mac), named as the other Mac knows
+/// it, or a rule for a browser this Mac doesn't have (OtherMacs).
 struct UnresolvedRuleNote: View {
-    let rule: UUID
+    let rule: Rule
+    /// Whether the rule names a profile this Mac has (AppModel.ruleApplies).
+    let applies: Bool
     var leading: CGFloat = DS.Space.space6
     @ObservedObject private var sync = SyncController.shared
     var body: some View {
-        if sync.unresolvedRules.contains(rule) {
-            Text(SyncLocal.missingProfileNote(madeFor: sync.missingProfiles[rule]))
+        if let text = sync.unresolvedRules.contains(rule.id) ? SyncLocal.missingProfileNote(madeFor: sync.missingProfiles[rule.id])
+            : applies ? nil : OtherMacs.ruleNote {
+            Text(text)
                 .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.leading, leading)
         }
     }

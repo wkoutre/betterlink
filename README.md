@@ -86,7 +86,7 @@ The Link Rules page lists the profiles that have rules. Click one to see and edi
 - **URLs starting with** `https://app.example.com/billing` needs exactly that host, then that path, ending at a `/`, `?` or `#` (so it doesn't match `/billingx`); a prefix that reaches into the query (`?tab=`) is matched as plain text. Leave the scheme out to match both http and https.
 - **URLs containing** `text` matches the text anywhere in the link, so a link to any site can match it.
 
-A rule can name more than one profile, in order: "Open domains matching example.com in Dia Primary, or in Brave Primary". The **+** beside a rule's profile in **Edit Rules** adds another. Each Mac opens the link in the first of the rule's profiles it has (the profile is listed and its browser is installed), so one rule synced to a Mac with Dia and a Mac with only Brave does the right thing on both. A rule is listed under the profile it uses on this Mac, with a note naming the others. Add the profiles a Mac doesn't have from a Mac that does: each Mac can only pick its own. From the command line, `--then` adds them, repeated in order: `betterlink rules add --kind domain --pattern example.com --profile Primary --browser Dia --then Brave:Primary`, and `betterlink rules update <id> --then none` removes them. `rules list` gives each rule its `backups` and `opensIn`, the profile it uses here.
+A rule can name more than one profile, in order: "Open domains matching example.com in Dia Primary, or in Brave Primary". The **+** beside a rule's profile in **Edit Rules** adds another. Each Mac opens the link in the first of the rule's profiles it has (the profile is listed and its browser is installed), so one rule synced to a Mac with Dia and a Mac with only Brave does the right thing on both. A rule is listed under the profile it uses on this Mac, with a note naming the others. Add the profiles a Mac doesn't have from a Mac that does: each Mac can only pick its own. From the command line, `--then` adds them, repeated in order: `betterlink rules add --kind domain --pattern example.com --profile Primary --browser Dia --then Brave:Primary`, and `betterlink rules update <id> --then none` removes them. `rules list` gives each rule its `backups` and `opensIn`, the profile it uses here. A rule (or modifier key) that names no profile this Mac has, synced from a Mac with another browser, is passed over here, so the next matching rule gets the link; Link Rules keeps such rules under **Rules for Other Macs**, and `rules list --all` lists them with `appliesHere: false`.
 
 Rules and profiles are stored in `rules.json` in betterlink's settings folder, readable only by you.
 
@@ -238,7 +238,8 @@ If your shell then can't find `betterlink`, `~/.local/bin` isn't on your PATH. A
 
 ```sh
 betterlink status                                    # settings folder, counts, fallback, browsers
-betterlink rules list                                # every rule in order, and which rules for other profiles come first
+betterlink rules list                                # every rule this Mac uses, in order, and which rules for other profiles come first
+betterlink rules list --all                          # also the rules synced from Macs with other browsers, which this Mac passes over
 betterlink rules profiles                            # the profiles that have rules, as the Link Rules page lists them
 betterlink rules list --profile Work                 # one profile's rules, numbered by their place in the full order
 betterlink rules add --kind domain --pattern example.com --profile Work

@@ -31,16 +31,23 @@ struct KeysEditor: View {
     @State private var rules: [ModifierRule]
     /// The keys as the sheet opened, so Done saves only this sheet's changes.
     private let initial: [ModifierRule]
+    /// Rules for profiles this Mac doesn't have (synced from another Mac),
+    /// as the sheet opened: passed over here, so they aren't rows, and Done
+    /// keeps them as they are, in their places, for the Macs they are for.
+    private let elsewhere: Set<UUID>
     let dismiss: () -> Void
 
-    init(initial: [ModifierRule], dismiss: @escaping () -> Void) {
+    init(initial: [ModifierRule], applies: (ModifierRule) -> Bool = { _ in true }, dismiss: @escaping () -> Void) {
         _rules = State(initialValue: initial)
         self.initial = initial
+        self.elsewhere = Set(initial.filter { !applies($0) }.map(\.id))
         self.dismiss = dismiss
     }
 
     var body: some View {
-        let problems = ModifierRule.problems(in: rules)
+        let elsewhere = elsewhere
+        let problems = ModifierRule.problems(in: rules) { !elsewhere.contains($0.id) }
+        let shown = rules.filter { !elsewhere.contains($0.id) }
         VStack(alignment: .leading, spacing: DS.Space.space4) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Modifier Keys").font(DS.TextStyle.title2).tracking(DS.TextStyle.title2Tracking)
@@ -49,7 +56,7 @@ struct KeysEditor: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             List {
-                if rules.isEmpty {
+                if shown.isEmpty {
                     Text("No modifier keys. Links open by your Link Rules whatever keys you hold.")
                         .font(DS.TextStyle.body)
                         .foregroundStyle(DS.Palette.textSecondary)
@@ -57,10 +64,12 @@ struct KeysEditor: View {
                         .listRowBackground(DS.Palette.panel)
                 }
                 ForEach($rules) { $rule in
-                    let i = rules.firstIndex { $0.id == rule.id }
-                    KeysRow(rule: $rule, problem: i.flatMap { problems[$0] }) { rules.removeAll { $0.id == rule.id } }
-                        .listRowSeparatorTint(DS.Palette.borderSubtle)
-                        .listRowBackground(DS.Palette.panel)
+                    if !elsewhere.contains(rule.id) {
+                        let i = rules.firstIndex { $0.id == rule.id }
+                        KeysRow(rule: $rule, problem: i.flatMap { problems[$0] }) { rules.removeAll { $0.id == rule.id } }
+                            .listRowSeparatorTint(DS.Palette.borderSubtle)
+                            .listRowBackground(DS.Palette.panel)
+                    }
                 }
             }
             .listStyle(.plain)
@@ -71,6 +80,11 @@ struct KeysEditor: View {
                 .strokeBorder(DS.Palette.borderSubtle, lineWidth: 1))
             .cardShadow()
 
+            if !elsewhere.isEmpty {
+                Text(OtherMacs.keysNote(elsewhere.count))
+                    .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Button { add() } label: { Label("Add Keys", systemImage: "plus") }
                     .buttonStyle(.dsSecondaryLarge)
@@ -94,7 +108,7 @@ struct KeysEditor: View {
     /// A new row starts as ⌃⌘, or the first combination not yet used.
     private func add() {
         let target = model.catalog.profiles.first(where: { !$0.directory.isEmpty })?.ref ?? model.fallback
-        let used = Set(rules.map(\.keys))
+        let used = Set(rules.filter { !elsewhere.contains($0.id) }.map(\.keys))
         let candidates: [ModifierKeys] = [[.control, .command], [.option, .command], [.control, .option],
                                           [.control, .option, .command], [.shift, .command]]
         let keys = candidates.first { !used.contains($0) } ?? []

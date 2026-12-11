@@ -11,7 +11,7 @@ enum TestCommand {
             print("rules.json: \(error)"); return 2
         }
         let rules = stored.rules
-        let installed = Browser.known.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleId) != nil }
+        let installed = Browser.installed { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
         let catalog = ProfileCatalog(profiles: stored.profiles ?? []).addingPlain(installed: installed)
         var script: ConfigScript?
         let ts = (Bundle.main.resourceURL ?? Bundle.main.bundleURL).appendingPathComponent("typescript")

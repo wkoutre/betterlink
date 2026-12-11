@@ -58,6 +58,23 @@ import Testing
         #expect(RuleGroups.crossings([rule(.contains, "acme", Self.personal), rule("acme.com", Self.work)]).map(\.hidesLater) == [true])
     }
 
+    @Test func aRuleForAnotherMacNeitherHidesNorIsHidden() {
+        // Nick's work laptop: rules synced from his Dia Mac sit above the
+        // ones he wrote for Brave here. Dia isn't installed, so they are
+        // passed over and can't hide anything (they showed "1 hidden").
+        let dia = ProfileRef(browser: "company.thebrowser.dia", directory: "Profile 2")
+        let rules = [rule("github.com", dia), rule("github.com", Self.work), rule("docs.google.com", Self.personal), rule("google.com", dia)]
+        let has: (ProfileRef) -> Bool = { $0.browser != dia.browser }
+        let applies = RuleGroups.applies(has)
+        #expect(rules.map(applies) == [false, true, true, false])
+        #expect(RuleGroups.crossings(rules, key: RuleGroups.opensIn(has), applies: applies).isEmpty)
+        // On a Mac with Dia, they do.
+        #expect(RuleGroups.crossings(rules).map(\.later) == [1, 3])
+        // A rule with a backup this Mac has applies, under that backup.
+        var both = rule("acme.com", dia); both.backups = [Self.work]
+        #expect(applies(both) && RuleGroups.opensIn(has)(both) == Self.work)
+    }
+
     @Test func aNarrowerRuleAboveIsAnExceptionThatOrderKeeps() {
         let rules = [rule(.startsWith, "https://github.com/acme", Self.work), rule("github.com", Self.personal)]
         #expect(RuleGroups.crossings(rules) == [.init(earlier: 0, later: 1, hidesLater: false, example: "https://github.com/acme")])

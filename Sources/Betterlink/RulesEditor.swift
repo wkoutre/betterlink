@@ -162,7 +162,7 @@ private struct RuleRow: View {
             if !rule.pattern.isEmpty, let problem = rule.problem {
                 Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger).padding(.leading, fieldLeading)
             }
-            UnresolvedRuleNote(rule: rule.id, leading: fieldLeading)
+            UnresolvedRuleNote(rule: rule, applies: model.ruleApplies(rule), leading: fieldLeading)
         }
         .coordinateSpace(.named(Self.row))
         .padding(.vertical, DS.Space.space1)
