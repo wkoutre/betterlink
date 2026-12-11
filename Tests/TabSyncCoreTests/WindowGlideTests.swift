@@ -281,4 +281,20 @@ import Testing
         #expect(!s.capped, "waited for the dropped size to the cap")
         #expect(t - began < 1.5, "ended \(t - began) s after the glide")
     }
+
+    /// A frame's calls as the one frame they give together, in Accessibility's
+    /// coordinates (top left), for the extension's `setBounds`.
+    @Test func aFramesCallsGiveOneFrame() {
+        let h: CGFloat = 1329
+        // Cocoa: bottom-left origin. A window 1000 x 900 whose bottom is 100 above the screen's bottom.
+        let from = CGRect(x: 100, y: 100, width: 1000, height: 900)
+        // A size keeps the top left: the Cocoa frame it gives has the new height below the same top.
+        let narrower = WindowSteps.Call.size(CGRect(x: 100, y: 100, width: 720, height: 900))
+        #expect(WindowGlide.oneFrame([narrower], from: from, mainScreenHeight: h) == CGRect(x: 100, y: 329, width: 720, height: 900))
+        // A position then a size: both, in order.
+        let moved = WindowSteps.Call.position(CGRect(x: 380, y: 100, width: 1000, height: 900))
+        #expect(WindowGlide.oneFrame([moved, narrower], from: from, mainScreenHeight: h) == CGRect(x: 380, y: 329, width: 720, height: 900))
+        // No calls: where the window is.
+        #expect(WindowGlide.oneFrame([], from: from, mainScreenHeight: h) == CGRect(x: 100, y: 329, width: 1000, height: 900))
+    }
 }
