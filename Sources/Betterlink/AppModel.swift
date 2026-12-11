@@ -233,7 +233,7 @@ final class AppModel: ObservableObject {
                     self.launch(plan, ifSwitchFails: plan.afterFailedSwitch(fallback: self.fallback, catalog: self.catalog,
                                                                              ownBundleId: Bundle.main.bundleIdentifier ?? ""))
                 }
-                // Sidebar page › Options: a page already open in the chosen
+                // Sidebar page › Tabs: a page already open in the chosen
                 // profile gets its tab back instead of a second one. Where the
                 // link goes is decided above either way.
                 if RoutedTab.isOn(in: MenuBarIcon.defaults()), ProModel.shared.isPro,
@@ -368,7 +368,7 @@ final class AppModel: ObservableObject {
 
     func clearLaunchError() { launchError = nil }
 
-    /// Shows the toast as a matched link would (General › Link toast › Preview).
+    /// Shows the toast as a matched link would (General › See where links go › Preview).
     func previewLinkToast() {
         let p = catalog.profiles.first { !$0.directory.isEmpty } ?? fallbackProfile
             ?? BrowserProfile(browser: fallback.browser, directory: fallback.directory, name: "Work", color: nil)

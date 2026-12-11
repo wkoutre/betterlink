@@ -233,6 +233,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             host.sizingOptions = []  // the window, not the content, sets the size
             w.contentViewController = host
             w.setContentSize(BetterlinkWindow.defaultSize)
+            // Development aid for screenshots of a whole page: BETTERLINK_WINDOW_SIZE=880x1900.
+            if let size = ProcessInfo.processInfo.environment["BETTERLINK_WINDOW_SIZE"]?.split(separator: "x").compactMap({ Double($0) }),
+               size.count == 2 { w.setContentSize(NSSize(width: size[0], height: size[1])) }
             // The smallest size is held in windowWillResize, below.
             w.delegate = self
             // Closing the window on the tour ends the tour, like Skip.

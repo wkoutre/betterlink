@@ -3,34 +3,40 @@ import BetterlinkCore
 import SwiftUI
 import TabSyncCore
 
-/// What the Sidebar page shows, top to bottom. The Sidebar section and its
-/// switch come first. While the sidebar is off the switch is all there is:
-/// nothing else on the page does anything until it is on.
+/// What the Sidebar page shows, top to bottom, in the order someone sets the
+/// sidebar up: turn it on, connect the browsers, choose how its tabs behave
+/// and how it looks, then the keys, then imports. While the sidebar is off
+/// the switch is all there is: nothing else on the page does anything until
+/// it is on.
 struct SidebarPagePlan: Equatable {
-    enum Section: Hashable { case sidebar, browsers, options, theme, imports }
+    enum Section: Hashable { case sidebar, browsers, tabs, appearance, shortcuts, tabShortcuts, imports }
     /// A row of the Sidebar section.
-    enum Row: Hashable { case show, windowsWarning, cornersNote, accessibility, side, shortcut, findShortcut, favoriteShortcuts, pickedShortcuts }
+    enum Row: Hashable { case show, windowsWarning, accessibility, side, peekOnEdge }
 
     let sections: [Section]
     let rows: [Row]
+    /// The Sidebar section's footer says every sidebar is cut for Chrome's corner.
+    let cornersNote: Bool
 
     init(enabled: Bool, canTellWindowsApart: Bool = true, readsWindowCorners: Bool = true, trusted: Bool = true) {
         guard enabled else {
             sections = [.sidebar]
             rows = [.show]
+            cornersNote = false
             return
         }
-        sections = [.sidebar, .browsers, .options, .theme, .imports]
+        sections = [.sidebar, .browsers, .tabs, .appearance, .shortcuts, .tabShortcuts, .imports]
         var rows: [Row] = [.show]
         if !canTellWindowsApart { rows.append(.windowsWarning) }
-        if !readsWindowCorners { rows.append(.cornersNote) }
         if !trusted { rows.append(.accessibility) }
-        self.rows = rows + [.side, .shortcut, .findShortcut, .favoriteShortcuts, .pickedShortcuts]
+        self.rows = rows + [.side, .peekOnEdge]
+        cornersNote = !readsWindowCorners
     }
 }
 
 /// The sidebar's settings: the sidebar itself, the browsers it attaches to,
-/// and imports. Sidebar Profiles are managed from the cog in the sidebar.
+/// its tabs, its look, its keys, and imports. Sidebar Profiles are managed
+/// from the cog in the sidebar.
 struct SidebarPage: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var tabs = TabsModel.shared
@@ -51,7 +57,7 @@ struct SidebarPage: View {
                        subtitle: "A sidebar for your browser: Favorites, folders and this window's tabs.")
             if let problem = lib.problem { Banner(text: problem, style: .error) }
             ForEach(plan.sections, id: \.self) { section in
-                self.section(section, rows: plan.rows)
+                self.section(section, plan: plan)
                     .transition(Motion.reveal(reduceMotion))
             }
         }
@@ -62,19 +68,20 @@ struct SidebarPage: View {
     }
 
     @ViewBuilder
-    private func section(_ section: SidebarPagePlan.Section, rows: [SidebarPagePlan.Row]) -> some View {
+    private func section(_ section: SidebarPagePlan.Section, plan: SidebarPagePlan) -> some View {
         switch section {
-        case .sidebar: settings(rows)
+        case .sidebar: settings(plan)
         case .browsers: browsers
-        case .options: options
-        case .theme: theme
+        case .tabs: tabOptions
+        case .appearance: appearance
+        case .shortcuts: shortcuts
+        case .tabShortcuts: tabShortcuts
         case .imports: SidebarImportSection()
         }
     }
 
     private var browsers: some View {
         DSSection {
-            ExtensionRow()
             ForEach(model.browsers.filter(\.hostsSidebar)) { b in
                 if b.tabRoute == .safariExtension {
                     SafariBrowserRow(browser: b)
@@ -82,6 +89,8 @@ struct SidebarPage: View {
                     SidebarBrowserRow(browser: b, version: tabs.registrationVersion)
                 }
             }
+            // What the browsers load, after the browsers themselves.
+            ExtensionRow()
         } header: {
             Text("Browsers")
         } footer: {
@@ -89,10 +98,7 @@ struct SidebarPage: View {
                 if let err = tabs.registrationError ?? tabs.extensionError {
                     Text(err).foregroundStyle(DS.Palette.danger)
                 }
-                Text("Set Up writes one file into the browser's NativeMessagingHosts folder (for Brave and Dia, which read Chrome's, into Chrome's too) so it can start betterlink's tab helper, then walks you through adding the Tabs extension, once per Browser Profile: it opens chrome://extensions with the extension's folder beside it, you turn on Developer mode and drag the folder onto the page. Leave Developer mode on, or the browser turns the extension off. For Incognito windows, also turn on Allow in Incognito for it.")
-                    .foregroundStyle(DS.Palette.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Safari's Tabs extension comes with betterlink. In Safari Settings, Extensions, turn on betterlink Tabs and set it to Always Allow on Every Website, so it can read your tabs' addresses and titles.")
+                Text("Attach puts the sidebar beside that browser's windows. Set Up writes one small file into the browser's NativeMessagingHosts folder so it can start betterlink's tab helper, then walks you through adding the Tabs extension in each browser profile.")
                     .foregroundStyle(DS.Palette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -100,26 +106,18 @@ struct SidebarPage: View {
         }
     }
 
-    private func settings(_ rows: [SidebarPagePlan.Row]) -> some View {
+    private func settings(_ plan: SidebarPagePlan) -> some View {
         DSSection {
-            ForEach(rows, id: \.self) { row in
+            ForEach(plan.rows, id: \.self) { row in
                 switch row {
                 case .show:
                     Toggle(isOn: $sidebar.enabled) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Show the sidebar")
-                            Text("Sits against the edge of every browser window and moves with it. Drag the edge between them to resize that window's.")
-                                .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                        CaptionedLabel("Show the sidebar",
+                                       "Sits against the edge of every browser window and moves with it. Drag the edge between them to resize that window's.")
                     }
                 case .windowsWarning:
                     Text("This version of macOS no longer tells betterlink one browser window from another, so no window gets a sidebar. Look for a newer betterlink.")
                         .foregroundStyle(DS.Palette.danger)
-                        .fixedSize(horizontal: false, vertical: true)
-                case .cornersNote:
-                    Text("betterlink can't read each browser window's corner radius on this Mac, so every sidebar is cut for a 20 pt corner (Chrome's). Beside another browser its corners may not match the window's.")
-                        .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 case .accessibility:
                     HStack {
@@ -139,100 +137,143 @@ struct SidebarPage: View {
                         .pickerStyle(.segmented)
                         .fixedSize()
                     }
-                case .shortcut:
-                    LabeledContent("Show or hide") {
-                        HStack {
-                            ShortcutRecorder(shortcut: $sidebar.shortcut)
-                            if sidebar.shortcut != .sidebarDefault {
-                                Button("Reset") { sidebar.shortcut = .sidebarDefault }
-                            }
-                        }
-                        if let problem = sidebar.hotKeyProblem {
-                            Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
-                        }
+                case .peekOnEdge:
+                    Toggle(isOn: $sidebar.peekOnEdge) {
+                        CaptionedLabel("Show a hidden sidebar at the screen's edge",
+                                       "Rest the pointer against the edge on the sidebar's side, also in full screen.")
                     }
-                case .findShortcut:
-                    LabeledContent("Find a tab") {
-                        HStack {
-                            ShortcutRecorder(shortcut: $sidebar.findShortcut)
-                            if sidebar.findShortcut != .findTabDefault {
-                                Button("Reset") { sidebar.findShortcut = .findTabDefault }
-                            }
-                        }
-                        if let problem = sidebar.findHotKeyProblem {
-                            Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
-                        }
-                    }
-                case .favoriteShortcuts:
-                    FavoriteShortcutsRow(sidebar: sidebar)
-                case .pickedShortcuts:
-                    PickedShortcutRow(sidebar: sidebar, which: .saveTab, label: "Add Tab to Favorites",
-                                      note: "Adds the tab you are on to the Favorites.")
-                    PickedShortcutRow(sidebar: sidebar, which: .recentBack, label: "Previous Tab",
-                                      note: "Goes back to the tab you had in front before, in the same browser profile.")
-                    PickedShortcutRow(sidebar: sidebar, which: .recentForward, label: "Next Tab",
-                                      note: "Goes forward again after Previous Tab.")
-                    PickedShortcutRow(sidebar: sidebar, which: .tabAbove, label: "Tab Above",
-                                      note: "Goes to the open tab above the one you are on, in the sidebar's order rather than the browser's. From the top it goes to the bottom.")
-                    PickedShortcutRow(sidebar: sidebar, which: .tabBelow, label: "Tab Below",
-                                      note: "Goes to the open tab below, in the sidebar's order. From the bottom it goes to the top.")
-                    PickedShortcutRow(sidebar: sidebar, which: .undo, label: "Undo",
-                                      note: "Takes back the last thing done in the sidebar, such as a move, a removal or tabs closed. ⌘Z does it too while the sidebar has the keyboard.")
-                    PickedShortcutRow(sidebar: sidebar, which: .redo, label: "Redo",
-                                      note: "Does again what Undo took back. ⇧⌘Z does it too while the sidebar has the keyboard.")
                 }
             }
         } header: {
             Text("Sidebar")
+        } footer: {
+            if plan.cornersNote {
+                Text("betterlink can't read each browser window's corner radius on this Mac, so every sidebar is cut for a 20 pt corner (Chrome's). Beside another browser its corners may not match the window's.")
+                    .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
-    private var theme: some View {
+    private var appearance: some View {
         DSSection {
             SidebarThemeEditor()
         } header: {
-            Text("Theme")
+            Text("Appearance")
         } footer: {
-            Text("Each Sidebar Profile has its own. By default the sidebar takes its browser profile's color.")
+            Text("Each Sidebar Profile has its own look. By default the sidebar takes its browser profile's color.")
                 .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private var options: some View {
-        DSSection("Options") {
+    private var tabOptions: some View {
+        DSSection("Tabs") {
             Toggle(isOn: $sidebar.takeOverTabs) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Take over the browser's tabs")
-                    Text("Collapses the browser's own tab strip.")
-                        .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
-                }
-            }
-            Toggle(isOn: $sidebar.peekOnEdge) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Show a hidden sidebar at the screen's edge")
-                    Text("Rest the pointer against the edge on the sidebar's side, also in full screen.")
-                        .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
-                }
+                CaptionedLabel("Take over the browser's tabs", "Collapses the browser's own tab strip, so the sidebar's list is the only one.")
             }
             Toggle(isOn: $sidebar.newTabsFirst) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Open new tabs at the top")
-                    Text("A new tab goes under the pinned tabs, in the browser's tab order too. Links keep opening beside their page.")
-                        .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                CaptionedLabel("Open new tabs at the top",
+                               "A new tab goes under the pinned tabs, in the browser's tab order too. Links keep opening beside their page.")
             }
             Toggle(isOn: $sidebar.switchToOpenTab) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Switch to a tab that has the link")
-                    Text("A link from another app whose page is already open in the profile it goes to brings that tab forward instead of opening it again. Needs the Tabs extension in that profile."
-                         + (pro.isPro ? "" : " Part of betterlink Pro."))
-                        .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                CaptionedLabel("Switch to a tab that has the link",
+                               "A link from another app whose page is already open in the profile it goes to brings that tab forward instead of opening it again. Needs the Tabs extension in that profile."
+                               + (pro.isPro ? "" : " Part of betterlink Pro."))
             }
             .disabled(!pro.isPro)
+        }
+    }
+
+    /// Keys for the sidebar itself.
+    private var shortcuts: some View {
+        DSSection {
+            ShortcutRow(label: "Show or hide the sidebar", note: "The sidebar of the window in front.",
+                        problem: sidebar.hotKeyProblem) {
+                ShortcutRecorder(shortcut: $sidebar.shortcut)
+                if sidebar.shortcut != .sidebarDefault {
+                    Button("Reset") { sidebar.shortcut = .sidebarDefault }
+                }
+            }
+            ShortcutRow(label: "Find a tab", note: "Searches every open tab in the browsers the sidebar attaches to.",
+                        problem: sidebar.findHotKeyProblem) {
+                ShortcutRecorder(shortcut: $sidebar.findShortcut)
+                if sidebar.findShortcut != .findTabDefault {
+                    Button("Reset") { sidebar.findShortcut = .findTabDefault }
+                }
+            }
+            PickedShortcutRow(sidebar: sidebar, which: .saveTab, label: "Add tab to Favorites",
+                              note: "Saves the tab you are on.")
+            PickedShortcutRow(sidebar: sidebar, which: .undo, label: "Undo",
+                              note: "Takes back the last thing done in the sidebar, such as a move, a removal or tabs closed.")
+            PickedShortcutRow(sidebar: sidebar, which: .redo, label: "Redo",
+                              note: "Does again what Undo took back.")
+        } header: {
+            Text("Keyboard shortcuts")
+        } footer: {
+            Text("While the sidebar has the keyboard, ⌘Z and ⇧⌘Z undo and redo too.")
+                .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Keys that go to a tab.
+    private var tabShortcuts: some View {
+        DSSection {
+            FavoriteShortcutsRow(sidebar: sidebar)
+            PickedShortcutRow(sidebar: sidebar, which: .recentBack, label: "Previous tab",
+                              note: "The tab you had in front before, in the same browser profile.")
+            PickedShortcutRow(sidebar: sidebar, which: .recentForward, label: "Next tab",
+                              note: "Forward again after Previous tab.")
+            PickedShortcutRow(sidebar: sidebar, which: .tabAbove, label: "Tab above",
+                              note: "In the sidebar's order rather than the browser's. From the top it goes to the bottom.")
+            PickedShortcutRow(sidebar: sidebar, which: .tabBelow, label: "Tab below",
+                              note: "In the sidebar's order. From the bottom it goes to the top.")
+        } header: {
+            Text("Go to a tab")
+        } footer: {
+            Text("These work while a browser window with a sidebar is in front. A shortcut that shows None does nothing until you pick one.")
+                .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// A row's name with a caption under it, both leading, like every switch row.
+private struct CaptionedLabel: View {
+    let title: String
+    let caption: String
+    init(_ title: String, _ caption: String) { self.title = title; self.caption = caption }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(caption)
+                .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// A shortcut: its name and what it does on the leading side, like a switch
+/// row, and its recorder with Clear or Reset on the trailing side. A problem
+/// registering it goes under both.
+private struct ShortcutRow<Controls: View>: View {
+    let label: String
+    let note: String
+    var problem: String? = nil
+    @ViewBuilder let controls: Controls
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.space1) {
+            HStack(alignment: .center, spacing: DS.Space.space3) {
+                CaptionedLabel(label, note)
+                Spacer(minLength: DS.Space.space2)
+                HStack(alignment: .top) { controls }
+            }
+            if let problem {
+                Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
@@ -293,6 +334,8 @@ private struct SidebarBrowserRow: View {
                 case .notInstalled: Button("Set Up…") { tabs.setRegistered(true, browser); tabs.setupGuide = browser }
                 case .stale: Button("Set Up Again…") { tabs.setRegistered(true, browser); tabs.setupGuide = browser }
                 }
+                Text("Attach").font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textSecondary)
+                    .accessibilityHidden(true)
                 Toggle("Attach to \(browser.name)", isOn: Binding(
                     get: { sidebar.attachTo.contains(browser.bundleId) },
                     set: { on in if on { sidebar.attachTo.insert(browser.bundleId) } else { sidebar.attachTo.remove(browser.bundleId) } }))
@@ -335,6 +378,8 @@ private struct SafariBrowserRow: View {
                 Spacer(minLength: 0)
                 Button("Open Safari Settings…") { safari.openSettings() }
                     .disabled(safari.state == .unsigned)
+                Text("Attach").font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textSecondary)
+                    .accessibilityHidden(true)
                 Toggle("Attach to \(browser.name)", isOn: Binding(
                     get: { sidebar.attachTo.contains(browser.bundleId) },
                     set: { on in if on { sidebar.attachTo.insert(browser.bundleId) } else { sidebar.attachTo.remove(browser.bundleId) } }))
@@ -363,27 +408,16 @@ private struct PickedShortcutRow: View {
     let note: String
 
     var body: some View {
-        LabeledContent(label) {
-            VStack(alignment: .trailing, spacing: DS.Space.space1) {
-                HStack {
-                    KeyRecorder(current: sidebar.picked[which], prompt: "Use Command or Control with a key. Esc cancels.",
-                                check: check) { sidebar.picked[which] = $0 }
-                    if sidebar.picked[which] != nil {
-                        Button("Clear") { sidebar.picked[which] = nil }
-                            .accessibilityLabel("Clear the \(label) shortcut")
-                    }
-                    if let standard = which.standard, sidebar.picked[which] != standard {
-                        Button("Reset") { sidebar.picked[which] = standard }
-                            .accessibilityLabel("Reset the \(label) shortcut to \(standard.display)")
-                    }
-                }
-                Text(which.standard == nil ? note + " None until you pick one." : note)
-                    .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
-                    .multilineTextAlignment(.trailing)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let problem = sidebar.pickedProblems[which] {
-                    Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
-                }
+        ShortcutRow(label: label, note: note, problem: sidebar.pickedProblems[which]) {
+            KeyRecorder(current: sidebar.picked[which], prompt: "Use Command or Control with a key. Esc cancels.",
+                        check: check) { sidebar.picked[which] = $0 }
+            if sidebar.picked[which] != nil {
+                Button("Clear") { sidebar.picked[which] = nil }
+                    .accessibilityLabel("Clear the \(label) shortcut")
+            }
+            if let standard = which.standard, sidebar.picked[which] != standard {
+                Button("Reset") { sidebar.picked[which] = standard }
+                    .accessibilityLabel("Reset the \(label) shortcut to \(standard.display)")
             }
         }
     }
@@ -408,9 +442,12 @@ private struct FavoriteShortcutsRow: View {
     private static let custom = UInt32.max
 
     var body: some View {
-        LabeledContent("Visit Favorites") {
-            VStack(alignment: .trailing, spacing: DS.Space.space1) {
-                Picker("Visit Favorites", selection: Binding(get: { sidebar.favoriteShortcuts.presetTag },
+        VStack(alignment: .leading, spacing: DS.Space.space1) {
+            ShortcutRow(label: "Go to a Favorite",
+                        note: "Opens one of the first nine Favorites, or switches to its tab. The browser keeps the keys of Favorites that don't exist."
+                            + (pro.isPro ? "" : " Part of betterlink Pro."),
+                        problem: sidebar.favoriteHotKeyProblem) {
+                Picker("Go to a Favorite", selection: Binding(get: { sidebar.favoriteShortcuts.presetTag },
                                                               set: { if $0 != Self.custom { sidebar.favoriteShortcuts = FavoriteShortcuts(modifiers: $0) } })) {
                     ForEach(FavoriteShortcuts.presets, id: \.self) { m in
                         Text(Self.range(m)).tag(m)
@@ -421,23 +458,13 @@ private struct FavoriteShortcutsRow: View {
                 .labelsHidden()
                 .fixedSize()
                 .disabled(!pro.isPro)
-                if !pro.isPro {
-                    Text("Part of betterlink Pro.").font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
-                }
-                DisclosureGroup("Each Favorite", isExpanded: $each) {
-                    ForEach(0..<FavoriteShortcuts.count, id: \.self) { n in
-                        slot(n)
-                    }
-                }
-                .font(DS.TextStyle.caption)
-                Text("While a browser window with a sidebar is in front, these open its first nine Favorites or switch to their tabs. They take the keys from the browser only for Favorites that exist.")
-                    .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
-                    .multilineTextAlignment(.trailing)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let problem = sidebar.favoriteHotKeyProblem {
-                    Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
+            }
+            DisclosureGroup("A shortcut for each Favorite", isExpanded: $each) {
+                ForEach(0..<FavoriteShortcuts.count, id: \.self) { n in
+                    slot(n)
                 }
             }
+            .font(DS.TextStyle.caption)
         }
     }
 
