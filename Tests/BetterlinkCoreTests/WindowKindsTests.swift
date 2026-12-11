@@ -361,11 +361,14 @@ import Testing
         var d = WindowKinds()
         d.saw([1: untabbed])
         #expect(d.kind(of: 1) == .browser && !d.awaitsWord(1))
-        // Where tabs do tell, a look decides and no word is waited for.
+        // Where tabs do tell, the word is waited for while the looks go on.
         var c = WindowKinds()
         c.listening = true
         c.saw([1: normal])
         c.saw([2: popup])
+        #expect(c.awaitsWord(2) && c.kind(of: 2) == .unknown && c.wait(for: 2) == WindowKinds.waits[0])
+        // Its wait over before its looks: still not known, and looked at.
+        c.waited(2)
         #expect(!c.awaitsWord(2) && c.kind(of: 2) == .unknown && c.wait(for: 2) == WindowKinds.waits[0])
     }
 
@@ -430,11 +433,11 @@ import Testing
             k.saw([1: dia, 2: popup])
             #expect(k.readable)
             #expect(k.kind(of: 1) == .browser && !k.awaitsWord(1))
-            #expect(k.kind(of: 2) == .unknown && !k.awaitsWord(2))
+            // With the extension it waits for a word that could call it
+            // normal (a new Dia window reads the same), still without a
+            // sidebar, from its first look.
+            #expect(k.kind(of: 2) == .unknown && k.awaitsWord(2) == listening)
             for _ in 1..<looks { k.saw([2: popup]) }
-            // With the extension, looked out it waits for a word that could
-            // call it normal (a new Dia window reads the same), still without
-            // a sidebar.
             #expect(k.kind(of: 2) == (listening ? .unknown : .notBrowser))
             #expect(k.awaitsWord(2) == listening)
             // No word ever came for the palette: it stays one.
@@ -447,12 +450,19 @@ import Testing
     /// it to Accessibility as AXUnknown rows, no tab, until it has had a
     /// second. It was looked out and never got a sidebar, and the word that
     /// would have saved it never came: only a window waiting for its word is
-    /// paired. With the extension connected it now waits for that word.
-    @Test func aNewDiaWindowWhoseTabDoesNotShowWaitsForTheWordOnceLookedOut() {
+    /// paired. With the extension connected it now waits for that word from
+    /// its first look, not only once its looks are over (3.5 s, live).
+    @Test func aNewDiaWindowWhoseTabDoesNotShowWaitsForTheWordFromItsFirstLook() {
         var k = WindowKinds()
         k.listening = true
         k.saw([1: dia])
-        for _ in 1...looks { k.saw([2: untabbed]) }
+        k.saw([2: untabbed])
+        #expect(k.kind(of: 2) == .unknown && k.awaitsWord(2))
+        // Its word comes before its looks are over: a browser window at once.
+        var early = k
+        early.said([2: .normal])
+        #expect(early.kind(of: 2) == .browser)
+        for _ in 2...looks { k.saw([2: untabbed]) }
         #expect(k.kind(of: 2) == .unknown && k.awaitsWord(2))
         #expect(k.wait(for: 2) == nil)
         // Dia calls it normal: a browser window, and tabs no longer decide.
