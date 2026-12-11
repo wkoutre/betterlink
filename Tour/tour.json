@@ -283,7 +283,7 @@
     {
       "id": "sidebar",
       "title": "Sidebar",
-      "summary": "Favorites, folders and live tabs beside your browser window. A preview.",
+      "summary": "Favorites, folders and live tabs beside your browser window.",
       "symbol": "sidebar.left",
       "tile": "tileTeal",
       "tier": "more",
@@ -294,7 +294,7 @@
           "id": "sidebar",
           "revision": 2,
           "title": "A sidebar for your browser",
-          "body": "betterlink can sit beside a Chromium browser or Safari window, Arc style, with Favorites, folders and that window's tabs, in step with the browser both ways. It is a preview, and takes a few short steps to set up. Nothing is installed until you do them.",
+          "body": "betterlink can sit beside a Chromium browser or Safari window, Arc style, with Favorites, folders and that window's tabs, in step with the browser both ways. It takes a few short steps to set up. Nothing is installed until you do them.",
           "changed": "The sidebar now works in Safari too, with a Tabs extension that comes with betterlink.",
           "covers": {
             "pages": ["tabs"],
