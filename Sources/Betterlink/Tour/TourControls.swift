@@ -387,8 +387,11 @@ struct TourControlView: View {
     private var skillText: String {
         if !model.hasBundledSkill { return "This build doesn't carry the skill." }
         if model.skillRows.isEmpty { return "No coding agent found on this Mac yet." }
-        let names = model.skillRows.map(\.agent.name).joined(separator: ", ")
-        return model.skillToInstall.isEmpty ? "Installed for \(names)." : "Found \(names)."
+        if model.skillToInstall.isEmpty {
+            let installed = model.skillRows.filter { $0.state == .installed }.map(\.agent.name)
+            return installed.isEmpty ? "Another skill named betterlink is already there." : "Installed for \(installed.joined(separator: ", "))."
+        }
+        return "Found \(model.skillRows.map(\.agent.name).joined(separator: ", "))."
     }
 
     private var askDiaAutomation: some View {
@@ -458,10 +461,12 @@ struct TourControlView: View {
         case .skill:
             let rows = model.skillRows
             if rows.isEmpty { return StatusBadge(text: "No agent found", kind: .neutral) }
+            // A folder holding another skill can't take betterlink's, so it isn't counted.
+            let installable = rows.filter { $0.state != .other }.count
             let installed = rows.filter { $0.state == .installed }.count
             if installed == 0 { return StatusBadge(text: "Not installed", kind: .neutral) }
-            return model.skillToInstall.isEmpty ? StatusBadge(text: "Installed", kind: .success, symbol: "checkmark")
-                                                : StatusBadge(text: "Installed for \(installed) of \(rows.count)", kind: .neutral)
+            return installed == installable ? StatusBadge(text: "Installed", kind: .success, symbol: "checkmark")
+                                            : StatusBadge(text: "Installed for \(installed) of \(installable)", kind: .neutral)
         case .proAccess:
             switch ProModel.shared.access {
             case .standard: return StatusBadge(text: "Standard", kind: .neutral)

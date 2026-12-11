@@ -793,9 +793,13 @@ final class AppModel: ObservableObject {
 
     func refreshSkill() {
         guard let installer = skillInstaller else { skillRows = []; return }
+        // An agent that hasn't run here shows only when the skill sits in a folder no
+        // found agent reads (Cline shares Codex's ~/.agents/skills, so Codex's copy
+        // must not make Cline look installed).
+        let foundFolders = Set(AgentSkill.agents.filter(installer.detected).map(\.skills))
         skillRows = AgentSkill.agents.compactMap { agent in
             let state = installer.state(agent)
-            guard installer.detected(agent) || state != .missing else { return nil }
+            guard installer.detected(agent) || (state != .missing && !foundFolders.contains(agent.skills)) else { return nil }
             return SkillRow(agent: agent, state: state,
                             folder: installer.folder(agent).path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
         }
