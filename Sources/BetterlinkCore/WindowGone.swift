@@ -10,9 +10,12 @@ import Foundation
 /// "invalid element" about 40 ms into the fade, as Chrome says the focus
 /// moved, while the window server still lists the window. The sidebar waited
 /// for the window server and then faded on its own, so it stayed on screen
-/// alone for up to a second (Nick, 2026-12-10). Dia answers nothing at all
-/// while it closes a window, and the window server's own notifications about
-/// it come only when it is gone, so for Dia that moment stays the first word.
+/// alone for up to a second (Nick, 2026-12-10). Dia answers reads only
+/// once it is done closing (80 to 200 ms), but says the window is destroyed
+/// before its fade starts. That word, and Chrome's, waited behind reads
+/// made on the main thread while the browser was busy closing, which is why
+/// the sidebar still lagged (Nick, 2026-12-11): the reads are made off the
+/// main thread now (`BrowserWatcher.dropClosed`).
 public enum WindowGone {
     /// What Accessibility answered for one window.
     public enum Answer: Equatable, Sendable {
@@ -29,5 +32,17 @@ public enum WindowGone {
     /// gone counts: a browser that doesn't answer still has its windows.
     public static func closed(_ answers: [(id: Int, answer: Answer)]) -> [Int] {
         answers.filter { $0.answer == .invalid }.map(\.id)
+    }
+
+    /// The order the followed windows are asked in: the window that had the
+    /// focus first. A close moves the focus off the closing window, and while
+    /// a browser is busy closing it, it answers for its other windows only
+    /// once it is done (9 to 56 ms each, measured on MAC-MINI-16, macOS
+    /// 27.2.1, Chrome for Testing, 2026-12-11), but says at once that the
+    /// closing one is gone (under 1 ms). Asked last, its answer waited behind
+    /// the others' every time: 22 to 77 ms per close.
+    public static func order(_ ids: [Int], focused: Int?) -> [Int] {
+        guard let f = focused, ids.contains(f) else { return ids }
+        return [f] + ids.filter { $0 != f }
     }
 }

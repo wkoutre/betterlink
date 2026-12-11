@@ -139,6 +139,19 @@ public struct WindowPairing: Sendable {
         return Dictionary(grouping: could, by: \.pid).mapValues { $0.map(\.bounds) }
     }
 
+    /// The followed window paired with the browser's window `hit`, if one
+    /// is. When the extension says that browser window closed (its
+    /// `windowRemoved`, or a tab removed with `isWindowClosing`), this is
+    /// the window whose sidebar goes. The browser's word is the earliest
+    /// definite one in Dia: Dia answers Accessibility nothing while it closes
+    /// a window, and the window server lets the window go about 260 ms after
+    /// its fade starts, while the extension's word reaches betterlink 20 to 42
+    /// ms in (MAC-MINI-16, macOS 27.2.1, Dia 1.60.1, 2026-12-11). Only a
+    /// pairing counts, never a look-alike (`Found.window`).
+    public static func followed(pairedWith hit: Hit, in found: [Int: Found]) -> Int? {
+        found.first { $0.value == .window(hit) }?.key
+    }
+
     /// Every browser window the extension reports now. When it differs from
     /// the last, a window came or went on the browser's side: the caller
     /// counts the windows again and checks which sidebars are on screen.

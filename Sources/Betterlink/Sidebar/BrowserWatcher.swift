@@ -430,26 +430,60 @@ final class BrowserWatcher {
     /// notifications told so far.
     private var lookingForClosed = false
 
-    /// Lets go at once of the followed windows Accessibility says no longer
-    /// exist (`WindowGone`): asked when the browser says a window was
-    /// destroyed or the focus moved, which it does as a window starts to
-    /// close, well before the window server lets the window go. True when
-    /// one was let go.
-    @discardableResult
-    private func dropClosed() -> Bool {
-        guard !isStalled, !windows.isEmpty else { return false }
-        let answers = windows.map { (id: $0.id, answer: Self.answer($0.element)) }
-        let closed = WindowGone.closed(answers)
-        for id in closed {
-            guard let w = windows.first(where: { $0.id == id }) else { continue }
-            DragTrace.log("closed: Accessibility says window \(w.number) of \(bundleId) no longer exists")
-            remove(w)
+    /// Lets go of the followed windows Accessibility says no longer exist
+    /// (`WindowGone`): asked when the browser says a window was destroyed or
+    /// the focus moved, which it does as a window starts to close, well
+    /// before the window server lets the window go.
+    ///
+    /// Asked off the main thread, the window that had the focus first, and
+    /// each one found gone is let go as soon as it is found (`WindowGone.order`).
+    /// A browser closing a window answers for its others only once it is done:
+    /// Chrome 9 to 56 ms a window, Dia 80 to 200 (MAC-MINI-16, 2026-12-11).
+    /// Asked on the main thread, that wait held back everything else there,
+    /// the sidebar leaving the screen and the extension's own word that the
+    /// window closed (`SidebarController.browserClosed`) among it, and a window
+    /// whose browser never answered held it for the whole call limit.
+    private func dropClosed() {
+        guard !isStalled, !windows.isEmpty else { return }
+        let ids = WindowGone.order(windows.map(\.id), focused: focused?.id)
+        let asks = ids.compactMap { id in windows.first { $0.id == id }.map { Ask(id: id, number: $0.number, element: $0.element) } }
+        let app = bundleId
+        Self.closedQueue.async { [weak self] in
+            for a in asks {
+                let began = CACurrentMediaTime()
+                let answer = Self.answer(a.element)
+                if DragTrace.enabled {
+                    DragTrace.log(String(format: "closed?: window %u of %@ answered %@ in %.1f ms", a.number, app, "\(answer)", (CACurrentMediaTime() - began) * 1000))
+                }
+                guard WindowGone.closed([(id: a.id, answer: answer)]) == [a.id] else { continue }
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, let w = self.windows.first(where: { $0.id == a.id }) else { return }
+                        DragTrace.log("closed: Accessibility says window \(w.number) of \(app) no longer exists")
+                        self.remove(w)
+                    }
+                }
+            }
         }
-        return !closed.isEmpty
+    }
+
+    /// One followed window to ask about, off the main thread.
+    private struct Ask: @unchecked Sendable { let id: Int; let number: CGWindowID; let element: AXUIElement }
+
+    /// Where `dropClosed` asks: one at a time for every browser, so a
+    /// closing browser's waits never stack up on threads.
+    private static let closedQueue = DispatchQueue(label: "betterlink.closed-windows", qos: .userInteractive)
+
+    /// The app's window in `attr` (focused, main), off the main thread.
+    nonisolated private static func window(_ app: AXUIElement, _ attr: String) -> AXUIElement? {
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, attr as CFString, &v) == .success, let v,
+              CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        return (v as! AXUIElement)
     }
 
     /// What Accessibility answers for the window now.
-    private static func answer(_ win: AXUIElement) -> WindowGone.Answer {
+    nonisolated private static func answer(_ win: AXUIElement) -> WindowGone.Answer {
         var role: CFTypeRef?
         switch AXUIElementCopyAttributeValue(win, kAXRoleAttribute as CFString, &role) {
         case .invalidUIElement: return .invalid
@@ -460,11 +494,15 @@ final class BrowserWatcher {
 
     private func tracked(_ win: AXUIElement) -> TrackedWindow? { windows.first { CFEqual($0.element, win) } }
 
-    private func updateFocus() {
+    /// `read`: the focused and main windows, asked already (off the main
+    /// thread); asked here when nil.
+    private func updateFocus(read: (AXUIElement?, AXUIElement?)? = nil) {
         // The focused window, then the main one (`BrowserFocus`).
         var reads: [BrowserFocus.Read?] = []
-        for attr in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
-            guard let win: AXUIElement = AXWindow.copy(element, attr), let n = AXWindow.number(of: win) else { reads.append(nil); continue }
+        let wins: [AXUIElement?] = read.map { [$0.0, $0.1] }
+            ?? [kAXFocusedWindowAttribute, kAXMainWindowAttribute].map { AXWindow.copy(element, $0) }
+        for win in wins {
+            guard let win, let n = AXWindow.number(of: win) else { reads.append(nil); continue }
             consider([win], changed: false)
             reads.append(BrowserFocus.Read(followed: tracked(win).map(\.id), judged: !kinds.isNew(n)))
         }
@@ -509,8 +547,22 @@ final class BrowserWatcher {
             // Closing a window moves the focus off it: the browser says so
             // while macOS is still fading the window out.
             dropClosed()
-            updateFocus()
-            tracker.orderMayHaveChanged()
+            // Which window has the focus now is asked off the main thread too,
+            // after the closed ones: a browser closing a window answers it
+            // only once it is done (Chrome 51 to 77 ms, MAC-MINI-16,
+            // 2026-12-11), and asked here, that wait held back the sidebar
+            // leaving the screen.
+            let app = element
+            Self.closedQueue.async { [weak self] in
+                let focus = (Self.window(app, kAXFocusedWindowAttribute), Self.window(app, kAXMainWindowAttribute))
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, self.observer != nil else { return }
+                        self.updateFocus(read: focus)
+                        self.tracker.orderMayHaveChanged()
+                    }
+                }
+            }
         case kAXWindowCreatedNotification:
             scan()
             // Followed or not (a window on another Space isn't): the browser has one more.

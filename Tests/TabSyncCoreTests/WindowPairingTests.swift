@@ -553,4 +553,18 @@ struct WindowPairingTests {
         #expect(WindowPairing.closed([51401, 51417], in: nil) == [])
         #expect(WindowPairing.closed([], in: [w(1)]) == [])
     }
+
+    /// Dia answers Accessibility nothing while it closes a window, so the
+    /// extension's word that the window closed is the first definite one: it
+    /// takes away the sidebar of the window paired with it, and only that.
+    @Test func aClosedBrowserWindowNamesTheWindowPairedWithIt() {
+        let a = WindowPairing.Hit(session: "dia.sock", windowId: 5)
+        let b = WindowPairing.Hit(session: "dia.sock", windowId: 6)
+        let found: [Int: WindowPairing.Found] = [1: .window(a), 2: .window(b), 3: .unseen, 4: .waiting]
+        #expect(WindowPairing.followed(pairedWith: a, in: found) == 1)
+        #expect(WindowPairing.followed(pairedWith: b, in: found) == 2)
+        // Another session's window of the same id, or one nobody is paired with.
+        #expect(WindowPairing.followed(pairedWith: .init(session: "chrome.sock", windowId: 5), in: found) == nil)
+        #expect(WindowPairing.followed(pairedWith: .init(session: "dia.sock", windowId: 9), in: found) == nil)
+    }
 }

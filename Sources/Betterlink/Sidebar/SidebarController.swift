@@ -711,6 +711,19 @@ final class SidebarController: ObservableObject {
 
     // MARK: - Which tabs
 
+    /// The extension says its browser window `windowId` closed: the window
+    /// paired with it is let go now (`WindowPairing.followed(pairedWith:)`).
+    /// In Dia this is the first definite word, since Dia answers
+    /// Accessibility nothing while it closes a window; in Chrome it backs up
+    /// Accessibility's.
+    func browserClosed(session: String, windowId: Int) {
+        let followed = instances.values.map(\.window) + awaiting.values
+        guard let id = WindowPairing.followed(pairedWith: .init(session: session, windowId: windowId), in: found),
+              let w = followed.first(where: { $0.id == id }) else { return }
+        DragTrace.log("closed: window \(w.number) of \(w.target.bundleId) is browser window \(windowId), which closed")
+        tracker.closed(w)
+    }
+
     private var pairing = WindowPairing()
     private var found: [Int: WindowPairing.Found] = [:]
     private var pairAgain: DispatchWorkItem?
