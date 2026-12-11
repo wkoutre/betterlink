@@ -64,6 +64,13 @@ final class TabsModel: ObservableObject {
             } else if m.type == "event", m.kind == "tabCreated", let tab = m.tab, NewTabsFirst.isNewTabPage(tab.url) {
                 DispatchQueue.main.async { self?.created(tab, socketPath: path) }
             }
+            // A browser window closing: its sidebar goes now, not once the
+            // lists are next published (`SidebarController.browserClosed`).
+            if m.type == "event", let wid = m.windowId,
+               m.kind == "windowRemoved" || (m.kind == "tabRemoved" && m.isWindowClosing == true) {
+                DragTrace.log("closed: the extension says window \(wid) is closing (\(m.kind ?? ""), \(path))")
+                DispatchQueue.main.async { SidebarController.shared.browserClosed(session: path, windowId: wid) }
+            }
             if m.type == "event", m.kind == "windowFocused" {
                 DragTrace.log("focus: the extension says window \(m.windowId ?? -1) has it (\(path))")
             }
