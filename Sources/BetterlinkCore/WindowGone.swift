@@ -10,9 +10,12 @@ import Foundation
 /// "invalid element" about 40 ms into the fade, as Chrome says the focus
 /// moved, while the window server still lists the window. The sidebar waited
 /// for the window server and then faded on its own, so it stayed on screen
-/// alone for up to a second (Nick, 2026-12-10). Dia answers nothing at all
-/// while it closes a window, and the window server's own notifications about
-/// it come only when it is gone, so for Dia that moment stays the first word.
+/// alone for up to a second (Nick, 2026-12-10). Dia answers reads only
+/// once it is done closing (80 to 200 ms), but says the window is destroyed
+/// before its fade starts. That word, and Chrome's, waited behind reads
+/// made on the main thread while the browser was busy closing, which is why
+/// the sidebar still lagged (Nick, 2026-12-11): the reads are made off the
+/// main thread now (`BrowserWatcher.dropClosed`).
 public enum WindowGone {
     /// What Accessibility answered for one window.
     public enum Answer: Equatable, Sendable {
