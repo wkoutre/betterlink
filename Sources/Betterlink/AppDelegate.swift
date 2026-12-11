@@ -33,7 +33,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// The last app other than betterlink to be the active app.
     private var lastOtherApp: NSRunningApplication?
 
+    /// SIGTERM, SIGINT and SIGHUP, turned into an ordinary quit.
+    private var quitSignals: [DispatchSourceSignal] = []
+
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // `kill`, `killall`, Ctrl-C in a terminal or a closed terminal end the
+        // process without applicationWillTerminate, so the browser windows the
+        // sidebar narrowed stayed narrow (280 pt per run, MAC-MINI-16,
+        // 2026-12-11). Such a signal now quits the way the menu does.
+        for sig in [SIGTERM, SIGINT, SIGHUP] {
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+            source.resume()
+            quitSignals.append(source)
+        }
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
                                                      forEventClass: kInternetEventClass, andEventID: kAEGetURL)
         // The app a link is clicked in, to give it the front back when the link goes nowhere.
