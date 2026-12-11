@@ -25,6 +25,8 @@ betterlink has a tour: the first-run flow and What's New, both drawn from the st
 
 **Raise a step's `revision`**, and write its `changed` sentence, when what an existing step describes now behaves differently in a way someone who already saw the step would want to know: its default changed, it moved to another page, it needs a new permission, a shortcut changed, a limit went away. The sentence says what is different, not that something is.
 
+A raised revision shows its `changed` sentence under a Changed badge in What's New; it never puts up the "New in betterlink" banner, which is only for new steps. Still, every raise asks an everyday user to read about a feature they know, so keep the bar high. A fix that makes a feature do what people already expected (Esc now cancels, a window no longer switches another's sidebar) is a bug fix: no revision.
+
 **Change the words only** (no new revision) when the step was unclear or wrong and the feature is the same.
 
 **Change nothing** for a bug fix that makes the app do what the step already says, a refactor, a performance change, tests, docs, CI. Say so on the PR's `Tour:` line with the reason. "Tour: none" alone fails the `tour` check.

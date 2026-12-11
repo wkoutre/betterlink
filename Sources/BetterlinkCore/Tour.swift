@@ -172,21 +172,32 @@ public enum Tour {
         topic.steps.filter { $0.requires.map(met.contains) ?? true }
     }
 
-    /// What's New: the steps never seen, or seen before they changed, in the
-    /// tour's order. Empty until the first run is over (that shows everything).
+    /// What's New: the steps never seen, then the steps seen before they
+    /// changed, each in the tour's order. New things lead, so a change to a
+    /// feature the person already uses never heads the list. Empty until the
+    /// first run is over (that shows everything).
     public static func news(seen: TourSeen, met: Set<TourCondition>, topics: [TourTopic] = TourRegistry.topics) -> [TourPlan.Entry] {
         guard seen.welcomed else { return [] }
-        var out: [TourPlan.Entry] = []
+        var added: [TourPlan.Entry] = [], changed: [TourPlan.Entry] = []
         for topic in topics {
             for step in applying(topic, met) {
                 switch seen.standing(of: step) {
-                case .new: out.append(.init(topic: topic, step: step, note: .new))
-                case .updated: out.append(.init(topic: topic, step: step, note: .updated(step.changed)))
+                case .new: added.append(.init(topic: topic, step: step, note: .new))
+                case .updated: changed.append(.init(topic: topic, step: step, note: .updated(step.changed)))
                 case .seen: break
                 }
             }
         }
-        return out
+        return added + changed
+    }
+
+    /// What the line at the top of the window announces after an update: only
+    /// steps that are new to this person. A changed step is a feature they
+    /// already know; announcing it as "New in betterlink" with the feature's
+    /// own title read as a tour of something old. Changes wait in What's New
+    /// (About, the menu bar) and the changelog.
+    public static func announced(seen: TourSeen, met: Set<TourCondition>, topics: [TourTopic] = TourRegistry.topics) -> [TourPlan.Entry] {
+        news(seen: seen, met: met, topics: topics).filter { $0.note == .new }
     }
 
     /// The plan for one showing, or nil when there is nothing to show (no such
@@ -459,6 +470,7 @@ public enum TourAgent {
             "welcomed": seen.welcomed,
             "showsNext": !seen.welcomed ? "welcome" : new.isEmpty ? "nothing" : "new",
             "new": new.map(\.step.id),
+            "announced": new.filter { $0.note == .new }.map(\.step.id),
             "topics": topics.map { topic -> [String: Any] in
                 [
                     "id": topic.id, "title": topic.title, "tier": topic.tier.rawValue,

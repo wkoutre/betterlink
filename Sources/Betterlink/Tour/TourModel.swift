@@ -50,6 +50,9 @@ final class TourModel: ObservableObject {
     /// What's New: steps added or changed since the tour was last seen. The
     /// window offers these; they never open over it by themselves.
     var news: [TourPlan.Entry] { Tour.news(seen: seen, met: met) }
+    /// What the window's banner announces: only steps new to this person,
+    /// never a change to a feature they already use (Tour.announced).
+    var announced: [TourPlan.Entry] { Tour.announced(seen: seen, met: met) }
 
     /// The window opened. `offer`: the person opened it themselves (not a
     /// problem to read, not a page that was asked for), so this is the moment

@@ -181,32 +181,37 @@ struct TourStepContent<Control: View>: View {
         VStack(spacing: DS.Space.space3) {
             TourTileView(symbol: entry.step.symbol, tile: entry.topic.tile)
                 .padding(.bottom, DS.Space.space1)
-            if let note = entry.note {
-                // Why this step is here again, as a word and a colour.
-                switch note {
-                case .new: StatusBadge(text: "New", kind: .success)
-                case .updated: StatusBadge(text: "Updated", kind: .warning)
-                }
-            }
-            Text(entry.step.title)
-                .font(DS.TextStyle.title1).tracking(DS.TextStyle.title1Tracking)
-                .foregroundStyle(DS.Palette.text)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            Text(entry.step.body)
-                .font(DS.TextStyle.body)
-                .foregroundStyle(DS.Palette.textSecondary)
-                .lineSpacing(4)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
             if case .updated(let changed?) = entry.note {
+                // A feature the person already uses: lead with what is
+                // different, not with the feature's introduction again.
+                StatusBadge(text: "Changed", kind: .warning)
+                Text(entry.step.title)
+                    .font(DS.TextStyle.headline)
+                    .foregroundStyle(DS.Palette.textTertiary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(changed)
-                    .font(DS.TextStyle.bodyStrong)
+                    .font(DS.TextStyle.title2).tracking(DS.TextStyle.title2Tracking)
                     .foregroundStyle(DS.Palette.text)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .textSelection(.enabled)
+            } else {
+                if entry.note == .new { StatusBadge(text: "New", kind: .success) }
+                Text(entry.step.title)
+                    .font(DS.TextStyle.title1).tracking(DS.TextStyle.title1Tracking)
+                    .foregroundStyle(DS.Palette.text)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(entry.step.body)
+                    .font(DS.TextStyle.body)
+                    .foregroundStyle(DS.Palette.textSecondary)
+                    .lineSpacing(4)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
             control
                 .padding(.top, DS.Space.space2)
@@ -339,12 +344,14 @@ private struct TourTopicCard: View {
 // MARK: Ways in
 
 /// What's New, offered at the top of the window after an update: one line
-/// that opens the steps or dismisses them. Never a window of its own.
+/// that opens the steps or dismisses them. Never a window of its own. Only a
+/// step new to this person puts it up: a change to a feature they already use
+/// waits in What's New under About and the menu bar.
 struct TourNewsBanner: View {
     @ObservedObject private var tour = TourModel.shared
 
     var body: some View {
-        let news = tour.news
+        let news = tour.announced
         if let first = news.first, tour.session == nil {
             HStack(alignment: .center, spacing: DS.Space.space2) {
                 Image(systemName: "sparkles").foregroundStyle(DS.Palette.accentText).accessibilityHidden(true)

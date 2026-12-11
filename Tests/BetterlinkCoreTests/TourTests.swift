@@ -69,14 +69,38 @@ struct TourTests {
                     topic("extra", .more, [step("c"), step("d"), step("f")]),
                     topic("dia", .more, [step("e", requires: .dia)])]
         let plan = try #require(Tour.plan(.whatsNew, seen: seen, met: [], topics: next))
-        #expect(plan.steps.map(\.id) == ["a", "f"])
-        #expect(plan.steps[0].note == .updated("Now also does this."))
-        #expect(plan.steps[1].note == .new)
+        // The new step leads, though the changed one comes first in the tour.
+        #expect(plan.steps.map(\.id) == ["f", "a"])
+        #expect(plan.steps[0].note == .new)
+        #expect(plan.steps[1].note == .updated("Now also does this."))
         #expect(plan.more.isEmpty)
+        // Only the new step is announced at the top of the window.
+        #expect(Tour.announced(seen: seen, met: [], topics: next).map(\.id) == ["f"])
 
         // Seeing them empties What's New again.
         for entry in plan.steps { seen.see(entry.step) }
         #expect(Tour.plan(.whatsNew, seen: seen, met: [], topics: next) == nil)
+    }
+
+    /// A release that only changes features the person already uses puts up
+    /// no banner: "New in betterlink: Favorites, folders and Sidebar Profiles"
+    /// after 1.0.20 named a feature Nick had used for weeks. The change still
+    /// waits in What's New, which leads with what is different.
+    @Test func aChangeToAKnownFeatureIsNeverAnnouncedAsNew() throws {
+        var seen = TourSeen()
+        seen.seeAll(in: sample, met: [])
+        let next = [topic("start", .essential, [step("a"), step("b", revision: 2, changed: "Now keeps its folders.")]),
+                    topic("extra", .more, [step("c"), step("d")])]
+        #expect(Tour.announced(seen: seen, met: [], topics: next).isEmpty)
+        let plan = try #require(Tour.plan(.whatsNew, seen: seen, met: [], topics: next))
+        #expect(plan.steps.map(\.id) == ["b"])
+        #expect(plan.steps[0].note == .updated("Now keeps its folders."))
+        let report = TourAgent.report(seen: seen, met: [], topics: next)
+        #expect(report["new"] as? [String] == ["b"])
+        #expect(report["announced"] as? [String] == [])
+        // Seeing it, or dismissing What's New, catches up as before.
+        seen.see(plan.steps[0].step)
+        #expect(Tour.news(seen: seen, met: [], topics: next).isEmpty)
     }
 
     /// Finishing the tour on a Mac without Dia leaves Dia's step unseen: it is
