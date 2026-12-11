@@ -11,7 +11,7 @@ export const PROTOCOL = 1;
 
 // Every command this copy runs. Sent in the hello, so the app only offers what
 // the installed extension can do (an older copy keeps working, with less).
-export const OPS = ["snapshot", "open", "close", "activate", "move", "mute", "duplicate", "reload", "navigate", "closeMany", "newWindow", "reloadSelf"];
+export const OPS = ["snapshot", "open", "close", "activate", "move", "mute", "duplicate", "reload", "navigate", "closeMany", "newWindow", "reloadSelf", "setBounds"];
 // The commands for tab groups (0.4), run only where the browser has
 // chrome.tabGroups: a browser without it is told nothing of groups.
 export const GROUP_OPS = ["group", "ungroup", "updateGroup"];
@@ -354,6 +354,21 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
         const change = groupChange(cmd);
         if (!Object.keys(change).length) throw new Error("nothing to change");
         await chrome.tabGroups.update(cmd.groupId, change);
+        return;
+      }
+      case "setBounds": {
+        // The window's whole frame in one call, while the sidebar slides:
+        // moved with Accessibility it takes two (position, then size), and
+        // the screen can show one without the other, the far edge out for a
+        // refresh. One update lands as one frame (MAC-MINI-16, 2026-12-11:
+        // 0 of 2,367 refreshes with the far edge off, against 182 of 2,570).
+        if (!Number.isInteger(cmd.windowId)) throw new Error("no window id");
+        const b = {};
+        for (const k of ["left", "top", "width", "height"]) {
+          if (!Number.isFinite(cmd[k])) throw new Error("no " + k);
+          b[k] = Math.round(cmd[k]);
+        }
+        await chrome.windows.update(cmd.windowId, b);
         return;
       }
       case "newWindow":

@@ -597,14 +597,44 @@ final class SidebarInstance: ObservableObject {
         if short { panel.reveal(to: edge, atWindow: true) } else if panel.reveal != nil { panel.reveal = nil }
     }
 
+    /// Where this window's frames go in one call each (`Command.setBounds`):
+    /// its browser's extension, when it is paired with one of that
+    /// extension's windows and runs the command. Only Chromium browsers
+    /// (they name their brands), whose `chrome.windows.update` was measured
+    /// to land a frame whole (MAC-MINI-16, 2026-12-11).
+    private var oneCallRoute: (session: BrowserSession, windowId: Int)? {
+        guard let m = look.match, let wid = m.window?.id,
+              let s = TabsModel.shared.sessions.first(where: { $0.id == m.session.id }),
+              s.can(.setBounds), !s.brands.isEmpty else { return nil }
+        return (s, wid)
+    }
+
     private func stepWindow() {
         if var g = glide {
             let now = clock()
             // A hide's frames are aimed ahead by the browser's own latency (`SidebarSlide.browserProgress`).
             let q = slideRun.map { $0.slide.browserProgress(at: now) } ?? 1
             let end = slideRun.map { $0.slide.done(at: now) } ?? true
-            var call = g.step(seen: onScreenFrame, now: now, progress: q, end: end, deadline: glideDeadline)
+            let seen = onScreenFrame
+            var call = g.step(seen: seen, now: now, progress: q, end: end, deadline: glideDeadline)
             let sending = call != nil
+            // Through the browser's extension, the frame's calls go as one (`oneFrame`), which lands as
+            // one frame: Accessibility's two can show apart for a refresh, the far edge out by the step.
+            if let route = oneCallRoute, let h = Displays.primaryHeight {
+                var calls: [WindowSteps.Call] = []
+                while let c = call {
+                    calls.append(c)
+                    // Taken as asked: the window server says what the browser did (a frame not
+                    // landing in time ends the glide, and the steps finish it).
+                    if case .size(let f) = c { call = g.next(width: f.width) } else { call = g.next(width: nil) }
+                }
+                if !calls.isEmpty {
+                    let r = WindowGlide.oneFrame(calls, from: seen, mainScreenHeight: h)
+                    let t0 = CACurrentMediaTime()
+                    TabsModel.shared.send(.setBounds(windowId: route.windowId, frame: WindowBounds(left: r.minX, top: r.minY, width: r.width, height: r.height)), to: route.session)
+                    for c in calls { motion?.call(c, sent: t0, back: CACurrentMediaTime()) }
+                }
+            }
             // Every call of a frame in one go, within one display refresh: a size and a position sent
             // together land as one frame. The width read back after a size places the far edge.
             while let c = call {

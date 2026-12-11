@@ -223,17 +223,24 @@ public struct Command: Codable, Equatable, Sendable {
     public var title: String?
     public var color: String?
     public var collapsed: Bool?
+    /// setBounds: the window's frame, in points from the top left of the
+    /// main display (Accessibility's coordinates, and chrome.windows').
+    public var left: Double?
+    public var top: Double?
+    public var width: Double?
+    public var height: Double?
     public var t: Double
 
     /// Every command. The first four are the ones every extension runs; the
     /// rest arrived with extension 0.2, which lists what it runs in its hello.
     /// `reloadSelf` arrived with 0.3, the group commands with 0.4 (only in a
-    /// browser that has tab groups).
+    /// browser that has tab groups), `setBounds` with 0.5.
     public enum Op: String, CaseIterable, Sendable {
         case snapshot, open, close, activate
         case move, mute, duplicate, reload, navigate, closeMany, newWindow
         case reloadSelf
         case group, ungroup, updateGroup
+        case setBounds
 
         /// What an extension that sends no list (0.1) runs.
         public static let original: Set<String> = [Op.snapshot, .open, .close, .activate].reduce(into: []) { $0.insert($1.rawValue) }
@@ -289,6 +296,14 @@ public struct Command: Codable, Equatable, Sendable {
     public static func group(_ tabIds: [Int], into groupId: Int? = nil, title: String? = nil, color: String? = nil) -> Command {
         var c = Command(.group, tabIds: tabIds)
         c.groupId = groupId; c.title = title; c.color = color
+        return c
+    }
+    /// Moves and sizes window `windowId` to `frame` in one call
+    /// (`chrome.windows.update`): where Accessibility takes a position and a
+    /// size apart, this lands as one frame.
+    public static func setBounds(windowId: Int, frame: WindowBounds) -> Command {
+        var c = Command(.setBounds, windowId: windowId)
+        c.left = frame.left; c.top = frame.top; c.width = frame.width; c.height = frame.height
         return c
     }
     /// Takes tabs out of their groups. A group left empty goes away.
