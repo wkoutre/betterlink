@@ -66,8 +66,10 @@ final class TabsModel: ObservableObject {
             }
             // A browser window closing: its sidebar goes now, not once the
             // lists are next published (`SidebarController.browserClosed`).
+            // Once per window: a window's tabs each say it is closing (`WindowClosings`).
             if m.type == "event", let wid = m.windowId,
-               m.kind == "windowRemoved" || (m.kind == "tabRemoved" && m.isWindowClosing == true) {
+               m.kind == "windowRemoved" || (m.kind == "tabRemoved" && m.isWindowClosing == true),
+               self?.closings.withLock({ $0.first(session: path, windowId: wid, last: m.kind == "windowRemoved") }) == true {
                 DragTrace.log("closed: the extension says window \(wid) is closing (\(m.kind ?? ""), \(path))")
                 DispatchQueue.main.async { SidebarController.shared.browserClosed(session: path, windowId: wid) }
             }
@@ -142,6 +144,7 @@ final class TabsModel: ObservableObject {
     private var later: DispatchWorkItem?
     private nonisolated let urgent = OSAllocatedUnfairLock(initialState: false)
     private nonisolated let seen = OSAllocatedUnfairLock(initialState: 0)
+    private nonisolated let closings = OSAllocatedUnfairLock(initialState: WindowClosings())
 
     private func changed(_ s: [BrowserSession], urgent: Bool) {
         latest = s
