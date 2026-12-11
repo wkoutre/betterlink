@@ -325,13 +325,18 @@ public struct ProfileCatalog: Equatable, Sendable {
     /// browser (Safari, Firefox and its relatives, an unknown one) and a
     /// Chromium browser whose Local State can't be read keep the folder as it
     /// is. A folder whose own profile matches the identity is kept before any
-    /// other, so two profiles with one name don't swap. nil: this Mac has no
-    /// such profile.
+    /// other, so two profiles with one name don't swap. With no account and
+    /// no name, the same folder is the profile. nil: this Mac has no such
+    /// profile.
     public static func resolveSynced(browser: Browser?, directory: String, identity: ProfileIdentity, localState: Data?) -> String? {
         guard let browser, browser.family == .chromium, let localState else { return directory }
         let profiles = parse(localStateJSON: localState, browser: browser.bundleId).profiles
         let accounts = accounts(localStateJSON: localState)
         if let own = profiles.first(where: { $0.directory == directory }) {
+            // A Mac that couldn't name the profile (its browser wasn't
+            // installed, or its Local State unreadable) sends neither: the
+            // folder is all there is to match, so the same folder here is it.
+            if identity.account == nil, identity.name == nil { return directory }
             if let a = identity.account, accounts[directory] == a { return directory }
             if identity.account == nil, accounts[directory] == nil, let n = identity.name, own.name == n { return directory }
         }
