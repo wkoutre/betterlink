@@ -830,22 +830,55 @@ struct AgentsPage: View {
                 Text("Prompt")
             }
             DSSection {
-                Text(AgentsPage.skillCommand)
-                    .font(DS.TextStyle.code)
-                    .foregroundStyle(DS.Palette.text)
-                    .textSelection(.enabled)
-                HStack {
-                    Text("Run this in Terminal. Your agent then knows betterlink in every chat, and installs it on a Mac that doesn't have it.")
+                if !model.hasBundledSkill {
+                    Text("This build doesn't carry the skill. Use the command below instead.")
+                        .foregroundStyle(DS.Palette.textSecondary)
+                } else if model.skillRows.isEmpty {
+                    Text("No coding agent found on this Mac. Once Claude Code, Codex, Cursor or another agent has run here, it shows up in this list.")
+                        .foregroundStyle(DS.Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    ForEach(model.skillRows) { row in
+                        HStack(alignment: .center, spacing: DS.Space.space4) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: DS.Space.space2) {
+                                    Text(row.agent.name).font(DS.TextStyle.bodyStrong)
+                                    skillBadge(row.state)
+                                }
+                                Text(row.folder).font(DS.TextStyle.code).foregroundStyle(DS.Palette.textSecondary)
+                                    .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                            }
+                            Spacer(minLength: DS.Space.space2)
+                            switch row.state {
+                            case .installed: Button("Remove") { model.removeSkill(row.agent) }.buttonStyle(.dsGhost)
+                            case .outdated: Button("Update") { model.installSkill([row.agent]) }
+                            case .missing: Button("Install") { model.installSkill([row.agent]) }
+                            case .other: EmptyView()
+                            }
+                        }
+                    }
+                    HStack {
+                        Text("Your agent then knows betterlink in every chat, and installs it on a Mac that doesn't have it.")
+                            .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("Install Skill") { model.installSkill(model.skillToInstall) }
+                            .buttonStyle(.dsPrimary)
+                            .disabled(model.skillToInstall.isEmpty)
+                    }
+                }
+            } header: {
+                Text("Skill")
+            } footer: {
+                HStack(alignment: .firstTextBaseline, spacing: DS.Space.space2) {
+                    Text("For another agent or Mac, run \(AgentsPage.skillCommand) in Terminal.")
                         .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button { copySkill() } label: {
                         Label(skillCopied ? "Copied" : "Copy Command", systemImage: skillCopied ? "checkmark" : "doc.on.doc")
                     }
-                    .buttonStyle(.dsSecondary)
+                    .buttonStyle(.dsGhost)
                 }
-            } header: {
-                Text("Skill")
             }
             DSSection("What agents can do") {
                 ForEach(AgentCapabilities.rows, id: \.commands) { item in
@@ -857,9 +890,10 @@ struct AgentsPage: View {
                 }
             }
         }
-        .onAppear { model.refreshCommandInstall() }
+        .onAppear { model.refreshCommandInstall(); model.refreshSkill() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshCommandInstall()
+            model.refreshSkill()
         }
     }
 
@@ -869,6 +903,15 @@ struct AgentsPage: View {
         case .notInstalled: StatusBadge(text: "Not installed", kind: .neutral)
         case .pointsElsewhere: StatusBadge(text: "Points elsewhere", kind: .warning)
         case .blocked: StatusBadge(text: "Name taken", kind: .warning)
+        }
+    }
+
+    private func skillBadge(_ state: AgentSkill.State) -> StatusBadge {
+        switch state {
+        case .installed: StatusBadge(text: "Installed", kind: .success, symbol: "checkmark")
+        case .outdated: StatusBadge(text: "Older version", kind: .warning)
+        case .missing: StatusBadge(text: "Not installed", kind: .neutral)
+        case .other: StatusBadge(text: "Another skill named betterlink", kind: .warning)
         }
     }
 
