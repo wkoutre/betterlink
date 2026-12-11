@@ -147,8 +147,10 @@ private struct NavTile: View {
 }
 
 /// The navigation column, drawn from tokens: groups of size-row rows, space-1 apart,
-/// space-4 between groups, a caption title space-1 above its rows. Every row,
-/// the Log's included, fits the window's minimum height without scrolling.
+/// space-3 between groups, a caption title space-1 above its rows. Every row,
+/// the Log's included, fits the window's minimum height without scrolling:
+/// with space-4 between groups and 44 pt over the header, About ran 14 pt
+/// past 540 with the Log shown.
 private struct NavColumn: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var sidebar = SidebarController.shared
@@ -156,7 +158,7 @@ private struct NavColumn: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: DS.Space.space4) {
+            VStack(alignment: .leading, spacing: DS.Space.space3) {
                 NavHeader()
                 // What betterlink does, then how it runs on this Mac, then
                 // the parts for people who write code, then the app itself.
@@ -167,7 +169,7 @@ private struct NavColumn: View {
             }
             .padding(.horizontal, DS.Space.space3)
             // Clear the window's traffic lights.
-            .padding(.top, 44)
+            .padding(.top, 40)
             .padding(.bottom, DS.Space.space4)
         }
         .scrollIndicators(.never)
