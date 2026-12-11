@@ -611,9 +611,13 @@ final class SidebarInstance: ObservableObject {
         return (s, wid)
     }
 
+    /// The narrowest every browser's windows have been seen (`ProvenWidths`).
+    private static var provenWidths = ProvenWidths()
+
     private func stepWindow() {
         if var g = glide {
             let now = clock()
+            Self.provenWidths.saw(window.target.bundleId, width: onScreenFrame.width)
             // A hide's frames are aimed ahead by the time this browser takes to show one (`FrameTimes`).
             let q = slideRun.map { $0.slide.browserProgress(at: now, lead: frameTimes.lead) } ?? 1
             let end = slideRun.map { $0.slide.done(at: now) } ?? true
@@ -622,7 +626,9 @@ final class SidebarInstance: ObservableObject {
             let sending = call != nil
             // Through the browser's extension, the frame's calls go as one (`oneFrame`), which lands as
             // one frame: Accessibility's two can show apart for a refresh, the far edge out by the step.
-            if let route = oneCallRoute, let h = Displays.primaryHeight {
+            // Only down to a width this browser has been seen at: Dia's extension goes below its minimum.
+            if let route = oneCallRoute, let h = Displays.primaryHeight,
+               Self.provenWidths.allows(window.target.bundleId, width: min(g.open.width, g.closed.width)) {
                 var calls: [WindowSteps.Call] = []
                 while let c = call {
                     calls.append(c)
@@ -1521,6 +1527,7 @@ final class SidebarInstance: ObservableObject {
     func present(onScreen: [UInt32], settled: Bool) {
         guard slideRun == nil else { return }
         let t = window.target
+        Self.provenWidths.saw(t.bundleId, width: onScreenFrame.width)
         let p = placement(beside: t.frame)
         let decision = SidebarPresence.decide(window: window.number, panel: panel.flatMap { $0.isVisible ? UInt32(exactly: $0.windowNumber) : nil },
                                               onScreen: onScreen, hidden: hidden || t.fullScreen || t.minimized || t.appHidden,
