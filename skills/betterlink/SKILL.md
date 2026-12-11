@@ -27,6 +27,8 @@ brew trust wkoutre/tap
 brew install --cask wkoutre/tap/betterlink
 ```
 
+If `brew install` says betterlink is already installed while step 1 found nothing, the app was deleted without Homebrew: use `brew reinstall --cask wkoutre/tap/betterlink`.
+
 Without Homebrew, download https://betterlink.dev/download (a zip of betterlink.app), move betterlink.app to /Applications, and link the command as in step 1. Then `betterlink status` should print the settings folder and the browsers it found.
 
 ## 3. Learn the commands from the command
