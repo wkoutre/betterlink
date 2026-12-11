@@ -70,8 +70,6 @@ struct RootView: View {
             case .about: "info"
             }
         }
-        /// Still a preview: its row carries a badge that says so.
-        var isPreview: Bool { self == .sidebar }
     }
 
     private var page: Binding<Page?> {
@@ -206,13 +204,6 @@ private struct NavRow: View {
                     .font(selected ? DS.TextStyle.bodyStrong : DS.TextStyle.body)
                     .foregroundStyle(DS.Palette.text)
                 Spacer(minLength: 0)
-                if page.isPreview {
-                    Text("Preview")
-                        .font(DS.TextStyle.caption.weight(.semibold))
-                        .foregroundStyle(DS.Palette.textTertiary)
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Capsule().strokeBorder(DS.Palette.borderSubtle, lineWidth: 1))
-                }
                 if attention {
                     Circle().fill(DS.Palette.warning).frame(width: 7, height: 7)
                         .accessibilityLabel("Needs attention")
