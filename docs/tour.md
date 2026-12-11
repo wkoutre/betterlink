@@ -5,7 +5,7 @@ Status: built. `Tour/tour.json` is the list of steps. `scripts/gen-tour.py` turn
 The tour is how betterlink introduces itself. It is one framework with three ways in:
 
 1. **The first run.** The first time someone opens the window on a Mac that has never finished or skipped the tour. That includes a Mac that used betterlink before the tour existed: after the update that brings the tour, it shows the next time the window is opened, once.
-2. **What's New.** After an update, only the steps that were added or changed since this Mac last saw the tour.
+2. **What's New.** After an update, only the steps that were added or changed since this Mac last saw the tour: new steps first, then changes.
 3. **A replay.** The whole tour, or one topic, whenever someone asks: **About › Tour**, the menu bar's **Show the Tour…**, or `betterlink tour show`.
 
 All three show the same steps, drawn by the same views, so a new feature's step looks and reads like the first run did.
@@ -16,7 +16,9 @@ A step fills the window: a tile, a title, two or three sentences saying what the
 
 The first run shows the essential steps one after another, at most six: what betterlink is, making it the default browser, profiles, the fallback, and a first Link Rule. Then it offers the other topics as cards (modifier keys, the sidebar, Sync, the command, and so on) to open or leave. **Skip Tour** is on every step, and Esc does the same. So does closing the window: the tour is over, and the window opens on its pages the next time.
 
-What's New never opens by itself. When there is something new, the window shows one line above its page ("New in betterlink: …" with **Show Me** and a dismiss button), and the menu bar item reads **What's New…**. Showing it, dismissing it, finishing the tour and skipping the tour all count as caught up.
+What's New never opens by itself. When a step is new to this Mac, the window shows one line above its page ("New in betterlink: …" with **Show Me** and a dismiss button), and the menu bar item reads **What's New…**. Showing it, dismissing it, finishing the tour and skipping the tour all count as caught up.
+
+A changed step never puts that line up. It introduces a feature the person already uses, and announcing it under the feature's own title ("New in betterlink: Favorites, folders and Sidebar Profiles") read as a tour of something old. A change waits in What's New (the menu bar item and About › Tour still offer it), and its step leads with the `changed` sentence under a Changed badge, with the step's title above it as a caption instead of the whole introduction again.
 
 A step that doesn't apply to this Mac is left out: the sidebar steps need a Chromium browser, the Dia step needs Dia. It also stays unseen, whatever is finished or skipped, so the day that browser is installed its steps are offered under What's New.
 
@@ -51,7 +53,7 @@ These come from how comparable Mac apps onboard (the notes at the end) and from 
 | Field | Meaning |
 |---|---|
 | `id` | What betterlink remembers the person saw. Never changed and never reused. |
-| `revision` | Starts at 1. Raising it shows the step again, under What's New, to people who saw the earlier one. |
+| `revision` | Starts at 1. Raising it shows the step again, under What's New, to people who saw the earlier one: its `changed` sentence, not its introduction. It never puts up the banner. |
 | `changed` | One sentence on what is different, shown with a raised revision. Required from revision 2 on. |
 | `title`, `body` | The words. Lengths and punctuation are checked (see below). |
 | `control` | The control the step holds, by name. A new name must be drawn in `TourControls.swift` before the app builds. |

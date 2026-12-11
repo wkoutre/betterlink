@@ -98,6 +98,25 @@ import Testing
         }
     }
 
+    /// The banner at the top of the window is for what is new to this person.
+    /// A step they saw before it changed is a feature they know: it waits in
+    /// What's New and puts up no banner.
+    @Test func aChangedStepPutsUpNoBanner() throws {
+        try with { tour, defaults in
+            let changed = try #require(TourRegistry.topics.flatMap(\.steps).first { $0.revision > 1 && $0.requires == nil })
+            var seen = TourSeen()
+            seen.seeAll(in: TourRegistry.topics, met: [])
+            seen.steps[changed.id] = changed.revision - 1
+            seen.save(to: defaults)
+            tour.reload()
+
+            #expect(tour.news.map(\.step.id) == [changed.id])
+            #expect(tour.announced.isEmpty)
+            tour.windowOpened(offer: true)
+            #expect(tour.session == nil)
+        }
+    }
+
     @Test func dismissingWhatsNewCatchesUp() {
         with { tour, defaults in
             var seen = TourSeen(welcomed: true)
