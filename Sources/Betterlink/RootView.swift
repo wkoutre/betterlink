@@ -151,6 +151,7 @@ private struct NavTile: View {
 /// the Log's included, fits the window's minimum height without scrolling.
 private struct NavColumn: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject private var sidebar = SidebarController.shared
     @Binding var selection: RootView.Page?
 
     var body: some View {
@@ -183,7 +184,7 @@ private struct NavColumn: View {
             }
             ForEach(pages) { p in
                 NavRow(page: p, selected: selection == p,
-                           attention: p == .permissions && model.permissionsNeedAttention) { selection = p }
+                           attention: p == .permissions && (model.permissionsNeedAttention || sidebar.enabled && !sidebar.trusted)) { selection = p }
             }
         }
     }

@@ -104,7 +104,7 @@ Test a combination in the link tester on the Link Rules page (the **Holding** ke
 
 ### Ask where
 
-General › **Ask where** (off by default, this Mac only, or `betterlink ask set --keys option,shift`) picks two keys that, held while you click a link in another app, show a small panel instead of opening it at once, like Arc's Little Arc without a built-in browser. It lists where the link was going, your other Sidebar Profiles (each opens in its linked browser profile) and every sidebar folder (saves the link there, named by its site, then opens it). Type to narrow the list, Up and Down to move, Return to pick. Esc, or a click anywhere else, cancels: the link isn't opened. If another link arrives while the panel is up, the first one opens where it was going. These keys are checked before the Modifier keys and can't be a combination a Modifier key already uses. Only web links ask; a local file opens as usual. It sees links other apps hand to betterlink as the default browser (Slack, Mail, Messages), not links clicked inside a browser. ⌃ can't be one of the keys, because a Control-click opens the app's menu instead of the link; ⇧⌘ suits apps such as Slack that take a ⌥-click for themselves.
+Link Rules › Modifier keys › **Ask where a link goes** (off by default, this Mac only, or `betterlink ask set --keys option,shift`) picks two keys that, held while you click a link in another app, show a small panel instead of opening it at once, like Arc's Little Arc without a built-in browser. It lists where the link was going, your other Sidebar Profiles (each opens in its linked browser profile) and every sidebar folder (saves the link there, named by its site, then opens it). Type to narrow the list, Up and Down to move, Return to pick. Esc, or a click anywhere else, cancels: the link isn't opened. If another link arrives while the panel is up, the first one opens where it was going. These keys are checked before the Modifier keys and can't be a combination a Modifier key already uses. Only web links ask; a local file opens as usual. It sees links other apps hand to betterlink as the default browser (Slack, Mail, Messages), not links clicked inside a browser. ⌃ can't be one of the keys, because a Control-click opens the app's menu instead of the link; ⇧⌘ suits apps such as Slack that take a ⌥-click for themselves.
 
 ## Default apps
 
@@ -146,7 +146,7 @@ How it's checked and run:
 
 ## Link toast
 
-When held keys, config.ts or a Link Rule picks the profile, a small badge fades in at the top middle of the screen the pointer is on, for example "● Work  Rule 2", and fades out after about two seconds. Links that open in the fallback show none. It never takes focus or clicks. Turn it off, or move it to the bottom, under **General › Link toast** (this Mac only), or with `betterlink toast set --shown off` / `--position bottom`. With Reduce Motion on, it fades without sliding.
+When held keys, config.ts or a Link Rule picks the profile, a small badge fades in at the top middle of the screen the pointer is on, for example "● Work  Rule 2", and fades out after about two seconds. Links that open in the fallback show none. It never takes focus or clicks. Turn it off, or move it to the bottom, under **General › See where links go** (this Mac only), or with `betterlink toast set --shown off` / `--position bottom`. With Reduce Motion on, it fades without sliding.
 
 ## Text size
 
@@ -162,7 +162,7 @@ Turn on **General › Show the Log page** to see every link, where it went, and 
 
 A sidebar beside every Chromium browser, Firefox, Zen and Safari window, Arc-style, with every open tab synced both ways the instant anything changes and no polling: a small browser extension pushes each tab event to betterlink over native messaging, and betterlink's open, switch and close commands go back the same way. Off until you open the Sidebar page, show the sidebar and connect a browser. The Sidebar page shows only **Show the sidebar** until that is on. The extension comes with the app: the browser's **Set Up…** on the Sidebar page walks you through it, opening chrome://extensions with the extension's folder beside it; turn on Developer mode, drag the folder onto the page, once per browser profile, and the guide turns green when it connects. After that it updates with betterlink. Safari's copy comes inside the app: turn on betterlink Tabs in Safari Settings, Extensions, set it to Always Allow on Every Website, and turn on the Safari row's Attach switch (a signed betterlink only). See [docs/tabs.md](docs/tabs.md).
 
-With the extension connected, Sidebar page › Options › **Switch to a tab that has the link** (off by default, part of Pro) makes a link from another app whose page is already open in the profile it was routed to bring that tab forward instead of opening a second copy. Where the link goes is decided exactly as before.
+With the extension connected, Sidebar page › Tabs › **Switch to a tab that has the link** (off by default, part of Pro) makes a link from another app whose page is already open in the profile it was routed to bring that tab forward instead of opening a second copy. Where the link goes is decided exactly as before.
 
 ## betterlink Pro
 

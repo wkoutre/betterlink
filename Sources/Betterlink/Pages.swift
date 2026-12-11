@@ -223,11 +223,26 @@ struct RulesPage: View {
             ForEach(model.modifierRules) { rule in
                 KeysSentence(rule: rule)
             }
+            // The other way to choose for one click, so it sits with the
+            // keys it can't share (AskWhere.problem).
+            VStack(alignment: .leading, spacing: DS.Space.space1) {
+                LabeledContent("Ask where a link goes") {
+                    DSPicker(accessibility: "Keys that ask where a link goes", selection: $model.askWhereKeys,
+                             options: [ModifierKeys()] + AskWhere.presets) { $0.isEmpty ? "Off" : "Hold \($0.symbols)" }
+                        .frame(width: DS.scaled(200))
+                }
+                if let problem = AskWhere.problem(model.askWhereKeys, modifierRules: model.modifierRules) {
+                    Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
+                }
+                Text("Hold these keys while you click a link in another app, such as Slack or Mail, and a small panel asks where it goes: where it was going, another Sidebar Profile's browser, or a sidebar folder to save it in. Esc cancels and the link isn't opened. Links clicked inside a browser stay in that browser. This Mac only.")
+                    .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         } header: {
             Text("Modifier keys")
         } footer: {
             HStack {
-                Text("Checked first, before config.ts and Link Rules.").font(DS.TextStyle.caption)
+                Text("Checked first, before config.ts and Link Rules. Ask where is checked before the keys above.").font(DS.TextStyle.caption)
                     .foregroundStyle(DS.Palette.textTertiary)
                 Spacer()
                 Button("Edit Keys…") { editingKeys = true }
@@ -407,11 +422,12 @@ struct ProfilesPage: View {
 
 struct PermissionsPage: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject private var sidebar = SidebarController.shared
 
     var body: some View {
         PageForm {
             PageHeader(title: "Permissions",
-                           subtitle: "What betterlink needs from macOS, and why. Only the first is required.")
+                           subtitle: "What betterlink needs from macOS, and why. Only the default browser is required.")
             DSSection {
                 PermissionRow(title: "Default browser",
                               why: "Links you click in other apps come to betterlink first, so it can send them to the right profile. Required.",
@@ -450,11 +466,26 @@ struct PermissionsPage: View {
                 Text(fullDiskAccessNote)
                     .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
             }
+            // The sidebar's one permission, here too so this page lists all of
+            // them; the Sidebar page asks for it where it is needed.
+            DSSection {
+                PermissionRow(title: "Accessibility",
+                              why: "Lets the sidebar follow and resize your browser windows and collapse the browser's own tab strip. "
+                                 + "Optional: only the sidebar needs it. macOS asks you to allow betterlink in System Settings.",
+                              badge: accessibilityBadge) {
+                    if !sidebar.trusted { Button("Allow…") { sidebar.requestTrust() } }
+                }
+            }
         }
         .onAppear { model.refreshPermissions() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshPermissions()
         }
+    }
+
+    private var accessibilityBadge: StatusBadge {
+        if sidebar.trusted { return StatusBadge(text: "Allowed", kind: .success, symbol: "checkmark") }
+        return sidebar.enabled ? StatusBadge(text: "Not allowed", kind: .warning) : StatusBadge(text: "Optional", kind: .neutral)
     }
 
     private var browserDataBadge: StatusBadge {
@@ -598,8 +629,8 @@ struct GeneralPage: View {
                     .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            DSSection("Link toast") {
-                Toggle("Show a toast when a rule picks the profile", isOn: $model.showsLinkToast)
+            DSSection("See where links go") {
+                Toggle("Show a toast naming the profile a link opened in", isOn: $model.showsLinkToast)
                 LabeledContent("Position") {
                     DSPicker(accessibility: "Toast position", selection: $model.linkToastPosition,
                              options: LinkToast.Position.allCases) { $0.label }
@@ -607,33 +638,21 @@ struct GeneralPage: View {
                 }
                 .disabled(!model.showsLinkToast)
                 HStack {
-                    Text("A small badge with the profile and what chose it: held keys, config.ts or a Link Rule. Links that open in the fallback show none. This Mac only.")
+                    Text("A small badge with the profile and what chose it: modifier keys, config.ts or a Link Rule. Links that open in the fallback show none. This Mac only.")
                         .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button("Preview") { model.previewLinkToast() }.disabled(!model.showsLinkToast)
                 }
-            }
-            DSSection("Ask where") {
-                LabeledContent("Keys") {
-                    DSPicker(accessibility: "Keys that ask where a link goes", selection: $model.askWhereKeys,
-                             options: [ModifierKeys()] + AskWhere.presets) { $0.isEmpty ? "Off" : "Hold \($0.symbols)" }
-                        .frame(width: DS.scaled(200))
+                Toggle(isOn: $model.showLog) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Show the Log page")
+                        Text("Under Advanced, it lists every link and where it went. Kept in memory only and cleared when betterlink quits.")
+                            .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                if let problem = AskWhere.problem(model.askWhereKeys, modifierRules: model.modifierRules) {
-                    Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
-                }
-                Text("Hold these keys while you click a link in another app, such as Slack or Mail, and a small panel asks where it goes: where it was going, another Sidebar Profile's browser, or a sidebar folder to save it in. Esc cancels and the link isn't opened. Links clicked inside a browser stay in that browser, and betterlink must be the default browser. This Mac only.")
-                    .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            DSSection("Log") {
-                Toggle("Show the Log page", isOn: $model.showLog)
-                Text("The Log page, under Advanced, lists every link and where it went. It is kept in memory only and cleared when betterlink quits.")
-                    .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ProSection()
             DSSection("Privacy") {
                 Toggle("Share anonymous usage stats", isOn: $model.sharesUsageStats)
                 Text(UsageStats.appID(info: Bundle.main.infoDictionary ?? [:]) == nil
@@ -670,6 +689,8 @@ struct GeneralPage: View {
                     }
                 }
             }
+            // The license last: it isn't how betterlink runs.
+            ProSection()
         }
     }
 }
@@ -729,7 +750,7 @@ struct AboutPage: View {
             }
             TourAboutSection()
             DSSection("Privacy") {
-                Text("betterlink has no network code. It sees the links you open, keeps them in memory only, and sends nothing anywhere.")
+                Text("betterlink never sends your links, page titles or profile names anywhere, and keeps the links you open in memory only. It goes online only to check GitHub for updates, to check a betterlink Pro key with Polar, and to send the anonymous usage note General › Privacy describes, which you can turn off.")
                     .fixedSize(horizontal: false, vertical: true)
             }
             DSSection("Acknowledgements") {

@@ -28,7 +28,10 @@ struct SyncSettingsSection: View {
                     .lineLimit(1).truncationMode(.middle)
             }
             HStack(spacing: DS.Space.space2) {
-                Text(sync.status).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary).lineLimit(2)
+                // Off says so in the row above already; a problem still shows.
+                if sync.folder != nil || sync.status != "Off" {
+                    Text(sync.status).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary).lineLimit(2)
+                }
                 Spacer()
                 if sync.folder != nil { Button("Turn Off") { sync.turnOff() } }
                 Button(sync.folder == nil ? "Choose Folder…" : "Change…") { sync.chooseFolderWithPanel() }

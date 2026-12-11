@@ -97,7 +97,7 @@ struct SidebarImportSection: View {
         } header: {
             Text("Import")
         } footer: {
-            Text("Read from files on this Mac; nothing is fetched. A bookmarks file is the bookmarks.html any browser exports. From a File… also takes Arc's StorableSidebar.json or its Arc Data Export.md, each Space as a Sidebar Profile.")
+            Text("Reads files on this Mac; nothing is downloaded. From a File… takes the bookmarks.html any browser exports, or Arc's StorableSidebar.json or Arc Data Export.md, each Space as a Sidebar Profile.")
                 .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }

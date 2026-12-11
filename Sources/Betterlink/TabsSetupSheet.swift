@@ -96,7 +96,7 @@ struct TabsSetupSheet: View {
     private func addText(_ add: TabsModel.AddStep) -> String {
         switch add {
         case .loadFolder:
-            return "Open Extensions Page opens chrome://extensions in \(browser.name) with the extension's folder in Finder beside it. Turn on Developer mode at the top right of the page, then drag the folder onto the page. Do this once in each profile, and leave Developer mode on."
+            return "Open Extensions Page opens chrome://extensions in \(browser.name) with the extension's folder in Finder beside it. Turn on Developer mode at the top right of the page, then drag the folder onto the page. Do this once in each profile, and leave Developer mode on, or the browser turns the extension off. For Incognito windows, also turn on Allow in Incognito for it."
         case .installAddOn:
             return "Install Add-on opens betterlink's Tabs add-on in \(browser.name), which asks whether to add it. Click Add, then allow it in private windows if you use them. Do this once in each profile."
         case .loadTemporary:
