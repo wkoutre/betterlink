@@ -579,4 +579,20 @@ public struct WindowGlide: Sendable {
         let k = frameCalls.indices.last { can(frameCalls[$0].call, from: states[$0]) } ?? 0
         return (frameCalls[k].call, frameCalls[k].at, states[k], frameCalls.dropFirst(k + 1).map(\.call), !Self.landed(seen, states[k]))
     }
+
+    /// One frame's calls (a position, a size, either order) as the one frame
+    /// in Accessibility's coordinates they give together, from `from` (Cocoa):
+    /// a position places the top left, a size keeps it. Sent as one call
+    /// (`Command.setBounds`), it lands as one frame, where the two calls can
+    /// show apart for a refresh, the far edge out by the frame's step.
+    public static func oneFrame(_ calls: [Call], from: CGRect, mainScreenHeight h: CGFloat) -> CGRect {
+        var r = SidebarGeometry.ax(fromCocoa: from, mainScreenHeight: h)
+        for c in calls {
+            switch c {
+            case .position(let f): r.origin = SidebarGeometry.ax(fromCocoa: f, mainScreenHeight: h).origin
+            case .size(let f): r.size = f.size
+            }
+        }
+        return r
+    }
 }

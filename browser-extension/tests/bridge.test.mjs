@@ -568,3 +568,19 @@ test("every group command is handled", async () => {
     assert.equal(out.at(-1).ok, true, op);
   }
 });
+
+test("setBounds moves the window's whole frame in one update, in whole points", async () => {
+  const { chrome, out, b } = setup();
+  await b.handle({ type: "cmd", id: "sb", op: "setBounds", windowId: 1, left: 280.4, top: 31, width: 1639.6, height: 1049 });
+  assert.deepEqual(chrome.calls, [["windows.update", 1, { left: 280, top: 31, width: 1640, height: 1049 }]]);
+  assert.ok(out.at(-1).ok);
+});
+
+test("setBounds without a whole frame is refused", async () => {
+  const { chrome, out, b } = setup();
+  await b.handle({ type: "cmd", id: "sb", op: "setBounds", windowId: 1, left: 0, top: 0, width: 800 });
+  assert.match(out.at(-1).error, /no height/);
+  await b.handle({ type: "cmd", id: "sb2", op: "setBounds", left: 0, top: 0, width: 800, height: 600 });
+  assert.match(out.at(-1).error, /no window id/);
+  assert.equal(chrome.calls.length, 0);
+});
