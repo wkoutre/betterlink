@@ -17,7 +17,8 @@ import Foundation
 ///
 /// 1. An entry is beside at most one window, and a window has at most one.
 /// 2. A pairing is never kept, whatever made it, once title and frame both say
-///    otherwise.
+///    otherwise, or the title names another browser profile (Dia shows every
+///    profile in one window at one frame, titled "<profile>: <tab>").
 /// 3. The focus counts only once it has held: the same window and the same
 ///    browser window focused at two looks `moment` apart (the caller looks
 ///    again then, `settlesAt`), and never against a title that says no (the
@@ -177,7 +178,12 @@ public struct WindowPairing: Sendable {
     /// one followed, whatever app is in front) with the browsers' own windows.
     /// `others`: by process, where its windows that aren't followed are
     /// (`unlisted`).
-    public mutating func update(_ windows: [Window], others: [Int: [WindowBounds]], in sessions: [BrowserSession], now: Double) -> [Int: Found] {
+    ///
+    /// `profileNames`: each session's browser profile name (by session id),
+    /// where known. A window whose title names its profile (`namedProfile`)
+    /// is never any other profile's window, whatever its frame says.
+    public mutating func update(_ windows: [Window], others: [Int: [WindowBounds]], in sessions: [BrowserSession], now: Double,
+                                profileNames: [String: String] = [:]) -> [Int: Found] {
         let groups = Dictionary(grouping: windows, by: \.pid)
         pairs = pairs.filter { p in windows.contains { $0.id == p.key } }
         focus = focus.filter { groups[$0.key] != nil }
@@ -185,8 +191,12 @@ public struct WindowPairing: Sendable {
         var found: [Int: Found] = [:]
         for (pid, group) in groups {
             let mine = Self.candidates(pid: pid, app: group[0].app, in: sessions)
+            let names = Set(mine.compactMap { profileNames[$0.id] })
             let entries = mine.flatMap { s in
-                s.store.orderedWindows.map { Entry(hit: Hit(session: s.id, windowId: $0.id), window: $0.window, title: $0.tabs.first(where: \.active).map(Self.shownTitle) ?? "") }
+                s.store.orderedWindows.map {
+                    Entry(hit: Hit(session: s.id, windowId: $0.id), window: $0.window, title: $0.tabs.first(where: \.active).map(Self.shownTitle) ?? "",
+                          profile: profileNames[s.id], otherProfiles: names.subtracting([profileNames[s.id]].compactMap { $0 }))
+                }
             }
             let waiting = pair(group, others: others[pid] ?? [], with: entries, pid: pid, now: now)
             for w in group {
@@ -201,17 +211,33 @@ public struct WindowPairing: Sendable {
         var window: BrowserWindow
         /// The active tab's.
         var title: String
+        /// The name of the browser profile this window is in, when known.
+        var profile: String?
+        /// The names of the browser's other profiles that have a session.
+        var otherProfiles: Set<String> = []
 
+        /// The window's title names another browser profile than this one's
+        /// (`WindowPairing.namesOtherProfile`): it is not this window,
+        /// whatever else matches.
+        func otherProfile(_ w: Window) -> Bool {
+            guard let profile else { return false }
+            return WindowPairing.namesOtherProfile(w.title, app: w.app, profile: profile, others: otherProfiles, tab: title)
+        }
         /// Nil when there is no title to compare (a page still loading).
-        func titles(_ w: Window) -> Bool? { w.title.isEmpty || title.isEmpty ? nil : WindowPairing.titled(w.title, by: title) }
+        func titles(_ w: Window) -> Bool? {
+            if otherProfile(w) { return false }
+            return w.title.isEmpty || title.isEmpty ? nil : WindowPairing.titled(w.title, by: title)
+        }
         func isAt(_ w: Window) -> Bool? {
             guard let f = w.frame, let b = window.bounds else { return nil }
             return b.distance(to: f) <= tolerance
         }
         /// Both the title and the frame say it is this window.
         func matches(_ w: Window) -> Bool { isAt(w) == true && titles(w) == true }
-        /// Both the title and the frame say it is another window.
-        func isNot(_ w: Window) -> Bool { titles(w) == false && isAt(w) == false }
+        /// Both the title and the frame say it is another window, or the
+        /// title names another profile: Dia shows every profile in one
+        /// window, at one frame, so there the frame never says no.
+        func isNot(_ w: Window) -> Bool { otherProfile(w) || (titles(w) == false && isAt(w) == false) }
     }
     private static let tolerance = 40.0
 
@@ -231,6 +257,27 @@ public struct WindowPairing: Sendable {
         let stem = shown.dropLast()
         return !stem.isEmpty && tab.hasPrefix(stem)
     }
+
+    /// Whether a window titled `window` (Accessibility's) of the browser named
+    /// `app` says it belongs to another browser profile than `profile`. Dia
+    /// shows all its profiles in one window, switching in place at the same
+    /// frame, and always starts the title with the profile shown and ": "
+    /// ("Uniswap: Figma: The coll…", Dia 1.58 to 1.60): so a Dia title not
+    /// starting with "<profile>: " is another profile's, including one
+    /// without the extension. Elsewhere (Chrome starts the title with the
+    /// tab's) only a title starting with the name of another profile that
+    /// has a session (`others`) and ": " says so, and not when the active
+    /// tab's own title (`tab`) starts the window's.
+    /// An empty title says nothing.
+    public static func namesOtherProfile(_ window: String, app: String, profile: String, others: Set<String>, tab: String) -> Bool {
+        guard !window.isEmpty, !profile.isEmpty, !window.hasPrefix(profile + ": ") else { return false }
+        if namesProfileFirst(app) { return true }
+        if !tab.isEmpty, window.hasPrefix(tab) { return false }
+        return others.contains { !$0.isEmpty && window.hasPrefix($0 + ": ") }
+    }
+
+    /// Browsers whose window title always starts with the profile's name and ": ".
+    public static func namesProfileFirst(_ app: String) -> Bool { app == "Dia" }
 
     /// The title a window showing `tab` can be told by, or "" when there is
     /// none to go by. A page the browser draws itself (chrome://, dia://, …)
@@ -294,8 +341,12 @@ public struct WindowPairing: Sendable {
         // the other profiles' copies of the extension "none of mine", so at
         // most one across them all is focused; with another app in front, none.
         var waiting = false
-        let focused = entries.filter(\.window.focused)
-        if focused.count == 1, let e = focused.first, let w = windows.first(where: \.focused), !e.isNot(w) {
+        // Dia's hidden profiles keep saying they have the focus (their copy
+        // hears no focus lost), so a title naming the profile shown rules
+        // the others out first.
+        let front = windows.first(where: \.focused)
+        let focused = entries.filter { $0.window.focused && !(front.map($0.otherProfile) ?? false) }
+        if focused.count == 1, let e = focused.first, let w = front, !e.isNot(w) {
             if focus[pid]?.window != w.id || focus[pid]?.hit != e.hit { focus[pid] = Focus(window: w.id, hit: e.hit, since: now) }
             let since = focus[pid]?.since ?? now
             let same = pairs[w.id].flatMap { $0.hit == e.hit ? $0 : nil }

@@ -479,7 +479,9 @@ final class SidebarController: ObservableObject {
                 },
                 TabsModel.shared.$profiles.sink { [weak self] p in
                     self?.profiles = p.mapValues { SidebarLook.Profile(ref: $0.ref, name: $0.name, color: $0.color) }
-                    self?.refreshLooks()
+                    // The pairing reads the profiles' names (a Dia window's
+                    // title names its profile), and looks again with them.
+                    self?.pair()
                 },
                 SidebarHoldsModel.shared.$ledger.sink { [weak self] l in
                     self?.ledger = l
@@ -785,7 +787,11 @@ final class SidebarController: ObservableObject {
         // counted, and what a window is paired with is the browser's word for it.
         let before = pairing.byFocus, was = found
         let others = WindowPairing.unlisted(server, followed: Set(followed.map(\.number)))
-        found = pairing.update(windows, others: others, in: sessions, now: CACurrentMediaTime())
+        // Each session's browser profile name: a Dia window's title names the
+        // profile it shows, and Dia shows every profile in one window.
+        let names = Dictionary(sessions.compactMap { s in s.instance.flatMap { profiles[$0] }.map { (s.id, $0.name) } },
+                               uniquingKeysWith: { a, _ in a })
+        found = pairing.update(windows, others: others, in: sessions, now: CACurrentMediaTime(), profileNames: names)
         reportLost(windows, was: was, others: others, now: CACurrentMediaTime())
         checkUnseen(windows, others: others, now: CACurrentMediaTime())
         if DragTrace.enabled {
