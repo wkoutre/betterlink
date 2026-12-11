@@ -153,7 +153,12 @@ public struct WindowKinds: Equatable, Sendable {
         // What the window itself shows outweighs a pairing that says popup.
         if s.tabs || s.word == .normal { return .browser }
         if s.word == .other { return .notBrowser }
-        if readable, !s.emptyGroup { return Self.lookedOut(s) ? .notBrowser : .unknown }
+        if readable, !s.emptyGroup {
+            guard Self.lookedOut(s) else { return .unknown }
+            // Looked out, with the extension connected: the browser's word
+            // decides (`awaitsWord`), and only no word in time makes it not one.
+            return listening && !s.waited ? .unknown : .notBrowser
+        }
         return listening && !s.waited ? .unknown : .browser
     }
 
@@ -171,9 +176,19 @@ public struct WindowKinds: Equatable, Sendable {
     /// alone: no look will tell (tabs can't tell this browser's windows
     /// apart, or this window shows an empty group of tabs), and `wordWait`
     /// after it appeared it counts as a browser window (`waited`).
+    ///
+    /// A window looked out in a browser whose tabs tell its windows apart
+    /// waits for the word too, while the extension is connected: Dia (1.60.1,
+    /// MAC-MINI-16, 2026-12-11) shows a new window's one tab to Accessibility
+    /// as rows of AXUnknown, no tab, until the window has had a second, so a
+    /// new Dia window was looked out and never got its sidebar. Only a window
+    /// waiting for its word is paired, so without this the word that it is a
+    /// normal window (which then makes tabs decide nothing in Dia) never came.
+    /// No word in time leaves it not a browser window.
     public func awaitsWord(_ window: UInt32) -> Bool {
         let s = seen[window] ?? Seen()
-        return (!readable || s.emptyGroup) && listening && !s.tabs && s.word == nil && !s.waited
+        let looksCantTell = !readable || s.emptyGroup || Self.lookedOut(s)
+        return looksCantTell && listening && !s.tabs && s.word == nil && !s.waited
     }
 
     /// Whether a look at a window that an event merely lists is of use: not
