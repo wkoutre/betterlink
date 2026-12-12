@@ -48,10 +48,12 @@ let slug = browserName.lowercased().filter { $0.isLetter || $0.isNumber }
 
 let dir = SocketDirectory.path
 try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-guard let socketPath = SocketDirectory.hostSocket(in: dir, browser: slug, pid: myPid) else {
+func folderTooLong() -> Never {
     log("the socket folder \(dir) is too long for a socket's address (\(SocketDirectory.longestPath) bytes): set BETTERLINK_TABS_SOCKET_DIR to a shorter one")
     exit(1)
 }
+// A plain global (not a `guard let`), so the signal handlers below, C function pointers, can use it.
+let socketPath = SocketDirectory.hostSocket(in: dir, browser: slug, pid: myPid) ?? folderTooLong()
 
 func makeAddr(_ path: String) -> sockaddr_un {
     var addr = sockaddr_un()
