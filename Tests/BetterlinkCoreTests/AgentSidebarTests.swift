@@ -39,11 +39,34 @@ struct AgentSidebarTests {
         #expect(call("sidebar.profiles.assign", ["profile": "Job", "browser": "Google Chrome", "browserProfile": "Profile 1"], in: f).ok)
         let ref = ProfileRef(browser: "com.google.Chrome", directory: "Profile 1")
         #expect(try lib(f).profile(for: ref)?.name == "Job")
-        #expect(call("sidebar.profiles.unassign", ["browser": "com.google.Chrome", "browserProfile": "Profile 1"], in: f).ok)
-        #expect(try lib(f).profile(for: ref)?.name == "Primary")
+        let un = call("sidebar.profiles.unassign", ["browser": "com.google.Chrome", "browserProfile": "Profile 1"], in: f)
+        #expect(un.ok)
+        // Linked to none: it shows none (Nick, 2026-12-12), not the first one linked to nothing.
+        #expect(try lib(f).profile(for: ref) == nil)
+        #expect(((un.data as? [String: Any])?["note"] as? String)?.contains("no Sidebar Profile") == true)
         #expect(call("sidebar.profiles.remove", ["profile": "Job"], in: f).ok)
         let last = call("sidebar.profiles.remove", ["profile": "Primary"], in: f)
         #expect(!last.ok && last.error!.contains("only Sidebar Profile"))
+    }
+
+    /// A second Sidebar Profile made with the command keeps the starter
+    /// showing for this Mac's browser profiles (those in rules.json), as the
+    /// sidebar's New Sidebar Profile does.
+    @Test func aSecondProfileKeepsTheFirstShowingWhereItDid() throws {
+        let f = try folder()
+        let personal = ProfileRef(browser: "com.google.Chrome", directory: "Default")
+        let job = ProfileRef(browser: "com.google.Chrome", directory: "Profile 1")
+        _ = try RuleStore(folder: f).update {
+            $0.profiles = [BrowserProfile(browser: personal.browser, directory: personal.directory, name: "Personal", color: nil),
+                           BrowserProfile(browser: job.browser, directory: job.directory, name: "Job", color: nil)]
+        }
+        #expect(try lib(f).profile(for: personal)?.name == "Primary", "the starter shows everywhere")
+        #expect(call("sidebar.profiles.add", ["name": "Work"], in: f).ok)
+        #expect(try lib(f).profile(for: personal)?.name == "Primary")
+        #expect(try lib(f).profile(for: job)?.name == "Primary")
+        #expect(call("sidebar.profiles.assign", ["profile": "Work", "browser": "Google Chrome", "browserProfile": "Profile 1"], in: f).ok)
+        #expect(try lib(f).profile(for: job)?.name == "Work")
+        #expect(try lib(f).profile(for: personal)?.name == "Primary")
     }
 
     @Test func profileMustBeNamedWhenThereAreSeveral() throws {

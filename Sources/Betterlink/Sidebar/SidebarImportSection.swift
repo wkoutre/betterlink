@@ -151,7 +151,18 @@ struct SidebarImportSection: View {
     private func finishArc(_ spaces: [ImportedSidebar], replacing: Bool) {
         var made: [UUID] = []
         let refilled = replacing ? Set(lib.library.importedBefore(spaces).map(\.id)) : []
-        lib.change(allowingNewProfiles: true) { made = $0.addProfiles(spaces, replacing: replacing) }
+        let named = model.catalog.profiles
+            .filter { p in model.browsers.contains { $0.bundleId == p.browser } }
+            .map { p in (ref: p.ref, name: p.name) }
+        // Asked once per Space: a refilled one was offered when it was new.
+        // Worked out with the import, before a Sidebar Profile that showed
+        // everywhere is linked to every browser profile (keepingShown), as
+        // that would leave none to suggest.
+        var suggested: [(profile: UUID, ref: ProfileRef)] = []
+        lib.change(allowingNewProfiles: true) {
+            made = $0.addProfiles(spaces, replacing: replacing)
+            suggested = $0.suggestedLinks(for: made.filter { !refilled.contains($0) }, browserProfiles: named)
+        }
         if let problem = lib.problem { return show(problem, failed: true) }
         let total = spaces.reduce(0) { $0 + $1.linkCount }
         let notes = spaces.reduce(ImportNotes()) { $0 + $1.notes }
@@ -164,11 +175,7 @@ struct SidebarImportSection: View {
         if notes.skipped > 0 { text += " \(count(notes.skipped, "item")) without a web address (easels, notes, files, Arc pages) stayed behind." }
         show(text + " Pick one from the \u{2699} at the top of the sidebar.", failed: false)
 
-        let named = model.catalog.profiles
-            .filter { p in model.browsers.contains { $0.bundleId == p.browser } }
-            .map { p in (ref: p.ref, name: p.name) }
-        // Asked once per Space: a refilled one was offered when it was new.
-        links = lib.library.suggestedLinks(for: fresh, browserProfiles: named).compactMap { s in
+        links = suggested.compactMap { s in
             guard let sp = lib.library.profiles.first(where: { $0.id == s.profile }) else { return nil }
             let browser = Browser.known(bundleId: s.ref.browser)?.name ?? s.ref.browser
             return SuggestedLink(profile: s.profile, ref: s.ref, label: "\(sp.name) in \(browser)")

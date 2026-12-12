@@ -88,7 +88,7 @@ public enum AskWhere {
     ///   - has: whether this Mac has a browser profile (`Router.has`).
     ///
     /// A Sidebar Profile opens in the first browser profile linked to it that
-    /// this Mac has; one linked to none (the catch-all) opens where the link
+    /// this Mac has; one linked to none opens where the link
     /// would have gone, so it adds no row of its own.
     public static func choices(library: SidebarLibrary, routed: ProfileRef, has: (ProfileRef) -> Bool) -> [Choice] {
         var out = [Choice(kind: .open, title: "Open", detail: nil, opensIn: routed)]

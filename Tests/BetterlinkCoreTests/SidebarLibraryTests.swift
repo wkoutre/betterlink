@@ -6,28 +6,86 @@ struct SidebarLibraryTests {
     let chromeDefault = ProfileRef(browser: "com.google.Chrome", directory: "Default")
     let chromeClaude = ProfileRef(browser: "com.google.Chrome", directory: "Profile 1")
 
-    @Test func eachBrowserProfileGetsItsLinkedSidebarProfileElseTheCatchAll() {
+    /// Nick (2026-12-12): a browser profile linked to no Sidebar Profile
+    /// shows none. On MAC-MINI-24 a Sidebar Profile synced in ("Uniswap",
+    /// linked to nothing there, as sync leaves links per Mac) became the one
+    /// every unlinked Dia profile showed.
+    @Test func aBrowserProfileLinkedToNoneShowsNone() {
         let work = SidebarProfile(name: "Work", browserProfiles: [chromeClaude])
-        let primary = SidebarProfile(name: "Primary")
-        let lib = SidebarLibrary(profiles: [work, primary])
+        let synced = SidebarProfile(name: "Synced")
+        let lib = SidebarLibrary(profiles: [work, synced])
         #expect(lib.profile(for: chromeClaude)?.name == "Work")
-        #expect(lib.profile(for: chromeDefault)?.name == "Primary")
-        #expect(lib.profile(for: nil)?.name == "Primary")
-        #expect(SidebarLibrary(profiles: [work]).profile(for: chromeDefault)?.name == "Work")
+        #expect(lib.profile(for: chromeDefault) == nil)
+        #expect(lib.profile(for: nil) == nil)
+        #expect(SidebarLibrary(profiles: [work]).profile(for: chromeDefault) == nil, "linked elsewhere: not this one")
     }
 
-    /// `tabs save` with no profile named: the one the tabs' sidebar shows,
-    /// which for a browser profile that can't be told is the catch-all, as on
-    /// screen; tabs whose sidebars show different profiles name none.
+    /// How a library starts: one Sidebar Profile linked to nothing shows for
+    /// every browser profile, and for a window whose isn't known yet.
+    @Test func theOnlySidebarProfileLinkedToNothingShowsEverywhere() {
+        let lib = SidebarLibrary.starter
+        #expect(lib.profile(for: chromeDefault)?.name == "Primary")
+        #expect(lib.profile(for: nil)?.name == "Primary")
+        #expect(lib.soleUnlinked?.name == "Primary")
+        #expect(SidebarLibrary(profiles: [SidebarProfile(name: "A"), SidebarProfile(name: "B")]).soleUnlinked == nil)
+    }
+
+    /// `tabs save` with no profile named: the one the tabs' sidebar shows;
+    /// tabs whose sidebars show different profiles, or none, name none.
     @Test func theProfileSeveralTabsSidebarsShow() {
         let work = SidebarProfile(name: "Work", browserProfiles: [chromeClaude])
-        let primary = SidebarProfile(name: "Primary")
-        let lib = SidebarLibrary(profiles: [work, primary])
-        #expect(lib.shownProfile(for: [nil]) == primary.id, "a profile that can't be told shows the catch-all")
-        #expect(lib.shownProfile(for: [chromeDefault, nil]) == primary.id)
+        let other = SidebarProfile(name: "Other")
+        let lib = SidebarLibrary(profiles: [work, other])
+        #expect(lib.shownProfile(for: [nil]) == nil, "a profile that can't be told shows none")
+        #expect(lib.shownProfile(for: [chromeDefault]) == nil)
         #expect(lib.shownProfile(for: [chromeClaude, chromeClaude]) == work.id)
-        #expect(lib.shownProfile(for: [chromeClaude, nil]) == nil, "two sidebars, two profiles: ask")
+        #expect(lib.shownProfile(for: [chromeClaude, chromeDefault]) == nil, "one shows Work, one none: ask")
         #expect(lib.shownProfile(for: []) == nil)
+        #expect(SidebarLibrary.starter.shownProfile(for: [nil, chromeDefault]) == SidebarLibrary.starter.profiles[0].id)
+    }
+
+    /// Adding a second Sidebar Profile (made in the sidebar, synced in,
+    /// imported) keeps every browser profile showing the first: it is linked
+    /// to this Mac's browser profiles not linked to the new one.
+    @Test func aSecondSidebarProfileKeepsWhatTheFirstShowed() {
+        let safari = ProfileRef(browser: "com.apple.Safari", directory: "")
+        let before = SidebarLibrary.starter
+        var after = before
+        after.addProfile(named: "Work", showingFor: chromeClaude)
+        let kept = after.keepingShown(from: before, thisMac: [chromeDefault, chromeClaude, safari, chromeDefault])
+        #expect(kept.profile(for: chromeDefault)?.name == "Primary")
+        #expect(kept.profile(for: safari)?.name == "Primary")
+        #expect(kept.profile(for: chromeClaude)?.name == "Work")
+        #expect(kept.profiles[0].browserProfiles == [chromeDefault, safari])
+        // Synced in, linked to nothing: Primary still shows everywhere, the new one nowhere.
+        var synced = before
+        synced.profiles.append(SidebarProfile(name: "Synced"))
+        let s = synced.keepingShown(from: before, thisMac: [chromeDefault, chromeClaude])
+        #expect(s.profile(for: chromeClaude)?.name == "Primary")
+        #expect(!s.profiles.contains { $0.name == "Synced" && !$0.browserProfiles.isEmpty })
+        // Nothing to keep: not one unlinked before, or nothing added.
+        #expect(after.keepingShown(from: after, thisMac: [chromeDefault]) == after)
+        #expect(before.keepingShown(from: before, thisMac: [chromeDefault]) == before)
+        let two = SidebarLibrary(profiles: [SidebarProfile(name: "A"), SidebarProfile(name: "B")])
+        var three = two; three.profiles.append(SidebarProfile(name: "C"))
+        #expect(three.keepingShown(from: two, thisMac: [chromeDefault]) == three)
+    }
+
+    /// What a sidebar shows for a browser profile linked to none is in no
+    /// library, so a save aimed at it changes nothing.
+    @Test func theNoProfileStandInSavesNothing() {
+        var lib = SidebarLibrary.starter
+        let before = lib
+        lib.update(SidebarProfile.noProfile.id) { $0.addFavorite(SavedLink(title: "A", url: "https://a.example/")) }
+        #expect(lib == before)
+        #expect(SidebarProfile.noProfile.isNoProfile && !before.profiles[0].isNoProfile)
+    }
+
+    /// The ⚙'s None and `sidebar profiles unassign`.
+    @Test func unlinkingShowsNone() {
+        var lib = SidebarLibrary(profiles: [SidebarProfile(name: "A", browserProfiles: [chromeClaude]), SidebarProfile(name: "B")])
+        lib.unlink(chromeClaude)
+        #expect(lib.profile(for: chromeClaude) == nil)
     }
 
     @Test func linkingABrowserProfileMovesItToThatSidebarProfile() {

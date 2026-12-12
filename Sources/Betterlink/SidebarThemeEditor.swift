@@ -104,8 +104,8 @@ struct SidebarThemeEditor: View {
     // MARK: - What it shows
 
     /// The browser profile color this Sidebar Profile is shown with: that of
-    /// the first browser profile showing it (linked to it, or, for the
-    /// catch-all, linked to no other) that has one.
+    /// the first browser profile showing it (linked to it, or, for a
+    /// library's only Sidebar Profile linked to nothing, any) that has one.
     private var browserColor: UInt32? {
         guard let profile else { return nil }
         return tabs.profiles.values.filter { lib.library.profile(for: $0.ref)?.id == profile.id }

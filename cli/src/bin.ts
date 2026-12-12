@@ -441,7 +441,7 @@ const sidebarProfiles = Cli.create('profiles', {
     },
   })
   .command('unassign', {
-    description: 'Let a browser profile show the default Sidebar Profile again',
+    description: 'Show no Sidebar Profile for a browser profile, only its tabs (with one Sidebar Profile, that one shows everywhere)',
     options: z.object(browserProfileOptions),
     run: (c) => core('sidebar.profiles.unassign', c.options),
   })

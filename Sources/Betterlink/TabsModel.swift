@@ -224,9 +224,19 @@ final class TabsModel: ObservableObject {
         return paths
     }
 
+    /// A browser without profiles (Safari): its one browser profile, named
+    /// for the browser, as Link Rules lists it (`ProfileCatalog.addingPlain`).
+    nonisolated static func plainProfile(of s: BrowserSession) -> (ProfileRef, String, UInt32?)? {
+        guard let app = NSRunningApplication(processIdentifier: pid_t(s.browserPid)),
+              let browser = app.bundleIdentifier.flatMap({ Browser.known(bundleId: $0) }),
+              browser.family == .plain else { return nil }
+        return (ProfileRef(browser: browser.bundleId, directory: ""), browser.name, nil)
+    }
+
     /// A session's profile name, at once (the command line has no time to wait
     /// for the background look). Nil when it can't be told.
     nonisolated static func profileName(of s: BrowserSession) -> String? {
+        if let plain = plainProfile(of: s) { return plain.1 }
         guard let instance = s.instance, let place = profileFolder(of: s) else { return nil }
         return readProfile(instance: instance, browserPid: s.browserPid, place.browser, place.root)?.1
     }
@@ -375,6 +385,14 @@ final class TabsModel: ObservableObject {
         for s in sessions {
             // Known ones are read again at most every 30 s, on the next tab
             // change, so a name or color changed in the browser shows up.
+            // Safari has no profile folders: its one browser profile is the
+            // browser, as Link Rules lists it, so its sidebar can be given a
+            // Sidebar Profile like any other.
+            if let instance = s.instance, let plain = Self.plainProfile(of: s) {
+                if let old = profiles[instance], old.ref == plain.0, old.name == plain.1 { continue }
+                profiles[instance] = plain
+                continue
+            }
             guard let instance = s.instance,
                   Date().timeIntervalSince(profileLookups[instance] ?? .distantPast)
                     > ProfileLocator.lookAgain(found: profiles[instance] != nil,

@@ -149,10 +149,11 @@ struct SidebarShelf: Equatable {
     var links = 0
 
     /// This shelf after `library` changed or the window's browser profile is
-    /// now `ref`.
+    /// now `ref`. A browser profile linked to no Sidebar Profile shows
+    /// `SidebarProfile.noProfile`: its tabs, and nothing saved.
     func next(_ library: SidebarLibrary, ref: ProfileRef?) -> SidebarShelf {
         var s = self
-        let p = library.profile(for: ref)
+        let p = library.profile(for: ref) ?? (library.profiles.isEmpty ? nil : SidebarProfile.noProfile)
         let names = library.profiles.map { Name(id: $0.id, name: $0.name) }
         if names != s.names { s.names = names }
         guard p != profile else { return s }

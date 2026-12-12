@@ -34,6 +34,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var lastOtherApp: NSRunningApplication?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // This Mac's browser profiles, for a second Sidebar Profile to keep
+        // the first showing where it did (SidebarLibrary.keepingShown).
+        SidebarLibraryModel.shared.browserProfiles = { [model] in
+            model.catalog.addingPlain(installed: model.browsers).profiles.map(\.ref)
+        }
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
                                                      forEventClass: kInternetEventClass, andEventID: kAEGetURL)
         // The app a link is clicked in, to give it the front back when the link goes nowhere.

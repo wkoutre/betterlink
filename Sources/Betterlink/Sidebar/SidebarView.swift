@@ -151,6 +151,16 @@ struct SidebarView: View {
                     .onChange(of: look.match?.profile?.ref) { creatingProfileFor = nil }
                     .onChange(of: profile?.id) { renamingProfile = nil; profileNameProblem = nil }
             }
+            if !compact, profile?.isNoProfile == true, match?.profile != nil, creatingProfileFor == nil {
+                // This browser profile shows no Sidebar Profile: say where one is chosen.
+                Text("Choose a Sidebar Profile from \(Image(systemName: "gearshape")) for Favorites and folders.")
+                    .font(DS.TextStyle.caption)
+                    .foregroundStyle(pal.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, DS.Space.space4)
+                    .padding(.bottom, DS.Space.space2)
+                    .accessibilityIdentifier("sidebar.noProfileHint")
+            }
             if compact, let m = match, let profile {
                 compactList(profile, m, windowTabs)
             } else if compact {
@@ -242,8 +252,10 @@ struct SidebarView: View {
                                     // A double-click between or below the rows: a new tab, as in a tab strip (#45).
                                     .onTapGesture(count: 2) { focusNewTab() }
                                     .contextMenu {
-                                        Button("New Folder") { newFolder(in: nil, profile) }
-                                        Divider()
+                                        if !profile.isNoProfile {
+                                            Button("New Folder") { newFolder(in: nil, profile) }
+                                            Divider()
+                                        }
                                         undoMenu()
                                     }
                             }
@@ -489,7 +501,7 @@ struct SidebarView: View {
                 confirmProfileDelete = nil
             }
         } message: {
-            Text("Its Favorites and folders are deleted with it. Browser Profiles that showed it show another one.")
+            Text("Its Favorites and folders are deleted with it. Browser Profiles that showed it show no Sidebar Profile until you choose one.")
         }
     }
 
@@ -531,7 +543,9 @@ struct SidebarView: View {
                     .onSubmit { renameProfile(p.id) }
                     .onExitCommand { renamingProfile = nil; profileNameProblem = nil }
             } else {
-                Text(profile?.name ?? "Sidebar")
+                // No Sidebar Profile: said only once the browser profile is
+                // known (until then the ⚙ waits too).
+                Text(profile.map { $0.isNoProfile ? (known ? $0.name : "Sidebar") : $0.name } ?? "Sidebar")
                     .font(DS.TextStyle.headline)
                     .foregroundStyle(pal.text)
                     .lineLimit(1)
@@ -544,7 +558,7 @@ struct SidebarView: View {
                 .accessibilityLabel("Find a Tab")
             Button { if let p = profile { newFolder(in: nil, p) } } label: { headerIcon("plus") }
                 .buttonStyle(PressStyle())
-                .disabled(match == nil || profile == nil)
+                .disabled(match == nil || profile == nil || profile?.isNoProfile == true)
                 .help("New Folder")
                 .accessibilityLabel("New Folder")
             // The Sidebar Profile's settings: which one this Browser Profile
@@ -594,13 +608,20 @@ struct SidebarView: View {
                         if sp.id == profile?.id { Label(sp.name, systemImage: "checkmark") } else { Text(sp.name) }
                     }
                 }
+                // Only its tabs (`betterlink sidebar profiles unassign`). With
+                // one Sidebar Profile there is no None: it shows everywhere.
+                if sidebar.shelf.names.count > 1 {
+                    Button { animate { lib.change(undoable: true) { $0.unlink(known.ref) } } } label: {
+                        if profile?.isNoProfile == true { Label("None", systemImage: "checkmark") } else { Text("None") }
+                    }
+                }
             }
             Button("New Sidebar Profile…") {
                 renaming = nil; iconEditing = nil; renamingProfile = nil; profileNameProblem = nil
                 profileDraft = ""; creatingProfileFor = known.ref
             }
         }
-        if let p = profile {
+        if let p = profile, !p.isNoProfile {
             Divider()
             Button("Rename…") { renaming = nil; iconEditing = nil; profileDraft = p.name; renamingProfile = p.id }
             Button("Theme…") {
@@ -950,7 +971,7 @@ struct SidebarView: View {
         }
         // The group's pages, saved as links: the tabs become the links' tabs
         // and show in the new folder from then on.
-        Button("Save Group as Folder") { saveGroupAsFolder(g, inside, p) }
+        if !p.isNoProfile { Button("Save Group as Folder") { saveGroupAsFolder(g, inside, p) } }
         Button("Copy Links") { TabsModel.copy(inside.map(\.url).joined(separator: "\n")) }
         Divider()
         if m.session.can(.ungroup) { Button("Ungroup") { tabs.ungroup(inside, in: m.session) } }
@@ -1725,17 +1746,20 @@ struct SidebarView: View {
         let canFavorite = !parts.tabs.isEmpty || parts.saved.contains { !favorites.contains($0) && p.folder($0) == nil }
         // Not into a picked folder or one inside it.
         let inside: Set<UUID> = Set(parts.saved.flatMap { id -> [UUID] in [id] + Self.folders(p.children(of: id), prefix: "").map(\.id) })
-        Button(p.favoritesFull ? Self.favoritesFullTitle : "Add to Favorites") { bulkPlace(at: .favorites(.max)) }
-            .disabled(!canFavorite || p.favoritesFull)
-        Menu(parts.saved.isEmpty ? "Save to Folder" : "Move to Folder") {
-            ForEach(Self.folders(p.items, prefix: "").filter { !inside.contains($0.id) }) { f in
-                Button(f.label) { bulkPlace(at: .items(parent: f.id, index: .max)) }
+        // Nothing is saved for a browser profile showing no Sidebar Profile.
+        if !p.isNoProfile {
+            Button(p.favoritesFull ? Self.favoritesFullTitle : "Add to Favorites") { bulkPlace(at: .favorites(.max)) }
+                .disabled(!canFavorite || p.favoritesFull)
+            Menu(parts.saved.isEmpty ? "Save to Folder" : "Move to Folder") {
+                ForEach(Self.folders(p.items, prefix: "").filter { !inside.contains($0.id) }) { f in
+                    Button(f.label) { bulkPlace(at: .items(parent: f.id, index: .max)) }
+                }
+                Divider()
+                Button("Top Level") { bulkPlace(at: .items(parent: nil, index: .max)) }
             }
+            Button("New Folder with Selection") { bulkNewFolder() }
             Divider()
-            Button("Top Level") { bulkPlace(at: .items(parent: nil, index: .max)) }
         }
-        Button("New Folder with Selection") { bulkNewFolder() }
-        Divider()
         if !closed.isEmpty {
             Button("Open \(Self.count(closed.count, "Link", "Links"))") { bulkOpen() }
         }
@@ -1865,7 +1889,7 @@ struct SidebarView: View {
     /// that would happen (review F4). False while it drags nothing, so the
     /// drop zones stay hidden.
     private func allowed(_ spot: SidebarProfile.Spot, _ p: SidebarProfile) -> Bool {
-        guard let key = dragging else { return false }
+        guard !p.isNoProfile, let key = dragging else { return false }
         let keys = SidebarDrag.keys(in: key)
         // Several picked rows dragged as one: when any of them would land.
         if keys.count > 1 {
@@ -2223,22 +2247,25 @@ struct SidebarView: View {
 
     @ViewBuilder
     private func tabMenu(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ open: [BrowserTab], renameable: Bool = true) -> some View {
-        Button(p.favoritesFull ? Self.favoritesFullTitle : "Add to Favorites") { save(tab, p) { $0.addFavorite($1) } }
-            .disabled(p.favoritesFull)
-        Menu("Save to Folder") {
-            ForEach(Self.folders(p.items, prefix: "")) { f in
-                Button(f.label) { save(tab, p) { $0.addLink($1, in: f.id) } }
-            }
-            Button("New Folder…") {
-                var made: UUID?
-                save(tab, p) {
-                    made = $0.addFolder("New Folder")
-                    if let made { $0.addLink($1, in: made) }
+        // Nothing is saved for a browser profile showing no Sidebar Profile.
+        if !p.isNoProfile {
+            Button(p.favoritesFull ? Self.favoritesFullTitle : "Add to Favorites") { save(tab, p) { $0.addFavorite($1) } }
+                .disabled(p.favoritesFull)
+            Menu("Save to Folder") {
+                ForEach(Self.folders(p.items, prefix: "")) { f in
+                    Button(f.label) { save(tab, p) { $0.addLink($1, in: f.id) } }
                 }
-                if let made { startRename(made, "New Folder") }
+                Button("New Folder…") {
+                    var made: UUID?
+                    save(tab, p) {
+                        made = $0.addFolder("New Folder")
+                        if let made { $0.addLink($1, in: made) }
+                    }
+                    if let made { startRename(made, "New Folder") }
+                }
             }
+            Divider()
         }
-        Divider()
         // What the browser's own tab strip offers, for when the sidebar stands
         // in for it. Each shows only when the installed extension can do it.
         Button("Copy Link") { TabsModel.copy(tab.url) }
