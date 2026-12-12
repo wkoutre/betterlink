@@ -306,13 +306,19 @@ private nonisolated(unsafe) var made: String?
     /// it. An edit to its own profile does, and so does a new name for any
     /// profile, which the header's menu lists (#50).
     @Test func anEditToAnotherProfileRedrawsNothingHere() throws {
-        let shown = profile(favorites: 1)
+        // The window's browser profile is linked to `shown`: one linked to
+        // none shows no Sidebar Profile (Nick, 2026-12-12).
+        let ref = ProfileRef(browser: "com.google.Chrome", directory: "Default")
+        var shown = profile(favorites: 1)
+        shown.browserProfiles = [ref]
         var other = SidebarProfile(name: "Other")
         other.addLink(SavedLink(title: "Elsewhere", url: "https://elsewhere.example/"))
         let lib = SidebarLibraryModel.shared
         lib.change { $0 = SidebarLibrary(profiles: [shown, other]) }
         try #require(lib.problem == nil)
-        instance.show(look(tabs))
+        var linked = look(tabs)
+        if case .window(var m) = linked { m.profile = .init(ref: ref, name: "Personal"); linked = .window(m) }
+        instance.show(linked)
         try #require(instance.shelf.profile?.id == shown.id)
         var told = 0
         let watching = instance.objectWillChange.sink { told += 1 }
@@ -327,6 +333,27 @@ private nonisolated(unsafe) var made: String?
         lib.change(profile: shown.id) { $0.addLink(SavedLink(title: "Here", url: "https://here.example/")) }
         #expect(told == 2)
         #expect(instance.shelf.profile == lib.library.profiles.first)
+    }
+
+    /// A browser profile linked to no Sidebar Profile, with several in the
+    /// library, shows none: its tabs and nothing saved (Nick, 2026-12-12; a
+    /// synced-in profile linked to nothing used to show for every one). The
+    /// None in the cog's menu puts it back there.
+    @Test func aBrowserProfileLinkedToNoneShowsNoSidebarProfile() throws {
+        let ref = ProfileRef(browser: "com.google.Chrome", directory: "Default")
+        let work = SidebarProfile(name: "Work", browserProfiles: [ProfileRef(browser: "com.google.Chrome", directory: "Profile 1")])
+        let synced = profile(favorites: 1)
+        let lib = SidebarLibraryModel.shared
+        lib.change { $0 = SidebarLibrary(profiles: [work, synced]) }
+        try #require(lib.problem == nil)
+        var linked = look(tabs)
+        if case .window(var m) = linked { m.profile = .init(ref: ref, name: "Personal"); linked = .window(m) }
+        instance.show(linked)
+        #expect(instance.shelf.profile?.isNoProfile == true)
+        lib.change { $0.link(ref, to: synced.id) }
+        #expect(instance.shelf.profile?.id == synced.id)
+        lib.change { $0.unlink(ref) }
+        #expect(instance.shelf.profile?.isNoProfile == true)
     }
 
     /// Two windows showing the same Sidebar Profile each keep their own open
