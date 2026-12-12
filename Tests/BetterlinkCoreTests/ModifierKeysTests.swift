@@ -61,6 +61,19 @@ import Testing
         #expect(problems[2]?.contains("rule 1") == true)
         #expect(ModifierRule.problems(in: [rule, ModifierRule(keys: [], profile: "Default")])[1] == "Choose at least one key.")
     }
+
+    @Test func keysForAnotherMacNeverClashWithThisMacs() {
+        // ⌃⌘ for Dia (synced from a Mac with Dia), then ⌃⌘ for Brave here.
+        let dia = ModifierRule(keys: [.control, .command], browser: "company.thebrowser.dia", profile: "Default")
+        let brave = ModifierRule(keys: [.control, .command], profile: "Profile 1")
+        let here: (ModifierRule) -> Bool = { $0.browser != "company.thebrowser.dia" }
+        #expect(ModifierRule.problems(in: [dia, brave], applies: here).isEmpty)
+        #expect(ModifierRule.problems(in: [dia, dia, brave], applies: here).isEmpty)
+        // A Mac with both: the second can never match.
+        #expect(ModifierRule.problems(in: [dia, brave]).keys.sorted() == [1])
+        // Its own problem still shows, whatever Mac it is for.
+        #expect(ModifierRule.problems(in: [ModifierRule(keys: [], browser: "company.thebrowser.dia", profile: "Default")], applies: here)[0] != nil)
+    }
 }
 
 private struct FixedVerdict: LinkScript {
@@ -123,11 +136,19 @@ private final class KeysSeen: LinkScript, @unchecked Sendable {
         #expect(router().decide("javascript:alert(1)", modifiers: [.control, .command]).action == .refuse)
     }
 
-    @Test func aMissingProfileOpensInTheFallback() {
+    @Test func aRuleForAMissingProfileIsPassedOver() {
+        // Alone: the keys choose nothing, so the link routes as a plain click.
         let r = router(keyRules: [ModifierRule(keys: [.control, .command], profile: "Profile 9")])
         let d = r.decide("https://example.com/", modifiers: [.control, .command])
-        #expect(profile(of: d) == "Default")
-        #expect(d.reason.contains("missing profile"))
+        #expect(d.chosenBy == nil)
+        #expect(!d.reason.contains("Holding"))
+        // Nick's work laptop: ⌃⌘ for a Dia profile synced from his Dia Mac,
+        // then ⌃⌘ for a profile this Mac has. The second one takes the click.
+        let two = router(keyRules: [ModifierRule(keys: [.control, .command], browser: "company.thebrowser.dia", profile: "Default"),
+                                    ModifierRule(keys: [.control, .command], profile: "Profile 1")])
+        let held = two.decide("https://example.com/", modifiers: [.control, .command])
+        #expect(profile(of: held) == "Profile 1")
+        #expect(held.chosenBy == Decision.Chooser.keys([.control, .command]))
     }
 
     @Test func aRuleWithNoKeysNeverMatchesAPlainClick() {

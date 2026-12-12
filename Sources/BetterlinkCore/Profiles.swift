@@ -82,6 +82,19 @@ public struct Browser: Equatable, Hashable, Sendable, Identifiable {
 
     public static func known(bundleId: String) -> Browser? { known.first { $0.bundleId == bundleId } }
 
+    /// The known browsers `isInstalled` accepts, in `known`'s order. With
+    /// `BETTERLINK_HOME` set (a test folder), `BETTERLINK_BROWSERS` (bundle
+    /// ids, comma separated) narrows them, to see how a Mac without some
+    /// browser treats settings synced from one with it. Ignored otherwise,
+    /// so it can never change what a real setup routes.
+    public static func installed(_ isInstalled: (String) -> Bool,
+                                 environment: [String: String] = ProcessInfo.processInfo.environment) -> [Browser] {
+        let list = known.filter { isInstalled($0.bundleId) }
+        guard let home = environment["BETTERLINK_HOME"], !home.isEmpty, let only = environment["BETTERLINK_BROWSERS"] else { return list }
+        let keep = Set(only.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+        return list.filter { keep.contains($0.bundleId) }
+    }
+
     /// How the Tabs extension in a browser reaches betterlink.
     public enum TabRoute: Equatable, Sendable {
         /// A Chromium browser, or Firefox or Zen, starts betterlink-tabhost
@@ -312,13 +325,18 @@ public struct ProfileCatalog: Equatable, Sendable {
     /// browser (Safari, Firefox and its relatives, an unknown one) and a
     /// Chromium browser whose Local State can't be read keep the folder as it
     /// is. A folder whose own profile matches the identity is kept before any
-    /// other, so two profiles with one name don't swap. nil: this Mac has no
-    /// such profile.
+    /// other, so two profiles with one name don't swap. With no account and
+    /// no name, the same folder is the profile. nil: this Mac has no such
+    /// profile.
     public static func resolveSynced(browser: Browser?, directory: String, identity: ProfileIdentity, localState: Data?) -> String? {
         guard let browser, browser.family == .chromium, let localState else { return directory }
         let profiles = parse(localStateJSON: localState, browser: browser.bundleId).profiles
         let accounts = accounts(localStateJSON: localState)
         if let own = profiles.first(where: { $0.directory == directory }) {
+            // A Mac that couldn't name the profile (its browser wasn't
+            // installed, or its Local State unreadable) sends neither: the
+            // folder is all there is to match, so the same folder here is it.
+            if identity.account == nil, identity.name == nil { return directory }
             if let a = identity.account, accounts[directory] == a { return directory }
             if identity.account == nil, accounts[directory] == nil, let n = identity.name, own.name == n { return directory }
         }

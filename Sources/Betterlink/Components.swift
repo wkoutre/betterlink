@@ -36,10 +36,13 @@ struct ProfileDot: View {
 /// ● Google Chrome **Work**. The browser name is left out inside its own group.
 struct ProfileLabel: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject private var sync = SyncController.shared
     let ref: ProfileRef
     var showBrowser = true
     var body: some View {
         let p = model.catalog.profile(ref)
+        // A synced profile of a browser this Mac doesn't have: the name the other Mac gave it.
+        let syncedName = sync.profileNames[SyncLocal.nameKey(ref)]
         let browser = model.browserName(ref.browser)
         let installed = model.browsers.contains { $0.bundleId == ref.browser }
         let plain = Browser.known(bundleId: ref.browser)?.family == .plain
@@ -48,7 +51,7 @@ struct ProfileLabel: View {
             // One Text, so a Menu label shows all of it.
             if !installed {
                 // A rule's profile in a browser another Mac has (a synced rule).
-                let name = p?.name ?? (ref.directory.isEmpty || ref.directory == "Default" ? nil : ref.directory)
+                let name = p?.name ?? syncedName ?? (ref.directory.isEmpty || ref.directory == "Default" ? nil : ref.directory)
                 Text("\(browser)\(name.map { " \($0)" } ?? "") (not installed)").foregroundStyle(DS.Palette.textTertiary)
             } else if p == nil && ref.directory.isEmpty && !plain {
                 // A synced rule's profile this Mac's browser doesn't have.

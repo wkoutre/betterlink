@@ -442,7 +442,8 @@ final class SidebarInstance: ObservableObject {
     private func move(to frame: CGRect, keep: SidebarSide?, widest: CGFloat? = nil, retreats: Bool = true, patience: Double = WindowSteps.timeout,
                       deadline: Double? = nil, glides: Bool = false, then: @escaping () -> Void = {}) {
         // Opening (only an open has `widest`): what this window's browser was seen to stop at.
-        let stops = widest == nil ? nil : self.stops
+        // Else what any window of this browser was seen to stop at: Dia and Chrome hold all of theirs at 500 pt.
+        let stops = widest == nil ? nil : self.stops ?? Self.provenWidths.minimum(window.target.bundleId)
         let plain = { (h: WindowGlide.Handover) -> WindowSteps in
             switch h {
             case .none: WindowSteps(target: frame, keep: keep, widest: widest, retreats: retreats, deadline: deadline, stops: stops)
@@ -609,6 +610,12 @@ final class SidebarInstance: ObservableObject {
         return (s, wid)
     }
 
+    /// The narrowest every browser's windows have been seen (`ProvenWidths`).
+    /// What each browser app has shown it can do, kept for the app's life. Tests that
+    /// stand in a fresh browser forget it with `forgetProvenWidths()`.
+    private static var provenWidths = ProvenWidths()
+    static func forgetProvenWidths() { provenWidths = ProvenWidths() }
+
     private func stepWindow() {
         if var g = glide {
             let now = clock()
@@ -616,11 +623,16 @@ final class SidebarInstance: ObservableObject {
             let q = slideRun.map { $0.slide.browserProgress(at: now) } ?? 1
             let end = slideRun.map { $0.slide.done(at: now) } ?? true
             let seen = onScreenFrame
-            var call = g.step(seen: seen, now: now, progress: q, end: end, deadline: glideDeadline)
+            Self.provenWidths.saw(window.target.bundleId, width: seen.width)
+            // Which way the slide goes: a hide aimed ahead starts short of 1, and its first frame still goes with the press.
+            let heading = slideRun.flatMap { r -> Bool? in r.slide.phase == .showing ? true : r.slide.phase == .hiding ? false : nil }
+            var call = g.step(seen: seen, now: now, progress: q, end: end, deadline: glideDeadline, heading: heading)
             let sending = call != nil
             // Through the browser's extension, the frame's calls go as one (`oneFrame`), which lands as
             // one frame: Accessibility's two can show apart for a refresh, the far edge out by the step.
-            if let route = oneCallRoute, let h = Displays.primaryHeight {
+            // Only down to a width this browser has been seen at: Dia's extension goes below its minimum.
+            if let route = oneCallRoute, let h = Displays.primaryHeight,
+               Self.provenWidths.allows(window.target.bundleId, width: min(g.open.width, g.closed.width)) {
                 var calls: [WindowSteps.Call] = []
                 while let c = call {
                     calls.append(c)
@@ -631,7 +643,17 @@ final class SidebarInstance: ObservableObject {
                 if !calls.isEmpty {
                     let r = WindowGlide.oneFrame(calls, from: seen, mainScreenHeight: h)
                     let t0 = CACurrentMediaTime()
-                    TabsModel.shared.send(.setBounds(windowId: route.windowId, frame: WindowBounds(left: r.minX, top: r.minY, width: r.width, height: r.height)), to: route.session)
+                    // The browser's answer that it has set the frame is the first sign that it follows the slide:
+                    // a show leads from it (`SidebarSlide.leads`), not from the refresh that shows the frame (Dia,
+                    // MAC-MINI-16, 2026-12-11: answered at 34.8 ms from the press, seen moved by a tick at 49.1).
+                    let was = SidebarGeometry.ax(fromCocoa: seen, mainScreenHeight: h)
+                    let moves = abs(r.minX - was.minX) > 0.5 || abs(r.width - was.width) > 0.5
+                    TabsModel.shared.send(.setBounds(windowId: route.windowId, frame: WindowBounds(left: r.minX, top: r.minY, width: r.width, height: r.height)),
+                                          to: route.session) { [weak self] ok in
+                        guard ok, moves, let self, var run = self.slideRun, run.slide.phase == .showing else { return }
+                        run.movedAt = self.clock()
+                        self.slideRun = run
+                    }
                     for c in calls { motion?.call(c, sent: t0, back: CACurrentMediaTime()) }
                 }
             }
@@ -680,6 +702,9 @@ final class SidebarInstance: ObservableObject {
         }
         guard var s = steps else { return }
         if let call = s.step(seen: onScreenFrame, now: clock()) {
+            // Always Accessibility: its size keeps to the browser's own minimum, which the extension's
+            // `setBounds` doesn't (Dia 1.60.1 holds 500 pt against one and takes 220 from the other; Nick,
+            // 2026-12-11: respect it).
             holdFlag()
             AXWindow.send(call, to: window.handle)
         }
@@ -836,8 +861,10 @@ final class SidebarInstance: ObservableObject {
             let real = onScreenFrame
             shown.reveal(to: side == .left ? real.minX : real.maxX, atWindow: true)
         }
-        let panel = placePanel(placement(beside: browser))
-        if slide {
+        // A panel not on screen is placed by the layout that follows, beside the frame the window really
+        // has: placed here beside the frame only asked for, it sat there 1-4 ms for nothing (Dia, 2026-12-11).
+        if slide || self.panel?.isVisible == true { placePanel(placement(beside: browser)) }
+        if slide, let panel = self.panel {
             let outer = side == .left ? panel.frame.minX : panel.frame.maxX
             panel.reveal(to: outer, atWindow: false)
             panel.showNow(at: place(panel))
@@ -915,7 +942,10 @@ final class SidebarInstance: ObservableObject {
         // Past the cap: a browser slower than that, or one that never took the size.
         if lastCapped { return refuse(o, real: real, .noSize) }
         // Took part and stopped: as far as it goes. (Not moved at all and taken as stopped, `stops` already says so.)
-        if real.width > o.asked.width + 2, abs(real.width - o.frame.width) >= 2 { stops = real.width }
+        if real.width > o.asked.width + 2, abs(real.width - o.frame.width) >= 2 {
+            stops = real.width
+            Self.provenWidths.stopped(window.target.bundleId, at: real.width)
+        }
         // Stopped short where it was seen to stop before: no room, though it didn't move.
         if let notice = SidebarNotice.refusal(frame: o.frame, took: real.width, least: least) { return refuse(o, real: real, lastStoppedShort ? .noRoom : notice) }
         let room = o.frame.width - real.width
@@ -1500,6 +1530,8 @@ final class SidebarInstance: ObservableObject {
     func present(onScreen: [UInt32], settled: Bool) {
         guard slideRun == nil else { return }
         let t = window.target
+        // The frame already read (a read more is a call to the browser).
+        Self.provenWidths.saw(t.bundleId, width: t.frame.width)
         let p = placement(beside: t.frame)
         let decision = SidebarPresence.decide(window: window.number, panel: panel.flatMap { $0.isVisible ? UInt32(exactly: $0.windowNumber) : nil },
                                               onScreen: onScreen, hidden: hidden || t.fullScreen || t.minimized || t.appHidden,

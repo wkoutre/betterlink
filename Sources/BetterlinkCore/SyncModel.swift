@@ -248,14 +248,20 @@ public enum SyncModel {
         public var missingProfiles: [UUID: String] = [:]
         public var orphansMovedToTop: [UUID] = []
         public var cyclesBroken: [UUID] = []
+        /// The name another Mac gave each synced profile that is kept here
+        /// as it is, by `SyncLocal.nameKey` ("browser/folder"): a profile in a
+        /// browser this Mac doesn't have, so the page can say "Dia Uniswap"
+        /// instead of "Dia Profile 2".
+        public var profileNames: [String: String] = [:]
     }
 
     /// This Mac's settings rebuilt from the merged state, for everything in
     /// the selection; everything else stays as it is locally. `resolve` finds
     /// a browser profile on this Mac from another Mac's (account, then name).
-    /// A rule whose profile this Mac doesn't have opens in this Mac's
-    /// fallback (the same browser's Default profile when none is set), never
-    /// in whatever profile happens to share the other Mac's folder name.
+    /// A rule whose profile this Mac doesn't have is kept with that browser
+    /// and no folder, so it opens nowhere here and links go to the next rule
+    /// that applies, never to whatever profile happens to share the other
+    /// Mac's folder name.
     /// `applied` says which local profile each synced target became, for
     /// `project`.
     public static func materialize(_ state: SyncState, rules local: RuleStore.Contents, library: SidebarLibrary,
@@ -272,11 +278,18 @@ public enum SyncModel {
                     return pa != pb ? pa < pb : a.key < b.key
                 }
         }
+        /// Notes the synced name of a profile kept with its synced folder.
+        func name(_ ref: ProfileRef?, synced dir: String, _ who: ProfileIdentity) {
+            guard let ref, ref.directory == dir, !dir.isEmpty, let n = who.name, !n.isEmpty else { return }
+            notes.profileNames[SyncLocal.nameKey(ref)] = n
+        }
         /// The local profile for a synced target, or nil when this Mac has none.
         func resolved(_ id: String, _ k: TargetKeys) -> ProfileRef? {
             guard let browser = state.value(id, k.browser)?.string, let dir = state.value(id, k.directory)?.string else { return nil }
             let who = ProfileIdentity(name: state.value(id, k.name)?.string, account: state.value(id, k.account)?.string)
-            return resolve(browser, dir, who).map { ProfileRef(browser: browser, directory: $0) }
+            let ref = resolve(browser, dir, who).map { ProfileRef(browser: browser, directory: $0) }
+            name(ref, synced: dir, who)
+            return ref
         }
         if selection.global {
             // The fallback first: unmatched rules open there.
@@ -290,11 +303,14 @@ public enum SyncModel {
                 }
                 if let v = g["showLog"]?.value { rules.showLog = v.bool }
             }
+            // A profile this Mac doesn't have keeps its browser with no
+            // folder, which never opens: the router passes the rule over, so
+            // the next rule that applies here gets the link (never the
+            // fallback in its place, which would take links from those rules).
             func place(_ id: String) -> ProfileRef? {
                 guard let browser = state.value(id, "browser")?.string else { return nil }
                 if let ref = resolved(id, .rule) { applied[id] = ref; return ref }
-                let ref = rules.fallback ?? ProfileRef(browser: browser, directory: "Default")
-                applied[id] = ref
+                applied[id] = ProfileRef(browser: browser, directory: "")
                 return nil
             }
             rules.rules = live("rule:").compactMap { id, f in
@@ -306,6 +322,7 @@ public enum SyncModel {
                     // folder, which never opens: the next profile gets the link.
                     func here(_ key: String, _ b: String, _ dir: String, _ who: ProfileIdentity) -> ProfileRef {
                         let ref = resolve(b, dir, who).map { ProfileRef(browser: b, directory: $0) } ?? ProfileRef(browser: b, directory: "")
+                        name(ref, synced: dir, who)
                         applied[key] = ref
                         return ref
                     }

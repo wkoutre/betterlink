@@ -228,7 +228,8 @@ public struct WindowGlide: Sendable {
 
     /// The first call of this tick, given the window on screen (`seen`), the
     /// slide's progress `q` (1 open) and whether the slide is over (`end`).
-    public mutating func step(seen: CGRect, now: Double, progress q: Double, end: Bool, deadline: Double?) -> Call? {
+    /// `heading`: where the slide goes, open (true) or closed; nil, as its progress says.
+    public mutating func step(seen: CGRect, now: Double, progress q: Double, end: Bool, deadline: Double?, heading: Bool? = nil) -> Call? {
         if done { return nil }
         if start == nil { start = seen; before = seen; last = seen; changedAt = now }
         if seen != last {
@@ -274,7 +275,7 @@ public struct WindowGlide: Sendable {
                     if pendingSeen, now - sentAt > Self.instant { slow = true; landedLast = true; done = true; return nil }
                     probing = false
                     proven = true
-                    expect = nil; asked = nil; took = nil
+                        expect = nil; asked = nil; took = nil
                     before = seen
                     landedLast = true
                     if final { done = true; return nil }
@@ -320,7 +321,14 @@ public struct WindowGlide: Sendable {
             return nil
         }
         var f = end ? (q >= 0.5 ? open : closed) : frame(at: q)
-        let starts = q <= 0 && Self.landed(b, closed) ? true : q >= 1 && Self.landed(b, open) ? false : nil
+        // A hide's frames are aimed ahead (`SidebarSlide.browserProgress`), so its first is already short of 1:
+        // with the way the slide goes (`heading`), the window at the other end is the slide's start whatever
+        // the progress (a lead of a few ms left the first set a tick after the press, guard seed 6221202 case 1101).
+        let starts: Bool? = switch heading {
+        case true?: Self.landed(b, closed) ? true : nil
+        case false?: Self.landed(b, open) ? false : nil
+        case nil: q <= 0 && Self.landed(b, closed) ? true : q >= 1 && Self.landed(b, open) ? false : nil
+        }
         if !sentAny, !end, Self.landed(f, b), let toOpen = starts {
             // The first frame goes out with the press, as the steps' first call always did (no added latency, Nick):
             // the slide's next point or two toward where it goes, not a tick or more later once it has moved one.

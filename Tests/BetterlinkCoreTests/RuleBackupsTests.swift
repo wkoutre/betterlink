@@ -78,7 +78,7 @@ private struct Verdict: LinkScript {
         // A Mac with neither opens the fallback.
         let neither = routes(rules, installed: ["com.google.Chrome"]).decide("https://acme.com/x")
         #expect(opened(neither) == fallbackRef)
-        #expect(neither.reason == "Rule 1 names no profile this Mac has: opens in Work.")
+        #expect(neither.reason == "No rule matched: opens in Work, passing over rule 1, for a profile this Mac doesn't have.")
         #expect(neither.chosenBy == nil)
     }
 
@@ -91,9 +91,30 @@ private struct Verdict: LinkScript {
     @Test func withoutAnInstalledListTheCatalogDecides() {
         let r = routes([rule([ProfileRef(browser: diaID, directory: "Profile 9"), brave])], installed: nil)
         #expect(opened(r.decide("https://acme.com")) == brave)
-        // A single-profile rule says what it always said.
+        // A single-profile rule for a missing profile is passed over too.
         let one = routes([rule([ProfileRef(browser: diaID, directory: "Profile 9")])], installed: nil)
-        #expect(one.decide("https://acme.com").reason == "Rule 1 names a missing profile: opens in Work.")
+        #expect(one.decide("https://acme.com").reason == "No rule matched: opens in Work, passing over rule 1, for a profile this Mac doesn't have.")
+    }
+
+    // Nick's work laptop (2026-12-11): rules synced from his Dia Mac come
+    // first in the order, and Dia isn't installed. They used to send the link
+    // to the fallback; now the rule he wrote for Brave on this Mac gets it.
+    @Test func aRuleForAnotherMacNeverShadowsOneForThisMac() {
+        let diaUniswap = ProfileRef(browser: diaID, directory: "Profile 2")
+        let rules = [rule("uniswap.org", [diaUniswap]), rule("uniswap.org", [braveWork]), rule("other.com", [diaUniswap])]
+        let work = routes(rules, installed: [braveID])
+        let d = work.decide("https://app.uniswap.org/swap")
+        #expect(opened(d) == braveWork)
+        #expect(d.chosenBy == Decision.Chooser.rule(2))
+        #expect(d.reason == "Rule 2 (domains matching uniswap.org) chose Work, passing over rule 1, for a profile this Mac doesn't have.")
+        // With nothing for this Mac, the fallback, saying which rules were passed over.
+        #expect(work.decide("https://other.com").reason == "No rule matched: opens in Work, passing over rule 3, for a profile this Mac doesn't have.")
+        // On the Dia Mac the first rule still decides.
+        let diaMac = Router(rules: rules, script: nil, catalog: ProfileCatalog(profiles: both.profiles + [
+            BrowserProfile(browser: diaID, directory: "Profile 2", name: "Uniswap", color: nil)]),
+                            fallback: fallbackRef, installed: [diaID, braveID])
+        #expect(opened(diaMac.decide("https://app.uniswap.org/swap")) == diaUniswap)
+        #expect(Router.skippedNote([2, 5, 7]) == ", passing over rules 2, 5 and 7, for profiles this Mac doesn't have")
     }
 
     @Test func configTsCanReturnAListToo() {
@@ -226,6 +247,41 @@ private struct Verdict: LinkScript {
         let f = SettingsFolder(directory: d)
         try RuleStore(folder: f).save(RuleStore.Contents(profiles: both.profiles))
         return f
+    }
+
+    /// Nick's work laptop: rules and keys synced from his Dia Mac are left
+    /// out of `rules list`, `rules profiles` and `keys list` unless asked
+    /// for, and never stop him giving ⌃⌘ to a Brave profile here.
+    @Test func theCommandListsOnlyWhatThisMacUsesUnlessAskedForAll() throws {
+        let f = try folder()
+        let diaUniswap = ProfileRef(browser: diaID, directory: "Profile 2")
+        _ = try RuleStore(folder: f).update {
+            $0.rules = [rule("uniswap.org", [diaUniswap]), rule("uniswap.org", [braveWork]), rule("gmail.com", [dia, brave])]
+            $0.modifierRules = [ModifierRule(keys: [.control, .command], browser: diaID, profile: "Default")]
+        }
+        let env = AgentEnvironment(folder: f, installed: [Browser.brave])
+        func run(_ c: String, _ i: [String: Any] = [:]) -> AgentResponse { Agent.run(c, input: i, env: env) }
+        let list = try #require(run("rules.list").data as? [[String: Any]])
+        #expect(list.map { $0["position"] as? Int } == [2, 3], "numbered by their place in the full list")
+        #expect(list.allSatisfy { $0["appliesHere"] as? Bool == true })
+        #expect(list.allSatisfy { $0["hiddenBy"] is NSNull }, "a rule this Mac passes over hides nothing")
+        let every = try #require(run("rules.list", ["all": true]).data as? [[String: Any]])
+        #expect(every.map { $0["appliesHere"] as? Bool } == [false, true, true])
+        #expect(every[0]["opensIn"] is NSNull)
+        let groups = try #require(run("rules.profiles").data as? [[String: Any]])
+        #expect(groups.map { $0["profileName"] as? String } == ["Primary", "Work"])
+        #expect(groups.allSatisfy { $0["hidden"] as? Int == 0 })
+        let allGroups = try #require(run("rules.profiles", ["all": true]).data as? [[String: Any]])
+        #expect(allGroups.map { $0["appliesHere"] as? Bool } == [true, true, false])
+        #expect(allGroups.last?["profile"] as? String == "Profile 2")
+        // ⌃⌘ for Dia is another Mac's: ⌃⌘ for Brave Work is no clash here.
+        #expect(try #require(run("keys.list").data as? [Any]).isEmpty)
+        #expect(run("keys.add", ["keys": "control,command", "profile": "Work", "browser": "Brave"]).error == nil)
+        let keys = try #require(run("keys.list", ["all": true]).data as? [[String: Any]])
+        #expect(keys.map { $0["appliesHere"] as? Bool } == [false, true])
+        #expect(keys.allSatisfy { $0["problem"] is NSNull })
+        // Two for Brave Work would clash.
+        #expect(run("keys.add", ["keys": "control,command", "profile": "Primary", "browser": "Brave"]).error?.contains("already used") == true)
     }
 
     @Test func theCommandAddsListsAndClearsBackups() throws {

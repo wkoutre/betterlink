@@ -129,7 +129,7 @@ public struct SyncLocal: Codable, Equatable, Sendable {
     /// Newest first.
     public var history: [SyncHistoryEntry] = []
     /// Synced Link Rules whose browser profile this Mac doesn't have, as the
-    /// last sync found; they open in the fallback.
+    /// last sync found; links pass them over here.
     /// Optional, so notes written before it still read.
     public var unresolvedRules: [UUID]?
     /// Sidebar Profiles other Macs share to add here on the next sync
@@ -140,14 +140,20 @@ public struct SyncLocal: Codable, Equatable, Sendable {
     public var merging: [[UUID]]?
     /// The profile each of those was made for, by rule id (`SyncModel.Notes.missingProfiles`).
     public var missingProfiles: [String: String]?
+    /// Names other Macs gave the synced profiles of browsers this Mac doesn't
+    /// read, by `nameKey` (`SyncModel.Notes.profileNames`).
+    public var profileNames: [String: String]?
+
+    /// "company.thebrowser.dia/Profile 2": a profile's key in `profileNames`.
+    public static func nameKey(_ ref: ProfileRef) -> String { "\(ref.browser)/\(ref.directory)" }
 
     /// The line under such a rule on the Link Rules page. `madeFor` is the
     /// profile it was made for, when the synced rule names one.
     public static func missingProfileNote(madeFor: String?) -> String {
         guard let name = madeFor else {
-            return "The profile this rule was made for isn't on this Mac, so its links open in the profile shown here."
+            return "The profile this rule was made for isn't on this Mac, so this Mac passes it over and keeps it for the Macs that have it."
         }
-        return "Made for \u{201C}\(name)\u{201D}, a profile that isn't on this Mac, so its links open in the profile shown here."
+        return "Made for \u{201C}\(name)\u{201D}, a profile that isn't on this Mac, so this Mac passes it over and keeps it for the Macs that have it."
     }
 
     public init() {}

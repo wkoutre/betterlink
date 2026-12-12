@@ -38,7 +38,7 @@ enum AgentCommand {
             input = obj
         }
         let folder = SettingsFolder.resolve()
-        let installed = Browser.known.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleId) != nil }
+        let installed = Browser.installed { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
 
         if tabCommands.contains(command) {
             let out = runTabCommand(command, input)
@@ -479,7 +479,7 @@ enum AgentCommand {
         if off == true {
             SyncDefaults.setFolder(nil, in: d)
             // Off: no rule is unresolved any more (rules list reads this).
-            try? SyncLocalStore(folder: folder).update { $0.unresolvedRules = nil; $0.missingProfiles = nil }
+            try? SyncLocalStore(folder: folder).update { $0.unresolvedRules = nil; $0.missingProfiles = nil; $0.profileNames = nil }
         }
         if target != nil || off == true {
             // A hold and its answer were about the old folder.

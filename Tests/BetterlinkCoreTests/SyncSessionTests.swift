@@ -138,7 +138,7 @@ struct SyncSessionTests {
         #expect(try RuleStore(folder: b.settings).load().rules.first?.profile == "Profile 2")
     }
 
-    @Test func aRuleForAProfileThisMacLacksOpensInTheFallbackAndStaysIntactElsewhere() throws {
+    @Test func aRuleForAProfileThisMacLacksIsPassedOverAndStaysIntactElsewhere() throws {
         let sync = tempDir()
         let a = try mac("A", sync: sync, dirs: ["Profile 3": "work@x", "Default": "me@x"])
         // B's "Profile 3" is someone else's profile: it must not be used.
@@ -149,7 +149,9 @@ struct SyncSessionTests {
         try a.pull(now: t(1))
         let r = try b.pull(now: t(2))
         #expect(r.notes.unresolvedRules.count == 1)
-        #expect(try RuleStore(folder: b.settings).load().rules.first?.target == ProfileRef(browser: "c", directory: "Default"))
+        // No folder: it opens nowhere here, so it can't take links from B's
+        // own rules (it used to point at B's fallback and take them all).
+        #expect(try RuleStore(folder: b.settings).load().rules.first?.target == ProfileRef(browser: "c", directory: ""))
         try b.pull(now: t(3)); try a.pull(now: t(4))
         #expect(try RuleStore(folder: a.settings).load().rules.first?.profile == "Profile 3")
         #expect(a.state.value("rule:\(try RuleStore(folder: a.settings).load().rules.first!.id.uuidString)", "profileAccount") == .string("work@x"))

@@ -33,11 +33,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     /// The last app other than betterlink to be the active app.
     private var lastOtherApp: NSRunningApplication?
 
+    /// SIGTERM, SIGINT and SIGHUP, turned into an ordinary quit.
+    private var quitSignals: [DispatchSourceSignal] = []
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         // This Mac's browser profiles, for a second Sidebar Profile to keep
         // the first showing where it did (SidebarLibrary.keepingShown).
         SidebarLibraryModel.shared.browserProfiles = { [model] in
             model.catalog.addingPlain(installed: model.browsers).profiles.map(\.ref)
+        }
+        // `kill`, `killall`, Ctrl-C in a terminal or a closed terminal end the
+        // process without applicationWillTerminate, so the browser windows the
+        // sidebar narrowed stayed narrow (280 pt per run, MAC-MINI-16,
+        // 2026-12-11). Such a signal now quits the way the menu does.
+        for sig in [SIGTERM, SIGINT, SIGHUP] {
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler {
+                MainActor.assumeIsolated {
+                    DragTrace.log("quit: signal \(sig), quitting the way the menu does")
+                    NSApp.terminate(nil)
+                }
+            }
+            source.resume()
+            quitSignals.append(source)
         }
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleURL(_:reply:)),
                                                      forEventClass: kInternetEventClass, andEventID: kAEGetURL)
@@ -59,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     func applicationWillTerminate(_ notification: Notification) {
         // A folder opened or closed a moment ago is in the file before the app is gone.
         SidebarLibraryModel.shared.flush()
+        DragTrace.log("quit: giving the browser windows their space back")
         SidebarController.shared.giveSpaceBack()
         // Safari's sessions end in every hub now, not when one next fails to connect.
         SafariBridge.shared.stop()

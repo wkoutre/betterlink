@@ -38,6 +38,8 @@ final class SyncController: ObservableObject {
     @Published private(set) var unresolvedRules: Set<UUID> = []
     /// The profile each unresolved rule was made for on another Mac.
     @Published private(set) var missingProfiles: [UUID: String] = [:]
+    /// Names other Macs gave synced profiles of browsers this Mac doesn't read (`SyncLocal.profileNames`).
+    @Published private(set) var profileNames: [String: String] = [:]
 
     private var settings: SettingsFolder?
     private var session: SyncSession?
@@ -192,7 +194,7 @@ final class SyncController: ObservableObject {
 
     /// The hold and the history, as sync-local.json has them now.
     private func refreshNotes() {
-        guard let settings else { held = nil; history = []; restoring = []; unresolvedRules = []; missingProfiles = [:]; return }
+        guard let settings else { held = nil; history = []; restoring = []; unresolvedRules = []; missingProfiles = [:]; profileNames = [:]; return }
         let notes = SyncLocalStore(folder: settings).load()
         held = notes.held
         history = notes.history
@@ -200,6 +202,7 @@ final class SyncController: ObservableObject {
         unresolvedRules = folder == nil ? [] : Set(notes.unresolvedRules ?? [])
         missingProfiles = folder == nil ? [:] : Dictionary(uniqueKeysWithValues: (notes.missingProfiles ?? [:])
             .compactMap { k, v in UUID(uuidString: k).map { ($0, v) } })
+        profileNames = folder == nil ? [:] : notes.profileNames ?? [:]
     }
 
     // MARK: - Running
@@ -210,7 +213,7 @@ final class SyncController: ObservableObject {
         peers = []
         if folder == nil, let settings {
             // Off: no rule is unresolved any more (the CLI's rules list reads this too).
-            try? SyncLocalStore(folder: settings).update { $0.unresolvedRules = nil; $0.missingProfiles = nil }
+            try? SyncLocalStore(folder: settings).update { $0.unresolvedRules = nil; $0.missingProfiles = nil; $0.profileNames = nil }
         }
         refreshNotes()
         guard let folder, let settings else { status = "Off"; held = nil; return }
@@ -296,7 +299,7 @@ final class SyncController: ObservableObject {
             }
             let unresolved = Set(r.notes.unresolvedRules)
             if unresolved != lastUnresolved, !unresolved.isEmpty {
-                note("\(unresolved.count) synced rule(s) point at a Browser Profile this Mac doesn't have; each opens in the fallback, or the same browser's Default profile when none is set.")
+                note("\(unresolved.count) synced rule(s) point at a Browser Profile this Mac doesn't have; links pass them over here, and they stay for the Macs that have it. Link Rules lists them under Rules for Other Macs.")
             }
             lastUnresolved = unresolved
             if r.unsafe != lastUnsafe {

@@ -144,15 +144,21 @@ public struct Router: Sendable {
         }
     }
 
-    /// The first modifier rule for exactly these keys, or nil when none.
+    /// The first modifier rule for exactly these keys whose profile this Mac
+    /// has, or nil when none. A rule for a profile this Mac doesn't have
+    /// (synced from another Mac) is passed over, as Link Rules are.
     private func decideByKeys(_ held: ModifierKeys, argument: String, fallback fb: BrowserProfile) -> Decision? {
-        guard !held.isEmpty, let rule = modifierRules.first(where: { $0.matches(held) }) else { return nil }
-        guard let p = catalog.profile(rule.target) else {
-            return Decision(action: .open(profile: fb, argument: argument),
-                            reason: "Holding \(held.symbols) names a missing profile: opens in \(fb.name).")
-        }
+        guard !held.isEmpty, let rule = modifierRules.first(where: { $0.matches(held) && has($0.target) }),
+              let p = catalog.profile(rule.target) else { return nil }
         return Decision(action: .open(profile: p, argument: argument), reason: "Holding \(held.symbols) chose \(p.name).",
                         chosenBy: .keys(held))
+    }
+
+    /// ", passing over rules 2 and 5, for profiles this Mac doesn't have", or "".
+    static func skippedNote(_ numbers: [Int]) -> String {
+        guard let last = numbers.last else { return "" }
+        let list = numbers.count == 1 ? "rule \(last)" : "rules \(numbers.dropLast().map(String.init).joined(separator: ", ")) and \(last)"
+        return ", passing over \(list), for \(numbers.count == 1 ? "a profile" : "profiles") this Mac doesn't have"
     }
 
     /// Where to rename one of two same-named profiles. With browser data
@@ -197,18 +203,19 @@ public struct Router: Sendable {
                 break
             }
         }
+        // A rule for profiles this Mac doesn't have (synced from a Mac with
+        // another browser) is passed over, so the next rule that applies here
+        // gets the link: it never sends the link to the fallback on its own.
+        var skipped: [Int] = []
         for (i, rule) in rules.enumerated() where rule.problem == nil && rule.matches(link) {
-            guard let ref = rule.opensIn(has), let p = catalog.profile(ref) else {
-                let what = rule.backups.isEmpty ? "names a missing profile" : "names no profile this Mac has"
-                return Decision(action: .open(profile: fb, argument: link.href),
-                                reason: "Rule \(i + 1) \(what): opens in \(fb.name).")
-            }
+            guard let ref = rule.opensIn(has), let p = catalog.profile(ref) else { skipped.append(i + 1); continue }
             let which = ref == rule.target ? "" : ", the first of its profiles this Mac has"
             return Decision(action: .open(profile: p, argument: link.href),
-                            reason: "Rule \(i + 1) (\(rule.kind.label) \(rule.pattern)) chose \(p.name)\(which).",
+                            reason: "Rule \(i + 1) (\(rule.kind.label) \(rule.pattern)) chose \(p.name)\(which)\(Self.skippedNote(skipped)).",
                             chosenBy: .rule(i + 1))
         }
-        return Decision(action: .open(profile: fb, argument: link.href), reason: "No rule matched: opens in \(fb.name).")
+        return Decision(action: .open(profile: fb, argument: link.href),
+                        reason: "No rule matched: opens in \(fb.name)\(Self.skippedNote(skipped)).")
     }
 }
 
