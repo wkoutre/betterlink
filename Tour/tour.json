@@ -362,10 +362,10 @@
         },
         {
           "id": "sidebar-library",
-          "revision": 5,
+          "revision": 6,
           "title": "Favorites, folders and Sidebar Profiles",
-          "body": "Drag a tab onto the Favorites or a folder to save it; it keeps its tab, like an Arc pinned tab. Up to 16 Favorites stay put; the rest scrolls. A closed folder shows your tab; Option-click opens or closes all. Right-click a folder for an icon. The cog picks a Sidebar Profile. Import from Arc or bookmarks on the Sidebar page.",
-          "changed": "Each window's sidebar now keeps its own folders open or closed, even when two windows show the same Sidebar Profile.",
+          "body": "Drag a tab onto the Favorites or a folder to save it; it keeps its tab, like an Arc pinned tab. Up to 16 Favorites stay put; the rest scrolls. A closed folder shows your tab; Option-click toggles all. Right-click a folder for an icon. The cog picks a Sidebar Profile, or none. Import from Arc or bookmarks on the Sidebar page.",
+          "changed": "A browser profile you haven't given a Sidebar Profile now shows only its tabs until you choose one from the cog, instead of borrowing another one.",
           "cli": "betterlink sidebar icon set <folder id> --emoji 📚",
           "covers": {
             "commands": ["sidebar", "sidebar.profiles", "sidebar.folders", "sidebar.links", "sidebar.items"],

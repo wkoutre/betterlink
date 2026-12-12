@@ -37,6 +37,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var quitSignals: [DispatchSourceSignal] = []
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // This Mac's browser profiles, for a second Sidebar Profile to keep
+        // the first showing where it did (SidebarLibrary.keepingShown).
+        SidebarLibraryModel.shared.browserProfiles = { [model] in
+            model.catalog.addingPlain(installed: model.browsers).profiles.map(\.ref)
+        }
         // `kill`, `killall`, Ctrl-C in a terminal or a closed terminal end the
         // process without applicationWillTerminate, so the browser windows the
         // sidebar narrowed stayed narrow (280 pt per run, MAC-MINI-16,

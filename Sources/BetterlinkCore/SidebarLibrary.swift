@@ -10,19 +10,52 @@ public struct SidebarLibrary: Codable, Equatable, Sendable {
 
     public init(profiles: [SidebarProfile] = []) { self.profiles = profiles }
 
-    /// The Sidebar Profile for a browser profile: the one linked to it, else
-    /// the first one linked to nothing (the catch-all), else the first.
+    /// The Sidebar Profile for a browser profile: the one linked to it. A
+    /// browser profile linked to none shows none (Nick, 2026-12-12), except
+    /// while the library has one Sidebar Profile linked to nothing, which is
+    /// how it starts: that one shows for every browser profile, and for a
+    /// window whose browser profile isn't known yet.
     public func profile(for ref: ProfileRef?) -> SidebarProfile? {
         if let ref, let linked = profiles.first(where: { $0.browserProfiles.contains(ref) }) { return linked }
-        return profiles.first { $0.browserProfiles.isEmpty } ?? profiles.first
+        return soleUnlinked
+    }
+
+    /// The only Sidebar Profile, when it is linked to nothing: then it shows
+    /// for every browser profile.
+    public var soleUnlinked: SidebarProfile? {
+        profiles.count == 1 && profiles[0].browserProfiles.isEmpty ? profiles[0] : nil
     }
 
     /// The one Sidebar Profile the sidebars of browser profiles `refs` show,
-    /// nil for none or several. A browser profile that can't be told (nil)
-    /// shows the catch-all, as it does on screen.
+    /// nil for none or several (a browser profile showing none counts as
+    /// one more). A browser profile that can't be told (nil) shows what it
+    /// does on screen.
     public func shownProfile(for refs: [ProfileRef?]) -> UUID? {
-        let shown = Set(refs.compactMap { profile(for: $0)?.id })
-        return shown.count == 1 ? shown.first : nil
+        let shown = Set(refs.map { profile(for: $0)?.id })
+        return shown.count == 1 ? shown.first ?? nil : nil
+    }
+
+    /// This library after a change from `before`, keeping what every browser
+    /// profile showed: when `before` had one Sidebar Profile linked to
+    /// nothing (shown for all of them) and the change added others (a new
+    /// one, one synced in, an import), that one is linked to each of
+    /// `thisMac` (this Mac's browser profiles) not linked to another. Without
+    /// it, adding a second Sidebar Profile would leave every other browser
+    /// profile showing none. Unchanged otherwise.
+    public func keepingShown(from before: SidebarLibrary, thisMac: [ProfileRef]) -> SidebarLibrary {
+        guard let sole = before.soleUnlinked, profiles.count > 1,
+              let i = profiles.firstIndex(where: { $0.id == sole.id }), profiles[i].browserProfiles.isEmpty else { return self }
+        var out = self
+        let taken = Set(profiles.flatMap(\.browserProfiles))
+        var seen = Set<ProfileRef>()
+        out.profiles[i].browserProfiles = thisMac.filter { !taken.contains($0) && seen.insert($0).inserted }
+        return out
+    }
+
+    /// Shows no Sidebar Profile for `ref` from now on (unless the library
+    /// has one Sidebar Profile linked to nothing, which shows for everything).
+    public mutating func unlink(_ ref: ProfileRef) {
+        for i in profiles.indices { profiles[i].browserProfiles.removeAll { $0 == ref } }
     }
 
     /// The library with one profile, "Primary", for everything.
@@ -80,8 +113,8 @@ public struct SidebarLibrary: Codable, Equatable, Sendable {
 public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
-    /// The browser profiles that show this Sidebar Profile. Empty: every
-    /// browser profile not linked to another one.
+    /// The browser profiles that show this Sidebar Profile. Empty: none,
+    /// unless it is the library's only one (`SidebarLibrary.profile(for:)`).
     public var browserProfiles: [ProfileRef]
     /// The grid of icons at the top.
     public var favorites: [SavedLink]
@@ -101,6 +134,15 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
         self.id = id; self.name = name; self.browserProfiles = browserProfiles
         self.favorites = favorites; self.items = items; self.theme = theme
     }
+
+    /// What a sidebar shows for a browser profile linked to no Sidebar
+    /// Profile: nothing saved, only the window's tabs. Never in a library,
+    /// so a change made to it changes nothing (`SidebarLibrary.update`);
+    /// the sidebar offers none.
+    public static let noProfile = SidebarProfile(id: UUID(uuidString: "00000000-0000-0000-0000-000000000000")!, name: "No Sidebar Profile")
+
+    /// Whether this is `noProfile`.
+    public var isNoProfile: Bool { id == Self.noProfile.id }
 
     /// Its theme: the standard one unless it has its own.
     public var look: SidebarTheme {

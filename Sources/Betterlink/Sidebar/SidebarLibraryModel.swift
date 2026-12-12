@@ -50,9 +50,26 @@ final class SidebarLibraryModel: ObservableObject {
         let now = FileSignature.of(store.file)
         if now != nil, now == seen, problem == nil { return }
         PerfTrace.span("library reload") {
-            do { show(try store.load()); seen = now; problem = nil } catch { problem = error.localizedDescription }
+            do {
+                let was = library, read = try store.load()
+                // Sync brought a second Sidebar Profile in (or the command
+                // line added one while this app ran): the one that showed for
+                // every browser profile keeps showing where it did. Not on
+                // the first read, which has nothing to compare with.
+                if seen != nil, read.keepingShown(from: was, thisMac: browserProfiles()) != read {
+                    let saved = try store.change { $0 = $0.keepingShown(from: was, thisMac: browserProfiles()) }
+                    show(saved.library); seen = saved.after
+                } else {
+                    show(read); seen = now
+                }
+                problem = nil
+            } catch { problem = error.localizedDescription }
         }
     }
+
+    /// This Mac's browser profiles, as Link Rules lists them (set by the app
+    /// delegate, which holds them).
+    var browserProfiles: @MainActor () -> [ProfileRef] = { [] }
 
     /// Shows what the file holds, with the folders opened or closed since on
     /// top. A library equal to the one showing is not published again: every
@@ -86,12 +103,16 @@ final class SidebarLibraryModel: ObservableObject {
         finishWriting()
         let unsaved = waiting
         let access = ProModel.shared.access
+        let thisMac = browserProfiles()
         do {
             let saved = try PerfTrace.span("store.update") {
                 let edit: (inout SidebarLibrary) throws -> Void = { library in
                     unsaved.apply(to: &library)
                     let before = library
                     body(&library)
+                    // A second Sidebar Profile: the one that showed for every
+                    // browser profile keeps showing where it did.
+                    library = library.keepingShown(from: before, thisMac: thisMac)
                     if let refusal = ProLicense.editProblem(before: before, after: library, access: access,
                                                             allowingNewProfiles: allowingNewProfiles) {
                         throw ProRefusal(message: refusal)

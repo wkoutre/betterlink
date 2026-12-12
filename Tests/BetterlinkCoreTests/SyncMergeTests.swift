@@ -264,12 +264,15 @@ struct SyncMergeTests {
         _ = SyncModel.mergeTarget(x, in: s)
     }
 
-    @Test func foldingKeepsTheCatchAllAndSkipsWhatIsThereAlready() {
+    @Test func foldingKeepsEveryLinkAndSkipsWhatIsThereAlready() {
         let shared = link("same")
         var s = SidebarProfile(name: "P", favorites: [shared])
         s.fold(SidebarProfile(name: "P", browserProfiles: [ref], favorites: [shared, link("new")]))
         #expect(s.favorites.map(\.title) == ["same", "new"])
-        #expect(s.browserProfiles.isEmpty)  // it still shows every unlinked browser profile
+        // A browser profile linked to the merged one shows the survivor; an
+        // unlinked survivor no longer swallows that link (it showed for
+        // nothing, Nick 2026-12-12).
+        #expect(s.browserProfiles == [ref])
         var linked = SidebarProfile(name: "P", browserProfiles: [ref])
         linked.fold(SidebarProfile(name: "P", browserProfiles: [ProfileRef(browser: "b", directory: "Default")]))
         #expect(linked.browserProfiles.count == 2)

@@ -571,8 +571,9 @@ extension AgentCommand {
             if (input["profile"] as? String ?? "").trimmingCharacters(in: .whitespaces).isEmpty,
                let lib = try? SidebarStore(folder: folder).load(), lib.profiles.count > 1 {
                 var asked = Set<String>()
-                // A browser profile that can't be told shows the catch-all, on screen and here.
+                // A browser profile that can't be told shows what it does on screen, here too.
                 let refs = picked.map(\.1).filter { asked.insert($0.socketPath).inserted }.map { s -> ProfileRef? in
+                    if let plain = TabsModel.plainProfile(of: s) { return plain.0 }
                     guard let instance = s.instance, let place = TabsModel.profileFolder(of: s) else { return nil }
                     return TabsModel.readProfile(instance: instance, browserPid: s.browserPid, place.browser, place.root)?.0
                 }

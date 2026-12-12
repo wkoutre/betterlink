@@ -258,6 +258,8 @@ extension Agent {
             if let problem = lib.nameProblem(name) { throw fail(problem) }
             let before = lib
             made = lib.addProfile(named: name)
+            // The one that showed everywhere keeps showing where it did.
+            lib = lib.keepingShown(from: before, thisMac: try catalog(env).profiles.map(\.ref))
             try requirePro(before: before, after: lib, env)
         }
         return .success(made.map(describeProfile))
@@ -336,11 +338,11 @@ extension Agent {
 
     static func unassign(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
         let ref = try browserProfile(input, env)
-        _ = try SidebarStore(folder: env.folder).update(recording: nil) { lib in
-            for i in lib.profiles.indices { lib.profiles[i].browserProfiles.removeAll { $0 == ref } }
-        }
+        let lib = try SidebarStore(folder: env.folder).update(recording: nil) { $0.unlink(ref) }
+        let shown = lib.profile(for: ref)
         return .success(["browser": ref.browser, "browserProfile": ref.directory,
-                         "note": "This Browser Profile now shows the default Sidebar Profile (the first one linked to nothing)."])
+                         "note": shown.map { "This Browser Profile shows \"\($0.name)\", the only Sidebar Profile." }
+                            ?? "This Browser Profile now shows no Sidebar Profile, only its tabs."])
     }
 
     // MARK: Favorites, folders and saved links
@@ -588,7 +590,9 @@ extension Agent {
             var made: [UUID] = []
             var suggested: [(profile: UUID, ref: ProfileRef)] = []
             var before: [String] = []
+            let thisMac = try catalog(env).profiles.map(\.ref)
             let lib = try SidebarStore(folder: env.folder).update(recording: nil) { lib in
+                let start = lib
                 let earlier = lib.importedBefore(spaces)
                 before = earlier.map(\.name)
                 made = lib.addProfiles(spaces, replacing: replacing)
@@ -596,6 +600,7 @@ extension Agent {
                 let refilled = replacing ? Set(earlier.map(\.id)) : []
                 suggested = lib.suggestedLinks(for: made.filter { !refilled.contains($0) }, browserProfiles: named)
                 if linking { for s in suggested { lib.link(s.ref, to: s.profile) } }
+                lib = lib.keepingShown(from: start, thisMac: thisMac)
             }
             let notes = spaces.reduce(ImportNotes()) { $0 + $1.notes }
             return .success([

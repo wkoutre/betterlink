@@ -384,8 +384,9 @@ final class SidebarController: ObservableObject {
         guard enabled, let i = front, let f = favorites(of: i),
               let tab = f.match.window?.tabs.first(where: \.active), !tab.url.isEmpty,
               !f.match.links.claimed.contains(tab.id) else { return }
-        // Full (`SidebarProfile.maxFavorites`): the refusal a Mac makes for a key that can't act.
-        guard !f.profile.favoritesFull else { NSSound.beep(); return }
+        // Full (`SidebarProfile.maxFavorites`), or no Sidebar Profile to save
+        // in: the refusal a Mac makes for a key that can't act.
+        guard !f.profile.favoritesFull, !f.profile.isNoProfile else { NSSound.beep(); return }
         let link = SidebarView.saved(i.current(tab), name: i.name(of: tab))
         let lib = SidebarLibraryModel.shared
         lib.change(profile: f.profile.id, undoable: true) { $0.addFavorite(link) }
@@ -413,9 +414,11 @@ final class SidebarController: ObservableObject {
 
     /// A window's Sidebar Profile and its tabs as they are now, also when its
     /// sidebar is hidden (a hidden sidebar's own look isn't kept up to date).
+    /// A browser profile showing no Sidebar Profile has `SidebarProfile.noProfile`:
+    /// its tabs, for Tab Above and Below, and no Favorites.
     private func favorites(of i: SidebarInstance, library: SidebarLibrary? = nil) -> (profile: SidebarProfile, match: SidebarLook.Match)? {
-        guard let m = look(for: i).match,
-              let p = i.folders.applied(to: library ?? SidebarLibraryModel.shared.library).profile(for: m.profile?.ref) else { return nil }
+        guard let m = look(for: i).match else { return nil }
+        let p = i.folders.applied(to: library ?? SidebarLibraryModel.shared.library).profile(for: m.profile?.ref) ?? SidebarProfile.noProfile
         return (p, m.resolving(p))
     }
 
