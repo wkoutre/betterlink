@@ -849,7 +849,6 @@ final class SidebarInstance: ObservableObject {
     /// browser is asked for the frame less the sidebar's width, its far edge
     /// kept. What it really takes decides the sidebar's width (`answer()`).
     private func open(from frame: CGRect, slide: Bool) {
-        if turnedDownAtOnce(frame) { return }
         width = chosenWidth
         let side = sidebar.side
         let browser = SidebarGeometry.opened(frame, width: CGFloat(width), side: side)
@@ -879,24 +878,6 @@ final class SidebarInstance: ObservableObject {
             self?.answer()
         }
         stepPanel()
-    }
-
-    /// A window its browser can't narrow enough for the sidebar's least width,
-    /// by the width another of its windows stopped at (`ProvenWidths`): turned
-    /// down before anything is sent or shown, where sliding it down to that
-    /// width to see it stop took 420-490 ms each time (MAC-MINI-16, 2026-12-11,
-    /// Dia and Chrome at 650 pt). The first window of a browser still finds out.
-    private func turnedDownAtOnce(_ frame: CGRect) -> Bool {
-        guard let m = Self.provenWidths.minimum(window.target.bundleId), frame.width - m < least - 0.5 else { return false }
-        DragTrace.log("open: window \(window.number) is \(Int(frame.width)) pt and its browser stops at \(Int(m)), leaving the sidebar "
-                      + "\(Int(frame.width - m)), less than its least \(Int(least)): turned down, nothing sent")
-        hidden = true
-        sidebar.refused(self)
-        closePanelNow()
-        unpair()
-        Self.tell(.noRoom, frame)
-        layout()
-        return true
     }
 
     /// One frame of the panel's slide: revealed up to where the browser
