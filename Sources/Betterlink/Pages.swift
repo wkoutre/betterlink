@@ -129,7 +129,13 @@ struct RulesSheet: Identifiable {
 
 struct RulesPage: View {
     @EnvironmentObject var model: AppModel
-    @State private var view: RulesView = .profiles
+    /// Which view shows lives in the window's history, so Back returns from a
+    /// profile's rules to the list (WindowNavigator).
+    @ObservedObject private var nav = WindowNavigator.shared
+    private var view: RulesView { nav.place.rules }
+    private func show(_ v: RulesView) { nav.go(to: WindowPlace(.rules, rules: v)) }
+    /// The page's back chevron.
+    private func backToList() { nav.goUp(to: WindowPlace(.rules)) }
     @State private var sheet: RulesSheet? = ProcessInfo.processInfo.environment["BETTERLINK_SHEET"] == "rules" ? RulesSheet() : nil
     @State private var editingKeys = ProcessInfo.processInfo.environment["BETTERLINK_SHEET"] == "keys"
     /// Keys the link tester pretends are held.
@@ -143,8 +149,8 @@ struct RulesPage: View {
             case .profiles:
                 overview
             case .profile(let ref):
-                ProfileRulesDetail(target: ref, back: { view = .profiles },
-                                   edit: { sheet = RulesSheet(profile: ref) }, showAll: { view = .all })
+                ProfileRulesDetail(target: ref, back: backToList,
+                                   edit: { sheet = RulesSheet(profile: ref) }, showAll: { show(.all) })
             case .all:
                 allRules
             case .otherMacs:
@@ -169,8 +175,13 @@ struct RulesPage: View {
         }
         // A profile whose last rule went away (here, from the CLI or another Mac) has no page.
         .onChange(of: model.rules) {
-            if case .profile(let ref) = view, !model.rules.contains(where: { model.ruleKey($0) == ref }) { view = .profiles }
-            if view == .otherMacs, model.rules.allSatisfy(model.ruleApplies) { view = .profiles }
+            nav.removeRulesViews { v in
+                switch v {
+                case .profile(let ref): !model.rules.contains(where: { model.ruleKey($0) == ref })
+                case .otherMacs: model.rules.allSatisfy(model.ruleApplies)
+                case .profiles, .all: false
+                }
+            }
         }
         .onAppear(perform: openRequestedView)
     }
@@ -179,9 +190,9 @@ struct RulesPage: View {
     /// development aid for screenshots).
     private func openRequestedView() {
         guard let want = ProcessInfo.processInfo.environment["BETTERLINK_RULES_VIEW"], view == .profiles else { return }
-        if want == "all" { view = .all }
-        else if want == "other" { view = .otherMacs }
-        else if let p = model.catalog.profiles.first(where: { $0.name == want }) { view = .profile(p.ref) }
+        if want == "all" { show(.all) }
+        else if want == "other" { show(.otherMacs) }
+        else if let p = model.catalog.profiles.first(where: { $0.name == want }) { show(.profile(p.ref)) }
     }
 
     /// The profiles that have rules: those this Mac has, then those it
@@ -216,10 +227,10 @@ struct RulesPage: View {
                 .padding(.vertical, DS.Space.space1)
             }
             ForEach(groups, id: \.target) { g in
-                ProfileRulesRow(group: g, hidden: g.positions.filter(hidden.contains).count) { view = .profile(g.target) }
+                ProfileRulesRow(group: g, hidden: g.positions.filter(hidden.contains).count) { show(.profile(g.target)) }
             }
             if !elsewhere.isEmpty {
-                OtherMacsRow(count: elsewhere.reduce(0) { $0 + $1.positions.count }) { view = .otherMacs }
+                OtherMacsRow(count: elsewhere.reduce(0) { $0 + $1.positions.count }) { show(.otherMacs) }
             }
             LabeledContent("Everything else opens in") {
                 ProfileMenu(selection: $model.fallback)
@@ -229,7 +240,7 @@ struct RulesPage: View {
                 AddRulesMenu(without: Set((groups + elsewhere).map(\.target))) { sheet = RulesSheet(profile: $0, addOne: true) }
                     .disabled(model.rulesError != nil)
                 Spacer()
-                Button("All Rules in Order") { view = .all }
+                Button("All Rules in Order") { show(.all) }
                     .buttonStyle(.dsSecondary)
                     .disabled(model.rules.isEmpty)
             }
@@ -282,14 +293,14 @@ struct RulesPage: View {
 
     @ViewBuilder private var otherMacs: some View {
         let elsewhere = ruleGroups.elsewhere
-        BackHeader(title: OtherMacs.title, back: { view = .profiles })
+        BackHeader(title: OtherMacs.title, back: backToList)
         Text(OtherMacs.explanation)
             .foregroundStyle(DS.Palette.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, -DS.Space.space4)
         DSSection {
             ForEach(elsewhere, id: \.target) { g in
-                ProfileRulesRow(group: g, hidden: 0) { view = .profile(g.target) }
+                ProfileRulesRow(group: g, hidden: 0) { show(.profile(g.target)) }
             }
         }
     }
@@ -297,7 +308,7 @@ struct RulesPage: View {
     @ViewBuilder private var allRules: some View {
         let hidden = hiddenRules
         let applies = model.ruleApplies
-        BackHeader(title: "All Link Rules", back: { view = .profiles })
+        BackHeader(title: "All Link Rules", back: backToList)
         Text("Every rule in the order they are checked. The first rule that matches a link decides where it opens.")
             .foregroundStyle(DS.Palette.textSecondary)
             .padding(.top, -DS.Space.space4)
