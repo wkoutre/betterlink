@@ -556,11 +556,16 @@ struct SidebarView: View {
                 .buttonStyle(PressStyle())
                 .help("Find a Tab (\(SidebarController.shared.findShortcut.display))")
                 .accessibilityLabel("Find a Tab")
-            Button { if let p = profile { newFolder(in: nil, p) } } label: { headerIcon("plus") }
-                .buttonStyle(PressStyle())
-                .disabled(match == nil || profile == nil || profile?.isNoProfile == true)
-                .help("New Folder")
-                .accessibilityLabel("New Folder")
+            // No Sidebar Profile: nothing to make a folder in, so no + (a
+            // disabled one looked like the others, PressStyle doesn't dim).
+            if profile?.isNoProfile != true {
+                Button { if let p = profile { newFolder(in: nil, p) } } label: { headerIcon("plus") }
+                    .buttonStyle(PressStyle())
+                    .disabled(match == nil || profile == nil)
+                    .opacity(match == nil || profile == nil ? 0.4 : 1)
+                    .help("New Folder")
+                    .accessibilityLabel("New Folder")
+            }
             // The Sidebar Profile's settings: which one this Browser Profile
             // shows, a new one, rename, delete, and the sidebar's settings page.
             Menu {
