@@ -93,7 +93,9 @@ public struct SidebarSlide: Equatable, Sendable {
     public static let leadHold = 0.1
 
     /// Whether a show leads the window at `now` (`seam`): only while the
-    /// window is seen to follow the slide, having moved within `leadHold`,
+    /// window is seen to follow the slide, having moved within `leadHold`
+    /// (`windowMoved`: seen to move on screen, or, through the extension, the
+    /// browser's answer that it has set one of the slide's frames),
     /// and no longer than `leadHold` past the slide's end. A browser that is
     /// late, busy or hung hasn't moved, so the sidebar covers none of it; one
     /// that stops is followed again, and one slower than the slide is

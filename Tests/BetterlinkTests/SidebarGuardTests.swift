@@ -634,6 +634,7 @@ final class SidebarRig {
         if freshApps {
             FakeApps.shared.reset()
             EnhancedUI.shared.forgetHolds()
+            SidebarInstance.forgetProvenWidths()
             try? FileManager.default.removeItem(at: EnhancedUI.shared.journal)
         }
         EnhancedUI.shared.app = FakeApps.shared

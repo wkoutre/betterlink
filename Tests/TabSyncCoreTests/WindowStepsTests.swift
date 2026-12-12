@@ -311,4 +311,21 @@ import Testing
         var s = WindowSteps(target: full, keep: nil)
         #expect(s.step(seen: full, now: 0) == nil && s.done)
     }
+    /// Dia 1.60.1 (MAC-MINI-16, 2026-12-11) holds its windows at 500 pt or
+    /// more: a 500 pt window asked to 220 doesn't move. Waiting to see it
+    /// start ran to the cap (3.16 s with the sidebar on screen, five windows
+    /// of five). With the browser's minimum known (`stops`, from any of its
+    /// windows: `ProvenWidths.minimum`), it stops short well before.
+    @Test func aWindowAtItsBrowsersKnownMinimumStopsShortWellBeforeTheCap() {
+        let start = CGRect(x: 1178, y: 0, width: 500, height: 1040)
+        let target = CGRect(x: 1458, y: 0, width: 220, height: 1040)
+        var s = WindowSteps(target: target, keep: .left, widest: 500 - 180, deadline: WindowSteps.cap, stops: 500)
+        var t = 0.0
+        while !s.done, t < 10 {
+            _ = s.step(seen: start, now: t)
+            t += 1.0 / 120
+        }
+        #expect(s.stoppedShort && !s.capped)
+        #expect(t < 0.6, "ended after \(t) s")
+    }
 }

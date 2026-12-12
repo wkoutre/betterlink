@@ -66,8 +66,10 @@ final class TabsModel: ObservableObject {
             }
             // A browser window closing: its sidebar goes now, not once the
             // lists are next published (`SidebarController.browserClosed`).
+            // Once per window: a window's tabs each say it is closing (`WindowClosings`).
             if m.type == "event", let wid = m.windowId,
-               m.kind == "windowRemoved" || (m.kind == "tabRemoved" && m.isWindowClosing == true) {
+               m.kind == "windowRemoved" || (m.kind == "tabRemoved" && m.isWindowClosing == true),
+               self?.closings.withLock({ $0.first(session: path, windowId: wid, last: m.kind == "windowRemoved") }) == true {
                 DragTrace.log("closed: the extension says window \(wid) is closing (\(m.kind ?? ""), \(path))")
                 DispatchQueue.main.async { SidebarController.shared.browserClosed(session: path, windowId: wid) }
             }
@@ -142,6 +144,7 @@ final class TabsModel: ObservableObject {
     private var later: DispatchWorkItem?
     private nonisolated let urgent = OSAllocatedUnfairLock(initialState: false)
     private nonisolated let seen = OSAllocatedUnfairLock(initialState: 0)
+    private nonisolated let closings = OSAllocatedUnfairLock(initialState: WindowClosings())
 
     private func changed(_ s: [BrowserSession], urgent: Bool) {
         latest = s
@@ -315,6 +318,7 @@ final class TabsModel: ObservableObject {
     }
 
     private func answered(command: String, ok: Bool, tab: Int?) {
+        if let a = acks.removeValue(forKey: command) { return a(ok) }
         if let r = reopening.removeValue(forKey: command), ok, let tab {
             reopened[r.step, default: []].append(tab)
             try? r.store.reopened(reopened[r.step] ?? [], in: r.step)
@@ -454,6 +458,15 @@ final class TabsModel: ObservableObject {
         hub?.send(cmd, to: s.socketPath)
         return cmd.id
     }
+
+    /// Sends a command and hears the browser's answer: whether it did it
+    /// (`answered`, on the main thread). No answer within a second, none.
+    func send(_ cmd: Command, to s: BrowserSession, answered: @escaping (Bool) -> Void) {
+        let id = send(cmd, to: s)
+        acks[id] = answered
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.acks.removeValue(forKey: id) }
+    }
+    private var acks: [String: (Bool) -> Void] = [:]
     func activate(_ tab: BrowserTab, in s: BrowserSession) { hub?.send(.activate(tab.id), to: s.socketPath) }
     func close(_ tab: BrowserTab, in s: BrowserSession) { close([tab], in: s) }
 

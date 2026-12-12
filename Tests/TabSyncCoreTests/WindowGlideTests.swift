@@ -281,4 +281,35 @@ import Testing
         #expect(!s.capped, "waited for the dropped size to the cap")
         #expect(t - began < 1.5, "ended \(t - began) s after the glide")
     }
+
+    /// A frame's calls as the one frame they give together, in Accessibility's
+    /// coordinates (top left), for the extension's `setBounds`.
+    @Test func aFramesCallsGiveOneFrame() {
+        let h: CGFloat = 1329
+        // Cocoa: bottom-left origin. A window 1000 x 900 whose bottom is 100 above the screen's bottom.
+        let from = CGRect(x: 100, y: 100, width: 1000, height: 900)
+        // A size keeps the top left: the Cocoa frame it gives has the new height below the same top.
+        let narrower = WindowSteps.Call.size(CGRect(x: 100, y: 100, width: 720, height: 900))
+        #expect(WindowGlide.oneFrame([narrower], from: from, mainScreenHeight: h) == CGRect(x: 100, y: 329, width: 720, height: 900))
+        // A position then a size: both, in order.
+        let moved = WindowSteps.Call.position(CGRect(x: 380, y: 100, width: 1000, height: 900))
+        #expect(WindowGlide.oneFrame([moved, narrower], from: from, mainScreenHeight: h) == CGRect(x: 380, y: 329, width: 720, height: 900))
+        // No calls: where the window is.
+        #expect(WindowGlide.oneFrame([], from: from, mainScreenHeight: h) == CGRect(x: 100, y: 329, width: 1000, height: 900))
+    }
+    /// A hide's frames are aimed ahead (`SidebarSlide.hideLead`): whatever
+    /// the lead, even a few ms that put its first frame under a point from
+    /// where the window is, the first set goes out with the press (guard
+    /// seed 6221202 case 1101, with a lead of a few ms).
+    @Test func aHideAimedAFewMsAheadSendsItsFirstFrameWithThePress() {
+        for side in [SidebarSide.left, .right] {
+            for lead in [0.0, 0.002, 0.004, 0.008, 0.033] {
+                var g = WindowGlide(closed: closed, open: side == .left ? leftOpen : rightOpen, side: side, right: 2056, proven: true)
+                var slide = SidebarSlide(shown: true)
+                slide.hide(at: 0, reduceMotion: false)
+                let c = g.step(seen: side == .left ? leftOpen : rightOpen, now: 0, progress: slide.progress(at: lead), end: false, deadline: 3, heading: false)
+                #expect(c != nil, "\(side), lead \(lead * 1000) ms: nothing sent with the press")
+            }
+        }
+    }
 }
