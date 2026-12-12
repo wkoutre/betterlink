@@ -149,14 +149,17 @@ struct ProfileRulesDetail: View {
         let mine = rules.indices.filter { model.ruleKey(rules[$0]) == target }
         let profile = model.catalog.profile(target)
         let name = profile?.name ?? target.directory
+        // Safari's one profile is named "Safari": say it once.
+        let browser = model.browserName(target.browser)
+        let place = name == browser ? browser : "\(browser) \(name)"
         VStack(alignment: .leading, spacing: DS.Space.space6) {
             VStack(alignment: .leading, spacing: 4) {
                 BackHeader(title: name, back: back) {
                     ProfileDot(color: profile?.swiftUIColor ?? DS.Palette.textPlaceholder)
                 }
                 Text(here
-                     ? "Links that match one of these rules open in \(model.browserName(target.browser)) \(name). Each number is the rule's place in the full order: a rule for another profile with a lower number is checked first."
-                     : OtherMacs.profileNote("\(model.browserName(target.browser)) \(name)"))
+                     ? "Links that match one of these rules open in \(place). Each number is the rule's place in the full order: a rule for another profile with a lower number is checked first."
+                     : OtherMacs.profileNote(place))
                     .foregroundStyle(DS.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
