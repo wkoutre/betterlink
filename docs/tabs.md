@@ -114,6 +114,8 @@ Once per browser profile:
 2. On that page, turn on Developer mode.
 3. Drag the `extension` folder from Finder onto the page. The guide's last step turns green the moment the extension connects (`TabsSetupGuide`, unit tested). (Load unpacked works too: press ⌘⇧G in its file picker and paste the path, because `~/Library` is hidden.)
 
+Dia shows every profile in its one window, so a profile without the extension is just the same window showing another profile. Its sidebar says so: "The Tabs extension isn't installed in Dia's “Work” profile", with **Install in Work…** (the guide's Open Extensions Page: chrome://extensions in the profile on screen and the folder in Finder) and the steps above, the folder's path selectable (`SidebarLook.missingExtension`, unit tested). It says this only when it is certain: the window's title names the profile (`WindowPairing.titleProfile`), every connected copy's profile is known, and none is that one (`WindowPairing.profileWithoutExtension`). Until then it waits, as before, but a copy that never sends its first tabs only holds up the window of its own profile: it used to keep every other Dia profile's sidebar at "Sidebar" with the ⚙ greyed (Nick, 2026-12-12).
+
 Leave Developer mode on: the browser turns an unpacked extension off without it. No browser lets an app do these steps for you on a Mac it doesn't manage.
 
 After that the extension follows the app (`ExtensionCopy`, unit tested):

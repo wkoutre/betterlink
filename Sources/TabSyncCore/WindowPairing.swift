@@ -279,6 +279,32 @@ public struct WindowPairing: Sendable {
     /// Browsers whose window title always starts with the profile's name and ": ".
     public static func namesProfileFirst(_ app: String) -> Bool { app == "Dia" }
 
+    /// The browser profile a window titled `window` shows, in a browser whose
+    /// titles start with it (`namesProfileFirst`): the longest of `names`
+    /// that starts the title followed by ": ", else what comes before the
+    /// title's first ": ". Nil in other browsers, or when the title has no
+    /// ": " to go by.
+    public static func titleProfile(_ window: String, app: String, names: [String]) -> String? {
+        guard namesProfileFirst(app) else { return nil }
+        if let known = names.filter({ !$0.isEmpty && window.hasPrefix($0 + ": ") }).max(by: { $0.count < $1.count }) { return known }
+        guard let colon = window.range(of: ": "), colon.lowerBound > window.startIndex else { return nil }
+        return String(window[..<colon.lowerBound])
+    }
+
+    /// The browser profile a window no copy of the extension reports
+    /// (`Found.unseen`) shows, when that profile certainly has no copy of
+    /// the extension: its browser names the profile in the window's title
+    /// (Dia shows all its profiles in one window, "Uniswap: Figma: The
+    /// coll…"), every connected copy's profile is known (`sessionProfiles`,
+    /// one per candidate session, nil where not yet read), and none of them
+    /// is that profile. Nil when any of that isn't so.
+    public static func profileWithoutExtension(title: String, app: String, sessionProfiles: [String?]) -> String? {
+        guard !sessionProfiles.isEmpty, !sessionProfiles.contains(nil) else { return nil }
+        let names = sessionProfiles.compactMap { $0 }
+        guard let shown = titleProfile(title, app: app, names: names), !names.contains(shown) else { return nil }
+        return shown
+    }
+
     /// The title a window showing `tab` can be told by, or "" when there is
     /// none to go by. A page the browser draws itself (chrome://, dia://, …)
     /// is named however the browser likes in its window's title, not

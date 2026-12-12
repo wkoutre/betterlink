@@ -318,8 +318,8 @@
         },
         {
           "id": "sidebar-extension",
-          "revision": 3,
-          "changed": "Set Up now walks you through the rest: it opens chrome://extensions with the extension's folder beside it, and turns green once the extension connects.",
+          "revision": 4,
+          "changed": "A Dia profile without the extension now says so in its sidebar, with a button that opens the Extensions page and the folder, and the steps beside it.",
           "title": "Add the Tabs extension",
           "body": "The extension tells betterlink about tabs and tab groups the moment they change. Open Extensions Page opens chrome://extensions in the browser and the extension's folder in Finder. Turn on Developer mode, then drag the folder onto the page. Do this once per browser profile, and leave Developer mode on.",
           "status": "tabsExtension",

@@ -545,7 +545,7 @@ struct SidebarView: View {
             } else {
                 // No Sidebar Profile: said only once the browser profile is
                 // known (until then the ⚙ waits too).
-                Text(profile.map { $0.isNoProfile ? (known ? $0.name : "Sidebar") : $0.name } ?? "Sidebar")
+                Text(missingProfile ?? profile.map { $0.isNoProfile ? (known ? $0.name : "Sidebar") : $0.name } ?? "Sidebar")
                     .font(DS.TextStyle.headline)
                     .foregroundStyle(pal.text)
                     .lineLimit(1)
@@ -558,7 +558,7 @@ struct SidebarView: View {
                 .accessibilityLabel("Find a Tab")
             // No Sidebar Profile: nothing to make a folder in, so no + (a
             // disabled one looked like the others, PressStyle doesn't dim).
-            if profile?.isNoProfile != true {
+            if profile?.isNoProfile != true, missingProfile == nil {
                 Button { if let p = profile { newFolder(in: nil, p) } } label: { headerIcon("plus") }
                     .buttonStyle(PressStyle())
                     .disabled(match == nil || profile == nil)
@@ -568,23 +568,36 @@ struct SidebarView: View {
             }
             // The Sidebar Profile's settings: which one this Browser Profile
             // shows, a new one, rename, delete, and the sidebar's settings page.
-            Menu {
-                profileMenu(match: match, profile: profile)
-            } label: {
-                // A borderless menu draws its label's image at the image's
-                // own size, whatever the font: so the gear is made at the
-                // size its neighbours' symbols are drawn at.
-                Image(nsImage: Self.menuSymbol("gearshape", points: DS.text(13)))
-                    .foregroundStyle(pal.textSecondary)
-                    .frame(width: DS.scaled(24), height: DS.scaled(24))
-                    .contentShape(Rectangle())
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .disabled(!known)
-            .help(known ? "Sidebar Profile settings" : "Waiting to learn this window's Browser Profile")
-            .accessibilityLabel("Sidebar Profile settings")
+            // A profile without the extension has none to choose until it is
+            // installed, which the sidebar's body offers: no greyed ⚙.
+            if missingProfile == nil { profileMenuButton(match: match, profile: profile, known: known) }
+    }
+
+    /// The browser profile this window shows that has no copy of the Tabs
+    /// extension (`SidebarLook.missingExtension`), else nil.
+    private var missingProfile: String? {
+        if case .missingExtension(let p) = sidebar.look { return p }
+        return nil
+    }
+
+    private func profileMenuButton(match: Match?, profile: SidebarProfile?, known: Bool) -> some View {
+        Menu {
+            profileMenu(match: match, profile: profile)
+        } label: {
+            // A borderless menu draws its label's image at the image's
+            // own size, whatever the font: so the gear is made at the
+            // size its neighbours' symbols are drawn at.
+            Image(nsImage: Self.menuSymbol("gearshape", points: DS.text(13)))
+                .foregroundStyle(pal.textSecondary)
+                .frame(width: DS.scaled(24), height: DS.scaled(24))
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(!known)
+        .help(known ? "Sidebar Profile settings" : "Waiting to learn this window's Browser Profile")
+        .accessibilityLabel("Sidebar Profile settings")
     }
 
     /// An SF Symbol as an image of `points`, a template so it takes the
@@ -2417,7 +2430,9 @@ struct SidebarView: View {
     /// One line saying why there are no tabs, and a way to the settings.
     @ViewBuilder
     private func emptyState(_ look: SidebarLook) -> some View {
-        if let text = emptyText(look) {
+        if case .missingExtension(let p) = look {
+            missingExtensionState(p)
+        } else if let text = emptyText(look) {
             VStack(alignment: .leading, spacing: DS.Space.space3) {
                 Text(text)
                     .font(DS.TextStyle.caption)
@@ -2438,9 +2453,52 @@ struct SidebarView: View {
         }
     }
 
+    /// A browser profile without the Tabs extension (Dia shows every profile
+    /// in its one window): says so, and installs it there. The button opens
+    /// the browser's Extensions page in the profile on screen with the
+    /// extension's folder in Finder beside it (`tabs extension --open`), and
+    /// the steps say what to do on the page.
+    private func missingExtensionState(_ profile: String) -> some View {
+        let browser = Browser.known.first { $0.bundleId == sidebar.window.target.bundleId }
+        let app = sidebar.window.target.appName
+        let folder = (ExtensionCopy.folder.path as NSString).abbreviatingWithTildeInPath
+        return VStack(alignment: .leading, spacing: DS.Space.space3) {
+            Text("The Tabs extension isn't installed in \(app)'s “\(profile)” profile.")
+                .font(DS.TextStyle.body)
+                .foregroundStyle(pal.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Install in \(profile)…") {
+                if let browser { TabsModel.shared.openExtensionsPage(in: browser) } else { BetterlinkWindow.open(.sidebar) }
+            }
+            .buttonStyle(.dsSecondary)
+            .accessibilityIdentifier("sidebar.installExtension")
+            VStack(alignment: .leading, spacing: DS.Space.space2) {
+                step(1, "Turn on Developer mode at the top right of the Extensions page.")
+                step(2, "Drag the extension folder from Finder onto the page. Or click Load unpacked, press ⌘⇧G and paste:")
+                Text(folder)
+                    .font(DS.TextStyle.caption.monospaced())
+                    .foregroundStyle(pal.textSecondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, DS.Space.space4)
+                step(3, "Leave Developer mode on. This sidebar fills in once the extension connects.")
+            }
+        }
+        .padding(DS.Space.space4)
+    }
+
+    private func step(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: DS.Space.space2) {
+            Text("\(n).").monospacedDigit()
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(DS.TextStyle.caption)
+        .foregroundStyle(pal.textSecondary)
+    }
+
     private func emptyText(_ look: SidebarLook) -> String? {
         switch look {
-        case .window, .connecting: return nil
+        case .window, .connecting, .missingExtension: return nil
         case .unseen: return "betterlink can't see this window's tabs."
         case .notConnected: return "Tabs aren't set up for \(sidebar.window.target.appName)."
         }

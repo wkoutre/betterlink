@@ -15,6 +15,10 @@ enum SidebarLook: Equatable {
     /// window this is being settled (a moment).
     case connecting
     case notConnected
+    /// A window showing a browser profile with no copy of the extension, as
+    /// its title says for certain (Dia, which shows all its profiles in one
+    /// window: `WindowPairing.profileWithoutExtension`). `profile` is its name.
+    case missingExtension(profile: String)
 
     var match: Match? {
         if case .window(let m) = self { return m }
@@ -106,7 +110,7 @@ enum SidebarLook: Equatable {
     /// The look for a window of process `pid` (of the browser named `app`)
     /// that `found` says is this browser window.
     @MainActor
-    static func make(_ found: WindowPairing.Found, pid: Int, app: String, sessions: [BrowserSession],
+    static func make(_ found: WindowPairing.Found, pid: Int, app: String, title: String = "", sessions: [BrowserSession],
                      profiles: [String: Profile], ledger: HoldLedger) -> SidebarLook {
         let candidates = WindowPairing.candidates(pid: pid, app: app, in: sessions)
         switch found {
@@ -119,7 +123,18 @@ enum SidebarLook: Equatable {
         case .waiting:
             return .connecting
         case .unseen:
-            return candidates.contains { !$0.store.hasSnapshot } ? .connecting : .unseen
+            let named = candidates.map { s in s.instance.flatMap { profiles[$0]?.name } }
+            if let p = WindowPairing.profileWithoutExtension(title: title, app: app, sessionProfiles: named) {
+                return .missingExtension(profile: p)
+            }
+            // A copy still sending its first tabs could be this window's,
+            // unless the title names another profile than that copy's: in Dia
+            // a copy that never sends them (frozen) left every other
+            // profile's sidebar waiting with its cog greyed.
+            let shown = WindowPairing.titleProfile(title, app: app, names: named.compactMap { $0 })
+            return zip(candidates, named).contains { s, name in
+                !s.store.hasSnapshot && (shown == nil || name == nil || name == shown)
+            } ? .connecting : .unseen
         }
     }
 }
