@@ -68,12 +68,12 @@ public enum Agent {
             case "status": return try status(env)
             case "browsers.list": return .success(env.installed.map(describe))
             case "rules.list": return try .success(rulesList(input, env))
-            case "rules.profiles": return try .success(rulesProfiles(env))
+            case "rules.profiles": return try .success(rulesProfiles(input, env))
             case "rules.add": return try rulesAdd(input, env)
             case "rules.update": return try rulesUpdate(input, env)
             case "rules.remove": return try rulesRemove(input, env)
             case "rules.move": return try rulesMove(input, env)
-            case "keys.list": return try .success(keysList(env))
+            case "keys.list": return try .success(keysList(input, env))
             case "keys.add": return try keysAdd(input, env)
             case "keys.update": return try keysUpdate(input, env)
             case "keys.remove": return try keysRemove(input, env)
@@ -221,14 +221,18 @@ public enum Agent {
 
     // MARK: Rules
 
-    /// Every rule in the order they are checked, or one profile's rules
-    /// (still numbered by their place in the full list). Each rule says
-    /// which rules for other profiles can take the same links: `checkedAfter`
+    /// Every rule this Mac uses, in the order they are checked, or one
+    /// profile's rules (still numbered by their place in the full list).
+    /// Rules for profiles this Mac doesn't have (synced from another Mac)
+    /// are passed over here, so they are left out unless `all` is true; each
+    /// rule says whether it applies (`appliesHere`). Each rule says which
+    /// rules for other profiles can take the same links: `checkedAfter`
     /// lists rules above it, `checkedBefore` rules below it, and `hiddenBy`
     /// names the first rule above that takes the very link it is written for.
     private static func rulesList(_ input: [String: Any], _ env: AgentEnvironment) throws -> [[String: Any]] {
         let c = try store(env).load()
         let cat = try catalog(env, c)
+        let all = try bool(input, "all") == true
         var only: ProfileRef?
         if let name = try string(input, "profile") {
             only = try resolveProfile(browser: try string(input, "browser"), profile: name, in: cat).ref
@@ -236,11 +240,15 @@ public enum Agent {
             throw fail("--browser narrows --profile: give a profile too.")
         }
         let key = RuleGroups.opensIn(has(cat, env))
-        let crossings = RuleGroups.crossings(c.rules, key: key)
+        let applies = RuleGroups.applies(has(cat, env))
+        let crossings = RuleGroups.crossings(c.rules, key: key, applies: applies)
         // Synced rules whose profile this Mac lacks (the last sync's notes).
         let syncNotes = SyncLocalStore(folder: env.folder).load()
         let unresolved = Set(syncNotes.unresolvedRules ?? [])
         let madeFor = syncNotes.missingProfiles ?? [:]
+        // A synced profile of a browser this Mac doesn't read: the name another Mac gave it.
+        let syncedNames = syncNotes.profileNames ?? [:]
+        func name(_ ref: ProfileRef) -> Any { cat.profile(ref)?.name ?? syncedNames[SyncLocal.nameKey(ref)] ?? NSNull() }
         func brief(_ i: Int) -> [String: Any] {
             let r = c.rules[i]
             let k = key(r)
@@ -249,19 +257,21 @@ public enum Agent {
         }
         func target(_ ref: ProfileRef) -> [String: Any] {
             ["browser": ref.browser, "browserName": Browser.known(bundleId: ref.browser)?.name ?? ref.browser,
-             "profile": ref.directory, "profileName": cat.profile(ref)?.name ?? NSNull()]
+             "profile": ref.directory, "profileName": name(ref)]
         }
-        let here = has(cat, env)
         return c.rules.enumerated().compactMap { i, r -> [String: Any]? in
             if let only, key(r) != only { return nil }
+            let here = applies(r)
+            if !here && !all && only == nil { return nil }
             let p = cat.profile(r.target)
             let above = crossings.filter { $0.later == i }, below = crossings.filter { $0.earlier == i }
             return ["id": r.id.uuidString, "position": i + 1, "kind": r.kind.rawValue, "kindLabel": r.kind.label,
                     "pattern": r.pattern, "browser": r.browser,
                     "browserName": Browser.known(bundleId: r.browser)?.name ?? r.browser,
-                    "profile": r.profile, "profileName": p?.name ?? NSNull(), "problem": r.problem ?? NSNull(),
+                    "profile": r.profile, "profileName": name(r.target), "problem": r.problem ?? NSNull(),
                     "backups": r.backups.map(target),
-                    "opensIn": r.opensIn(here).map(target) ?? NSNull(),
+                    "opensIn": r.opensIn(has(cat, env)).map(target) ?? NSNull(),
+                    "appliesHere": here,
                     "unresolved": unresolved.contains(r.id),
                     "madeFor": unresolved.contains(r.id) ? (madeFor[r.id.uuidString] ?? NSNull()) : NSNull(),
                     "hiddenBy": above.first(where: \.hidesLater).map { x -> Any in
@@ -274,15 +284,20 @@ public enum Agent {
 
     /// The profiles that have rules, as the Link Rules page lists them:
     /// how many rules each has, where they sit, and how many of them a
-    /// rule for another profile hides.
-    private static func rulesProfiles(_ env: AgentEnvironment) throws -> [[String: Any]] {
+    /// rule for another profile hides. Profiles this Mac doesn't have (their
+    /// rules came from another Mac and are passed over here) are listed
+    /// only with `all`, after the others, with `appliesHere` false.
+    private static func rulesProfiles(_ input: [String: Any], _ env: AgentEnvironment) throws -> [[String: Any]] {
         let c = try store(env).load()
         let cat = try catalog(env, c)
-        let key = RuleGroups.opensIn(has(cat, env))
-        let hidden = Set(RuleGroups.crossings(c.rules, key: key).filter(\.hidesLater).map(\.later))
-        return RuleGroups.groups(c.rules, order: cat.profiles.map(\.ref), key: key).map { g -> [String: Any] in
+        let all = try bool(input, "all") == true
+        let here = has(cat, env)
+        let key = RuleGroups.opensIn(here)
+        let hidden = Set(RuleGroups.crossings(c.rules, key: key, applies: RuleGroups.applies(here)).filter(\.hidesLater).map(\.later))
+        let groups = RuleGroups.groups(c.rules, order: cat.profiles.map(\.ref), key: key)
+        return (groups.filter { here($0.target) } + (all ? groups.filter { !here($0.target) } : [])).map { g -> [String: Any] in
             let p = cat.profile(g.target)
-            return ["browser": g.target.browser,
+            return ["appliesHere": here(g.target), "browser": g.target.browser,
                     "browserName": Browser.known(bundleId: g.target.browser)?.name ?? g.target.browser,
                     "profile": g.target.directory, "profileName": p?.name ?? NSNull(), "color": hex(p?.color),
                     "rules": g.positions.count, "positions": g.positions.map { $0 + 1 },
@@ -380,21 +395,27 @@ public enum Agent {
         return keys
     }
 
-    private static func keysList(_ env: AgentEnvironment) throws -> [[String: Any]] {
+    /// The modifier key rules this Mac uses; with `all`, also those for
+    /// profiles it doesn't have (synced from another Mac, passed over here),
+    /// each with `appliesHere`.
+    private static func keysList(_ input: [String: Any], _ env: AgentEnvironment) throws -> [[String: Any]] {
         let c = try store(env).load()
         let cat = try catalog(env, c)
+        let all = try bool(input, "all") == true
+        let here = has(cat, env)
         let list = c.modifierRules ?? []
-        let problems = ModifierRule.problems(in: list)
-        return list.enumerated().map { i, r in
-            ["id": r.id.uuidString, "position": i + 1, "keys": r.keys.names, "symbols": r.keys.symbols,
+        let problems = ModifierRule.problems(in: list) { here($0.target) }
+        return list.enumerated().compactMap { i, r -> [String: Any]? in
+            guard all || here(r.target) else { return nil }
+            return ["id": r.id.uuidString, "position": i + 1, "appliesHere": here(r.target), "keys": r.keys.names, "symbols": r.keys.symbols,
              "browser": r.browser, "browserName": Browser.known(bundleId: r.browser)?.name ?? r.browser,
              "profile": r.profile, "profileName": cat.profile(r.target)?.name ?? NSNull(),
              "problem": problems[i] ?? NSNull()]
         }
     }
 
-    private static func checkKeys(_ list: [ModifierRule], verb: String) throws {
-        let problems = ModifierRule.problems(in: list)
+    private static func checkKeys(_ list: [ModifierRule], verb: String, applies: (ModifierRule) -> Bool) throws {
+        let problems = ModifierRule.problems(in: list, applies: applies)
         if let first = problems.keys.min(), let problem = problems[first] {
             throw fail("\(verb): \(problem)")
         }
@@ -407,7 +428,8 @@ public enum Agent {
             let p = try resolveProfile(browser: try string(input, "browser"), profile: try string(input, "profile"), in: try catalog(env, c))
             let rule = ModifierRule(keys: keys, browser: p.browser, profile: p.directory)
             let next = (c.modifierRules ?? []) + [rule]
-            try checkKeys(next, verb: "Not added")
+            let here = has(try catalog(env, c), env)
+            try checkKeys(next, verb: "Not added") { here($0.target) }
             c.modifierRules = next
             added = rule
         }
@@ -434,7 +456,8 @@ public enum Agent {
                 r.browser = p.browser; r.profile = p.directory
             }
             list[i] = r
-            try checkKeys(list, verb: "Not updated")
+            let here = has(try catalog(env, c), env)
+            try checkKeys(list, verb: "Not updated") { here($0.target) }
             c.modifierRules = list
         }
         return .success()

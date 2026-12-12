@@ -50,4 +50,14 @@ struct ProfileIdentityTests {
         #expect(ProfileCatalog.resolveSynced(browser: chrome, directory: "Profile 2", identity: ProfileIdentity(name: "Me", account: nil),
                                              localState: twin) == "Profile 2")
     }
+
+    /// A Mac without the browser syncs a rule with no profile name or
+    /// account (a real youtube.com rule did: Brave, "Default", name null).
+    /// Every Mac with Brave left it unresolved, so links went to the fallback.
+    @Test func aProfileSyncedWithoutNameOrAccountIsFoundByItsFolder() {
+        let chrome = Browser.known(bundleId: "com.google.Chrome")
+        let nobody = ProfileIdentity(name: nil, account: nil)
+        #expect(ProfileCatalog.resolveSynced(browser: chrome, directory: "Default", identity: nobody, localState: localState) == "Default")
+        #expect(ProfileCatalog.resolveSynced(browser: chrome, directory: "Profile 9", identity: nobody, localState: localState) == nil)
+    }
 }

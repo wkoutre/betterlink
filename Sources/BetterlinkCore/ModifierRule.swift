@@ -95,11 +95,17 @@ public struct ModifierRule: Codable, Equatable, Identifiable, Sendable {
 
     /// Problems with a whole list: each rule's own, and two rules with the
     /// same keys (only the first could ever match). Indexed like the list.
-    public static func problems(in rules: [ModifierRule]) -> [Int: String] {
+    /// `applies` says whether this Mac has a rule's profile: a rule for a
+    /// profile it doesn't have (synced from another Mac) is passed over when
+    /// links are routed, so it never takes keys from a rule that applies, and
+    /// two such rules with the same keys are each another Mac's business.
+    public static func problems(in rules: [ModifierRule], applies: (ModifierRule) -> Bool = { _ in true }) -> [Int: String] {
         var out: [Int: String] = [:]
+        let here = rules.map(applies)
         for (i, r) in rules.enumerated() {
             if let p = r.problem { out[i] = p; continue }
-            if let j = rules[..<i].firstIndex(where: { $0.keys == r.keys }) {
+            guard here[i] else { continue }
+            if let j = rules.indices.first(where: { $0 < i && here[$0] && rules[$0].keys == r.keys }) {
                 out[i] = "\(r.keys.symbols) is already used by rule \(j + 1)."
             }
         }

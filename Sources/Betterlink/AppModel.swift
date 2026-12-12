@@ -151,10 +151,22 @@ final class AppModel: ObservableObject {
         let catalog = catalog, installed = Set(browsers.map(\.bundleId))
         return RuleGroups.opensIn { catalog.profile($0) != nil && installed.contains($0.browser) }
     }
+    /// Whether a rule can open links on this Mac: it names a profile this
+    /// Mac has. One that doesn't (synced from another Mac) is passed over
+    /// when links are routed, and Link Rules shows it under Rules for Other Macs.
+    var ruleApplies: (Rule) -> Bool {
+        let catalog = catalog, installed = Set(browsers.map(\.bundleId))
+        return RuleGroups.applies { catalog.profile($0) != nil && installed.contains($0.browser) }
+    }
+    /// Whether a modifier key rule can open links on this Mac, as `ruleApplies`.
+    var keyApplies: (ModifierRule) -> Bool {
+        let catalog = catalog, installed = Set(browsers.map(\.bundleId))
+        return { catalog.profile($0.target) != nil && installed.contains($0.browser) }
+    }
     var fallbackProfile: BrowserProfile? { catalog.profile(fallback) }
 
     static func installedBrowsers() -> [Browser] {
-        Browser.known.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleId) != nil }
+        Browser.installed { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
     }
 
     func browserName(_ bundleId: String) -> String { Browser.known(bundleId: bundleId)?.name ?? bundleId }

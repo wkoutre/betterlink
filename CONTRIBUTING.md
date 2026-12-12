@@ -32,6 +32,7 @@ If betterlink is installed on your Mac, your real rules live in its settings fol
   open -n --env BETTERLINK_HOME="$BETTERLINK_HOME" dist/betterlink.app
   ```
 
+- With `BETTERLINK_HOME` set, `BETTERLINK_BROWSERS` (bundle ids, comma separated, such as `com.brave.Browser`) narrows the browsers betterlink treats as installed, to see how a Mac without Dia, say, treats rules synced from one with it. It does nothing without `BETTERLINK_HOME`.
 - Read-only commands (`betterlink status`, `rules list`, `test <url>`, `config check`) are safe against real settings.
 - `dist/betterlink.app/Contents/MacOS/Betterlink --test '<url>'` prints a routing decision and opens nothing.
 - Don't run `default-browser set` or `login set` from a dev build unless you mean to change your Mac.

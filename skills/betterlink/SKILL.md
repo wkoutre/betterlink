@@ -61,6 +61,7 @@ Don't guess commands or options. The command describes itself, and is always cur
 ## Working with the person
 
 - Look before changing: `betterlink status`, `betterlink sidebar list` and `betterlink rules list` show what is set up.
+- `rules list` and `keys list` show what this Mac uses. Rules synced from another Mac for a browser or profile this Mac doesn't have are passed over here and kept for that Mac: `betterlink rules list --all` shows them too. Don't delete them to tidy up.
 - After adding a Link Rule, check it with `betterlink test <link>`.
 - Changes show in the app at once. Don't change the default browser, Open at login, Sync or a license unless the person asks.
 - Some steps only the person can take: answering macOS permission prompts, confirming a default app change (macOS asks Use or Keep), turning on the Safari extension, and loading the Tabs extension in a browser. Say what they will see, then wait for them.

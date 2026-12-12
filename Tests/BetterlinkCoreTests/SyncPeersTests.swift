@@ -81,13 +81,13 @@ struct SyncPeersTests {
         try a.pull(now: t(1)); try b.pull(now: t(2))
         let work = try RuleStore(folder: a.settings).load().rules[0].id
         #expect(b.localNotes.load().unresolvedRules == [work])
-        let list = try #require(Agent.run("rules.list", input: [:], env: AgentEnvironment(folder: b.settings, installed: [])).data as? [[String: Any]])
+        let list = try #require(Agent.run("rules.list", input: ["all": true], env: AgentEnvironment(folder: b.settings, installed: [])).data as? [[String: Any]])
         #expect(list.map { $0["unresolved"] as? Bool } == [true, false])
         // It names the profile it was made for (here its folder, as A's catalog has no names).
         #expect(b.localNotes.load().missingProfiles == [work.uuidString: "Work"])
         #expect(list.map { $0["madeFor"] as? String } == ["Work", nil])
         #expect(SyncLocal.missingProfileNote(madeFor: "Work")
-                == "Made for \u{201C}Work\u{201D}, a profile that isn't on this Mac, so its links open in the profile shown here.")
+                == "Made for \u{201C}Work\u{201D}, a profile that isn't on this Mac, so this Mac passes it over and keeps it for the Macs that have it.")
         // Pointed at a profile this Mac has, it is an ordinary rule again.
         _ = try RuleStore(folder: b.settings).update { $0.rules[0].profile = "Here" }
         try b.pull(now: t(3))
