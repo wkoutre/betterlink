@@ -855,7 +855,9 @@ final class SidebarController: ObservableObject {
     /// pairing saw to ~/Library/Logs/betterlink/sidebar-unseen.json, so the
     /// cause can be read off (`UnseenReport`).
     private func checkUnseen(_ windows: [WindowPairing.Window], others: [Int: [WindowBounds]], now: Double) {
-        let stuck = windows.filter { found[$0.id] == .unseen && instances[$0.id]?.isShown == true }
+        // What the sidebar says, not only the pairing: a Dia profile without
+        // the extension says so (`missingExtension`), and isn't stuck.
+        let stuck = windows.filter { w in instances[w.id].map { $0.isShown && look(for: $0) == .unseen } ?? false }
         unseenSince = unseenSince.filter { id, _ in stuck.contains { $0.id == id } }
         for w in stuck where unseenSince[w.id] == nil { unseenSince[w.id] = now }
         unseenLook?.cancel()
@@ -904,7 +906,7 @@ final class SidebarController: ObservableObject {
     /// What a window's sidebar shows, from the tab sync as it is now.
     private func look(for i: SidebarInstance) -> SidebarLook {
         let t = i.window.target
-        return .make(found[t.id] ?? .unseen, pid: Int(t.pid), app: t.appName, sessions: sessions, profiles: profiles, ledger: ledger)
+        return .make(found[t.id] ?? .unseen, pid: Int(t.pid), app: t.appName, title: t.title, sessions: sessions, profiles: profiles, ledger: ledger)
     }
 
     // MARK: - On screen

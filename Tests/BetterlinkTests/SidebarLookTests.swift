@@ -85,4 +85,37 @@ import Testing
         // The browser window closed between the pairing and now.
         #expect(look(.window(.init(session: "/gone", windowId: 1)), session([window(1, "Inbox")])) == .unseen)
     }
+
+    /// Dia shows every profile in its one window. One without the Tabs
+    /// extension said only "Sidebar" with the cog greyed, waiting for good
+    /// whenever another profile's copy had sent no tabs yet (Nick, 2026-12-12).
+    /// It now says the extension isn't installed there, and only when the
+    /// title and every connected copy's profile make that certain.
+    @Test func aDiaProfileWithoutTheExtensionSaysSo() {
+        func dia(_ instance: String, snapshot: Bool = true) -> BrowserSession {
+            var s = session([window(1, "Inbox")], snapshot: snapshot)
+            s.socketPath = "/\(instance)"
+            s.browser = "Dia"
+            s.instance = instance
+            return s
+        }
+        func profile(_ name: String) -> SidebarLook.Profile {
+            SidebarLook.Profile(ref: ProfileRef(browser: "company.thebrowser.dia", directory: name), name: name)
+        }
+        let names = ["primary": profile("Primary"), "uniswap": profile("Uniswap")]
+        func look(_ title: String, _ sessions: [BrowserSession], _ profiles: [String: SidebarLook.Profile] = names) -> SidebarLook {
+            .make(.unseen, pid: 7, app: "Dia", title: title, sessions: sessions, profiles: profiles, ledger: HoldLedger())
+        }
+        #expect(look("Work: Figma: The coll…", [dia("primary")]) == .missingExtension(profile: "Work"))
+        // Uniswap's copy is connected but has sent no tabs (frozen on Nick's
+        // Mac mini): Work's window is still Work's, not waiting on it.
+        #expect(look("Work: Figma", [dia("primary"), dia("uniswap", snapshot: false)]) == .missingExtension(profile: "Work"))
+        // Uniswap's own window waits on its copy.
+        #expect(look("Uniswap: Figma", [dia("primary"), dia("uniswap", snapshot: false)]) == .connecting)
+        // A copy whose profile isn't read yet could be Work's.
+        #expect(look("Work: Figma", [dia("primary"), dia("other", snapshot: false)]) == .connecting)
+        #expect(look("Work: Figma", [dia("primary"), dia("other")]) == .unseen)
+        // No title yet: nothing to go by.
+        #expect(look("", [dia("primary")]) == .unseen)
+    }
 }

@@ -651,4 +651,25 @@ struct WindowPairingTests {
         #expect(WindowPairing.namesOtherProfile("Personal: x", app: "Google Chrome", profile: "Work", others: ["Personal"], tab: "Inbox"))
         #expect(!WindowPairing.namesOtherProfile("Personal: x - Google Chrome - Work", app: "Google Chrome", profile: "Work", others: ["Personal"], tab: "Personal: x"))
     }
+
+    /// A Dia window showing a profile with no copy of the extension says so
+    /// only when it is certain: Dia named the profile in the title, every
+    /// connected copy's profile is known, and none of them is the one shown
+    /// (Nick, 2026-12-12: such a profile showed "Sidebar" with the cog greyed).
+    @Test func aDiaProfileWithoutTheExtensionIsToldByItsTitle() {
+        #expect(WindowPairing.titleProfile("Uniswap: Figma: The coll…", app: "Dia", names: ["Primary"]) == "Uniswap")
+        #expect(WindowPairing.titleProfile("Work: Home: Inbox", app: "Dia", names: ["Work: Home", "Work"]) == "Work: Home")
+        #expect(WindowPairing.titleProfile("Inbox", app: "Dia", names: []) == nil)
+        #expect(WindowPairing.titleProfile(": Inbox", app: "Dia", names: []) == nil)
+        #expect(WindowPairing.titleProfile("Personal: Inbox", app: "Google Chrome", names: ["Personal"]) == nil)
+
+        #expect(WindowPairing.profileWithoutExtension(title: "Uniswap: Figma", app: "Dia", sessionProfiles: ["Primary", "Work"]) == "Uniswap")
+        // Its own copy is connected (sending its first tabs, or frozen): not missing.
+        #expect(WindowPairing.profileWithoutExtension(title: "Uniswap: Figma", app: "Dia", sessionProfiles: ["Primary", "Uniswap"]) == nil)
+        // A copy whose profile isn't read yet could be this one.
+        #expect(WindowPairing.profileWithoutExtension(title: "Uniswap: Figma", app: "Dia", sessionProfiles: ["Primary", nil]) == nil)
+        #expect(WindowPairing.profileWithoutExtension(title: "Uniswap: Figma", app: "Dia", sessionProfiles: []) == nil)
+        #expect(WindowPairing.profileWithoutExtension(title: "", app: "Dia", sessionProfiles: ["Primary"]) == nil)
+        #expect(WindowPairing.profileWithoutExtension(title: "Personal: x", app: "Google Chrome", sessionProfiles: ["Work"]) == nil)
+    }
 }
