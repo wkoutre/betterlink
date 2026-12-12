@@ -100,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         model.startConfig(resourceDirectory: Bundle.main.resourceURL ?? Bundle.main.bundleURL)
         model.listenForCLIChanges()
         setupMainMenu()
+        NavInput.install { [weak self] in self?.window }
         _ = Updater.shared  // starts Sparkle's hourly check when it is on
         UsageStatsSender.shared.start(model: model)  // the daily anonymous note, unless turned off
         SidebarController.shared.restore()  // the Tabs sidebar, if it was on
@@ -344,6 +345,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             item("Paste", #selector(NSText.paste(_:)), "v"),
             item("Select All", #selector(NSText.selectAll(_:)), "a"),
         ])
+        // Back and Forward through the window's pages, as in Finder and
+        // browsers. The mouse's side buttons and trackpad swipes do the same (NavInput).
+        let back = item("Back", #selector(goBack(_:)), "["), forward = item("Forward", #selector(goForward(_:)), "]")
+        back.target = self
+        forward.target = self
+        _ = submenu("Go", [back, forward])
         let window = submenu("Window", [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             // Same as the red button: the window hides and betterlink keeps running.
@@ -352,6 +359,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         NSApp.mainMenu = main
         NSApp.windowsMenu = window
     }
+
+    @objc func goBack(_ sender: Any?) { WindowNavigator.shared.goBack() }
+    @objc func goForward(_ sender: Any?) { WindowNavigator.shared.goForward() }
 
     // MARK: Menu bar
 
@@ -453,5 +463,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         guard let s = sender.representedObject as? String else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
+    }
+}
+
+extension AppDelegate: NSMenuItemValidation {
+    /// Back and Forward only while the window is in front with somewhere to
+    /// go and nothing (a sheet, the tour) over its pages; every other item
+    /// stays as it was.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(goBack(_:)): NavInput.available(in: window) && WindowNavigator.shared.can(.back)
+        case #selector(goForward(_:)): NavInput.available(in: window) && WindowNavigator.shared.can(.forward)
+        default: true
+        }
     }
 }

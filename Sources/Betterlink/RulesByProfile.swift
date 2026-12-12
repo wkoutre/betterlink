@@ -97,7 +97,9 @@ struct AddRulesMenu: View {
     }
 }
 
-/// A page title with a way back to the profile list (⌘[).
+/// A page title with a way back to the profile list. ⌘[ is the window's Back
+/// (the Go menu, WindowNavigator), which lands in the same place after a
+/// profile was opened from the list.
 struct BackHeader<Leading: View>: View {
     let title: String
     let back: () -> Void
@@ -113,8 +115,7 @@ struct BackHeader<Leading: View>: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .keyboardShortcut("[", modifiers: .command)
-            .help("Back to Link Rules (⌘[)")
+            .help("Back to Link Rules")
             .accessibilityLabel("Back to Link Rules")
             leading
             Text(title).font(DS.TextStyle.title2).tracking(DS.TextStyle.title2Tracking)

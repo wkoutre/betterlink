@@ -4,10 +4,8 @@ import SwiftUI
 /// The window: a column of pages, like System Settings.
 struct RootView: View {
     @EnvironmentObject var model: AppModel
-    /// The open page, remembered between launches. BETTERLINK_PAGE picks the
-    /// first page (a development aid for screenshots).
-    @State private var pageRaw = ProcessInfo.processInfo.environment["BETTERLINK_PAGE"]
-        ?? MenuBarIcon.defaults().string(forKey: "page") ?? Page.rules.rawValue
+    /// The open page, with Back and Forward (WindowNavigator).
+    @ObservedObject private var nav = WindowNavigator.shared
 
     /// In the order the navigation column lists them (NavColumn has the groups).
     enum Page: String, CaseIterable, Identifiable {
@@ -72,11 +70,10 @@ struct RootView: View {
         }
     }
 
+    /// A row in the navigation column goes to its page's start, as a new
+    /// place in Back and Forward.
     private var page: Binding<Page?> {
-        Binding(get: { Page(rawValue: pageRaw) ?? .rules }, set: {
-            pageRaw = ($0 ?? .rules).rawValue
-            MenuBarIcon.defaults().set(pageRaw, forKey: "page")
-        })
+        Binding(get: { nav.page }, set: { nav.go(to: $0 ?? .rules) })
     }
 
     var body: some View {
@@ -92,14 +89,14 @@ struct RootView: View {
                 }
                 // What's New, offered after an update; never a window of its own.
                 TourNewsBanner()
-                detail(for: page.wrappedValue ?? .rules)
+                detail(for: nav.page)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(DS.Palette.canvas)
         }
         // The sidebar's "Sidebar Settings…" opens a page here.
         .onReceive(NotificationCenter.default.publisher(for: .betterlinkOpenPage)) { note in
-            if let raw = note.object as? String, Page(rawValue: raw) != nil { page.wrappedValue = Page(rawValue: raw) }
+            if let raw = note.object as? String, let p = Page(rawValue: raw) { nav.go(to: p) }
         }
         // The tour (first run, What's New, replay) sits over the pages, which
         // stay as they are underneath.
@@ -301,7 +298,7 @@ enum BetterlinkWindow {
     }
 
     static func open(_ page: RootView.Page) {
-        MenuBarIcon.defaults().set(page.rawValue, forKey: "page")
+        WindowNavigator.shared.go(to: page)
         // Someone asked for this page: not the moment for the first-run tour.
         (NSApp.delegate as? AppDelegate)?.showWindow(offerTour: false)
         NotificationCenter.default.post(name: .betterlinkOpenPage, object: page.rawValue)
