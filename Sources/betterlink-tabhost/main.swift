@@ -48,7 +48,7 @@ let slug = browserName.lowercased().filter { $0.isLetter || $0.isNumber }
 
 let dir = SocketDirectory.path
 try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-func folderTooLong() -> Never {
+func folderTooLong() -> String {
     log("the socket folder \(dir) is too long for a socket's address (\(SocketDirectory.longestPath) bytes): set BETTERLINK_TABS_SOCKET_DIR to a shorter one")
     exit(1)
 }
