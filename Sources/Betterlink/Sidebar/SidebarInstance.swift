@@ -305,8 +305,6 @@ final class SidebarInstance: ObservableObject {
         var lastEdge: CGFloat?, movedAt: Double?
     }
     private var slideRun: SlideRun?
-    /// How long this window's browser takes to show a slide's frame (`FrameTimes`).
-    private var frameTimes = FrameTimes()
 
     /// The browser on its way somewhere, one Accessibility call at a time,
     /// each waited for on screen (`WindowSteps`), and what follows once it is
@@ -621,8 +619,8 @@ final class SidebarInstance: ObservableObject {
     private func stepWindow() {
         if var g = glide {
             let now = clock()
-            // A hide's frames are aimed ahead by the time this browser takes to show one (`FrameTimes`).
-            let q = slideRun.map { $0.slide.browserProgress(at: now, lead: frameTimes.lead) } ?? 1
+            // A hide's frames are aimed ahead by the browser's own latency (`SidebarSlide.browserProgress`).
+            let q = slideRun.map { $0.slide.browserProgress(at: now) } ?? 1
             let end = slideRun.map { $0.slide.done(at: now) } ?? true
             let seen = onScreenFrame
             Self.provenWidths.saw(window.target.bundleId, width: seen.width)
@@ -688,8 +686,6 @@ final class SidebarInstance: ObservableObject {
             }
             guard g.done else { glide = g; return }
             glide = nil
-            frameTimes.took(g.shown)
-            DragTrace.log(String(format: "glide: window %d frames: %d seen, a hide now leads by %.1f ms", window.number, g.shown.count, frameTimes.lead * 1000))
             // Slow: this motion's rest is the steps', and the next probes again. Never for good.
             if g.slow { setsInstant = false } else if g.proven { setsInstant = true }
             DragTrace.log("glide: window \(window.number) \(g.interrupted ? "moved by someone else" : g.slow ? "slow: sets animated or late (\(g.late) late frames in a row), this motion only" : g.capped ? "capped" : "done") at \(onScreenFrame)")
@@ -853,6 +849,7 @@ final class SidebarInstance: ObservableObject {
     /// browser is asked for the frame less the sidebar's width, its far edge
     /// kept. What it really takes decides the sidebar's width (`answer()`).
     private func open(from frame: CGRect, slide: Bool) {
+        if turnedDownAtOnce(frame) { return }
         width = chosenWidth
         let side = sidebar.side
         let browser = SidebarGeometry.opened(frame, width: CGFloat(width), side: side)
@@ -882,6 +879,24 @@ final class SidebarInstance: ObservableObject {
             self?.answer()
         }
         stepPanel()
+    }
+
+    /// A window its browser can't narrow enough for the sidebar's least width,
+    /// by the width another of its windows stopped at (`ProvenWidths`): turned
+    /// down before anything is sent or shown, where sliding it down to that
+    /// width to see it stop took 420-490 ms each time (MAC-MINI-16, 2026-12-11,
+    /// Dia and Chrome at 650 pt). The first window of a browser still finds out.
+    private func turnedDownAtOnce(_ frame: CGRect) -> Bool {
+        guard let m = Self.provenWidths.minimum(window.target.bundleId), frame.width - m < least - 0.5 else { return false }
+        DragTrace.log("open: window \(window.number) is \(Int(frame.width)) pt and its browser stops at \(Int(m)), leaving the sidebar "
+                      + "\(Int(frame.width - m)), less than its least \(Int(least)): turned down, nothing sent")
+        hidden = true
+        sidebar.refused(self)
+        closePanelNow()
+        unpair()
+        Self.tell(.noRoom, frame)
+        layout()
+        return true
     }
 
     /// One frame of the panel's slide: revealed up to where the browser

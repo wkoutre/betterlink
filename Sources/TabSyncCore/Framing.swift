@@ -59,4 +59,29 @@ public enum SocketDirectory {
         return NSTemporaryDirectory() + "betterlink-tabs-sockets"
         #endif
     }
+
+    /// The longest path a Unix socket's address holds, less its closing 0:
+    /// 103 bytes on macOS, 107 on Linux.
+    public static let longestPath = 103
+
+    /// A tab host's socket in `dir`: named after its browser (`slug`) and its
+    /// process, the browser's name cut short so the path fits a socket's
+    /// address, and nil when even one letter of it doesn't. A host's socket
+    /// is found by its folder and ".sock", never by its name. A long browser
+    /// name in a long folder (Chrome for Testing's 22 letters in a test's
+    /// temporary folder, MAC-MINI-16, 2026-12-11) went past 103 bytes, and the
+    /// host stopped at its first line, the browser saying only that the
+    /// native host had exited.
+    public static func hostSocket(in dir: String, browser slug: String, pid: Int, longest: Int = longestPath) -> String? {
+        let tail = "-\(pid).sock"
+        let room = longest - dir.utf8.count - 1 - tail.utf8.count
+        guard room >= 1 else { return nil }
+        var name = ""
+        for c in slug.isEmpty ? "browser" : slug {
+            guard name.utf8.count + String(c).utf8.count <= room else { break }
+            name.append(c)
+        }
+        // A first letter longer than the room (a name in another script): its process alone names it.
+        return "\(dir)/\(name.isEmpty ? "b" : name)\(tail)"
+    }
 }

@@ -30,13 +30,21 @@ public struct SidebarSlide: Equatable, Sendable {
         return from + (to - from) * eased
     }
 
+    /// How far ahead of the slide a hide aims the browser's frames: about
+    /// the time a frame takes to show (a glide frame's calls return in
+    /// 2-5 ms, and the window server shows it a refresh or two later, 20 ms
+    /// median at 60 Hz). Measured on MAC-MINI-16, macOS 27.2.1, 60 Hz,
+    /// 2026-12-10 (scripts/motion-run.sh, 20 hides each side and layout): 33
+    /// ms took the browser's lag behind the sidebar from 60-65 pt to 13-20 pt
+    /// and the panel's frame-to-frame error from 37-41 pt to 13-24 pt, with no
+    /// gap; 16 and 24 ms did less. Only a hide: a show's browser ahead of the
+    /// sidebar opens a gap between them (60-90 pt in the same trace).
+    public static let hideLead = 0.033
+
     /// The slide's progress the browser's frame at `t` is aimed at: a hide's
-    /// `lead` ahead (`FrameTimes.lead`), a show's where the slide is. Only a
-    /// hide: a show's browser ahead of the sidebar opens a gap between them
-    /// (60-90 pt, MAC-MINI-16, 2026-12-10), where a hide's browser grows out
-    /// from under the sidebar.
-    public func browserProgress(at t: Double, lead: Double) -> Double {
-        progress(at: phase == .hiding ? t + lead : t)
+    /// `hideLead` ahead, a show's where the slide is.
+    public func browserProgress(at t: Double) -> Double {
+        progress(at: phase == .hiding ? t + Self.hideLead : t)
     }
 
     public func done(at t: Double) -> Bool { length <= 0 || t - start >= length - 1e-9 }
@@ -123,47 +131,5 @@ public struct SidebarSlide: Equatable, Sendable {
         // window never goes, the sidebar goes on alone once the window is there.
         let past = side == .left ? innerEdge < hiddenEdge : innerEdge > hiddenEdge
         return past && abs(windowEdge - hiddenEdge) <= 1 ? innerEdge : windowEdge
-    }
-}
-
-/// How long a window's browser takes to show a frame of the slide, measured on
-/// its own frames: from a frame's calls returning to the tick that sees it
-/// whole on screen (latency), and between two frames seen (cadence). A hide
-/// aims each frame at where the slide will be in the middle of the time that
-/// frame is on screen: shown `latency` after it is sent, and on screen until
-/// the next one, `cadence` later. It replaces a constant, 33 ms, tuned on
-/// MAC-MINI-16 at 60 Hz with Accessibility's calls (latency about 20 ms,
-/// cadence about 20 ms, so 20 + 10 = 30); frames through the extension, and
-/// other browsers and displays, take other times.
-public struct FrameTimes: Equatable, Sendable {
-    /// The most recent frames kept, of every slide of this window.
-    public static let kept = 16
-    private var latencies: [Double] = []
-    private var cadences: [Double] = []
-
-    public init() {}
-
-    /// Takes in one glide's frames as `WindowGlide.shown` gives them.
-    public mutating func took(_ shown: [(sent: Double, seen: Double)]) {
-        for (i, f) in shown.enumerated() {
-            latencies.append(max(0, f.seen - f.sent))
-            if i > 0 { cadences.append(max(0, f.seen - shown[i - 1].seen)) }
-        }
-        latencies = Array(latencies.suffix(Self.kept))
-        cadences = Array(cadences.suffix(Self.kept))
-    }
-
-    private static func median(_ xs: [Double]) -> Double? {
-        guard !xs.isEmpty else { return nil }
-        let s = xs.sorted()
-        return s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
-    }
-
-    /// How far ahead a hide aims the browser's frames: the median latency and
-    /// half the median cadence. 0 until a frame of this window has been seen
-    /// (a window's first slide is a show, which aims at the slide anyway).
-    public var lead: Double {
-        guard let l = Self.median(latencies) else { return 0 }
-        return l + (Self.median(cadences) ?? 0) / 2
     }
 }

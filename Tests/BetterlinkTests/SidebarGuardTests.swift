@@ -2392,6 +2392,32 @@ struct GuardCase: CustomStringConvertible {
         }
     }
 
+    /// A window its browser can't narrow enough for the sidebar, by the
+    /// width another of its windows stopped at, is turned down at the press:
+    /// nothing sent to it, no panel shown, the note at once. Live (MAC-MINI-16,
+    /// 2026-12-11, 232b8b2): a second 650 pt Dia window slid down to 500 and
+    /// was turned down 443 ms after the press, as the first was.
+    @Test func aSecondTooNarrowWindowOfTheBrowserIsTurnedDownAtThePress() {
+        let screen = Display(frame: CGRect(x: 0, y: 0, width: 2056, height: 1290),
+                             visibleFrame: CGRect(x: 0, y: 0, width: 2056, height: 1259), scale: 2)
+        for b in [BrowserBehaviour(minWidth: 500), BrowserBehaviour(minWidth: 500, animation: 0.25)] {
+            let one = CGRect(x: 900, y: 0, width: 650, height: 1259)
+            let first = SidebarRig(displays: [screen], frame: one, side: .left, width: 280, behaviour: b)
+            first.toggle()
+            #expect(!first.open && GuardFrames.same(first.fake.frame, one), "\(b): the first, open \(first.open), at \(first.fake.frame)")
+            let at = CGRect(x: 100, y: 0, width: 650, height: 1259)
+            let second = SidebarRig(displays: [screen], frame: at, side: .left, width: 280, behaviour: b, freshApps: false)
+            second.toggle()
+            #expect(!second.open && GuardFrames.same(second.fake.frame, at), "\(b): the second, open \(second.open), at \(second.fake.frame)")
+            let pressed = second.pressedAt.first
+            #expect(pressed.map { second.fake.sent.count == $0.calls } == true, "\(b): \(second.fake.sent.count - (pressed?.calls ?? 0)) sets sent to the second")
+            #expect(second.panelShows.isEmpty, "\(b): the panel shown \(second.panelShows.count) times")
+            #expect(SidebarRig.notices.map(\.0).first == .noRoom, "\(b): notes \(SidebarRig.notices.map(\.0))")
+            let note = SidebarRig.noticeTimes.first
+            #expect(note.map { $0 - (pressed?.t ?? 0) < 0.001 } == true, "\(b): the note \(note.map { Int(($0 - (pressed?.t ?? 0)) * 1000) } ?? -1) ms after the press")
+        }
+    }
+
     /// Live on the mini at 28f7a44: Brave (its least width 615) 800 wide
     /// against the screen's right edge, the sidebar on the left at 280.
     /// Asked for 520 it stops at 615, leaving 185, less than the sidebar's

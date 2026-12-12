@@ -22,45 +22,28 @@ struct SidebarSlideTests {
         #expect(s.phase == .shown)
     }
 
-    /// A hide's browser frames are aimed `lead` ahead of the slide, so the
-    /// browser, a refresh or two late, lands where the sidebar is. A show's
-    /// are not: a browser ahead of the sidebar opens a gap between them
-    /// (60-90 pt, MAC-MINI-16, 2026-12-10).
+    /// A hide's browser frames are aimed `hideLead` ahead of the slide, so the
+    /// browser, a refresh or two late, lands where the sidebar is (sidebar
+    /// motion trace, MAC-MINI-16, 2026-12-10: its lag on hides 60-65 pt to
+    /// 13-20 pt, no gap). A show's are not: a browser ahead of the sidebar
+    /// opens a gap between them (60-90 pt in the same trace).
     @Test func aHidesBrowserIsAimedAheadAndAShowsIsNot() {
-        let lead = 0.03
         var hide = SidebarSlide(shown: true)
         hide.hide(at: 0, reduceMotion: false)
         let t = SidebarSlide.duration * 0.4
-        #expect(hide.browserProgress(at: t, lead: lead) == hide.progress(at: t + lead))
-        #expect(hide.browserProgress(at: t, lead: lead) < hide.progress(at: t))
+        #expect(hide.browserProgress(at: t) == hide.progress(at: t + SidebarSlide.hideLead))
+        #expect(hide.browserProgress(at: t) < hide.progress(at: t))
         // Never past where the slide ends.
-        #expect(hide.browserProgress(at: SidebarSlide.duration - 0.001, lead: lead) == 0)
+        #expect(hide.browserProgress(at: SidebarSlide.duration - 0.001) == 0)
 
         var show = SidebarSlide(shown: false)
         show.show(at: 0, reduceMotion: false)
-        #expect(show.browserProgress(at: t, lead: lead) == show.progress(at: t))
+        #expect(show.browserProgress(at: t) == show.progress(at: t))
 
         // Turned back mid-hide, the show isn't aimed ahead.
         hide.show(at: t, reduceMotion: false)
-        #expect(hide.browserProgress(at: t + 0.01, lead: lead) == hide.progress(at: t + 0.01))
-    }
-
-    /// The lead is measured on the window's own frames: the median time from
-    /// a frame's calls to its being seen, and half the median time between
-    /// two frames seen. Accessibility on MAC-MINI-16 at 60 Hz (about 20 ms
-    /// each) gives 30 ms, where 33 had been tuned by hand.
-    @Test func theLeadIsTheFramesLatencyAndHalfTheirCadence() {
-        var f = FrameTimes()
-        #expect(f.lead == 0)
-        f.took([(0.000, 0.020), (0.020, 0.040), (0.040, 0.061), (0.061, 0.080)])
-        #expect(abs(f.lead - (0.020 + 0.020 / 2)) < 0.0015)
-        // One frame alone: its latency, no cadence yet.
-        var one = FrameTimes()
-        one.took([(1.0, 1.025)])
-        #expect(abs(one.lead - 0.025) < 1e-9)
-        // Only the most recent frames count: a slower browser later is followed.
-        for k in 0..<20 { f.took([(Double(k), Double(k) + 0.040), (Double(k) + 0.040, Double(k) + 0.080)]) }
-        #expect(abs(f.lead - (0.040 + 0.040 / 2)) < 1e-9)
+        #expect(hide.browserProgress(at: t + 0.01) == hide.progress(at: t + 0.01))
+        #expect(SidebarSlide.hideLead > 0 && SidebarSlide.hideLead < SidebarSlide.duration)
     }
 
     @Test func interruptingTurnsBackFromWhereItIs() {

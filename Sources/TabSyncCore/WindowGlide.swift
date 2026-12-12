@@ -119,9 +119,6 @@ public struct WindowGlide: Sendable {
     private var took: CGFloat?
     /// The last frame sent has landed: nothing of the glide's is on its way.
     private var landedLast = true
-    /// Each frame seen whole on screen: when its calls returned (`sent(at:)`)
-    /// and the tick that saw it (`FrameTimes`).
-    public private(set) var shown: [(sent: Double, seen: Double)] = []
     /// The last call sent, when, and the window then.
     private var lastCall: (call: Call, at: Double, from: CGRect)?
     /// The browser resized the window between two frames, keeping its top
@@ -260,7 +257,6 @@ public struct WindowGlide: Sendable {
                 return nil
             }
             if !probing, Self.landed(seen, e) {
-                shown.append((sentAt, now))
                 expect = nil; asked = nil; took = nil; unread = false
                 before = seen
                 foreign = false
@@ -279,8 +275,7 @@ public struct WindowGlide: Sendable {
                     if pendingSeen, now - sentAt > Self.instant { slow = true; landedLast = true; done = true; return nil }
                     probing = false
                     proven = true
-                    shown.append((sentAt, now))
-                    expect = nil; asked = nil; took = nil
+                        expect = nil; asked = nil; took = nil
                     before = seen
                     landedLast = true
                     if final { done = true; return nil }

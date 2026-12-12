@@ -48,7 +48,10 @@ let slug = browserName.lowercased().filter { $0.isLetter || $0.isNumber }
 
 let dir = SocketDirectory.path
 try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-let socketPath = "\(dir)/\(slug.isEmpty ? "browser" : slug)-\(myPid).sock"
+guard let socketPath = SocketDirectory.hostSocket(in: dir, browser: slug, pid: myPid) else {
+    log("the socket folder \(dir) is too long for a socket's address (\(SocketDirectory.longestPath) bytes): set BETTERLINK_TABS_SOCKET_DIR to a shorter one")
+    exit(1)
+}
 
 func makeAddr(_ path: String) -> sockaddr_un {
     var addr = sockaddr_un()
