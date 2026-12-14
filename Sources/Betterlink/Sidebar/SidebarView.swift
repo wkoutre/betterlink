@@ -44,8 +44,6 @@ struct SidebarView: View {
     /// The step the Undo bar offers, shown for a few seconds after a remove,
     /// an unsave or a close made here, while it is still the last step.
     @State private var undoShown: (step: UUID, at: Date)?
-    /// ⌘Z and ⇧⌘Z while this sidebar has the keyboard (`watchUndoKeys`).
-    @State private var undoKeyMonitor: Any?
     /// Why the last Undo or Redo did nothing, at the bottom for a few seconds.
     @State private var undoProblem: (text: String, at: Date)?
     /// Folders with things in them waiting for their delete to be confirmed
@@ -74,7 +72,6 @@ struct SidebarView: View {
     @State private var rowPlaces = RowPlaces()
     /// Gives the New Tab field the keyboard back after a drag swapped it out.
     @State private var dragFocus = DragFocus()
-    @State private var downKeyMonitor: Any?
     @State private var confirmProfileDelete: SidebarProfile?
     /// The tabs Clear would close, while it asks.
     @State private var confirmClear: [BrowserTab]?
@@ -2238,21 +2235,22 @@ struct SidebarView: View {
     /// except in a text field, whose own Undo it is. With the browser in
     /// front, the Undo shortcut on the Sidebar page does it (⌃⌥Z).
     private func watchUndoKeys(_ on: Bool) {
-        if let m = undoKeyMonitor { NSEvent.removeMonitor(m); undoKeyMonitor = nil }
+        // Held by the sidebar, which takes it down when its window goes (`setKeyMonitor`).
+        sidebar.setKeyMonitor("undo", nil)
         guard on else { return }
-        undoKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+        sidebar.setKeyMonitor("undo", NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
             let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
             guard mods == .command || mods == [.command, .shift], e.charactersIgnoringModifiers?.lowercased() == "z",
                   let panel = sidebar.shownPanel, e.window === panel, !(panel.firstResponder is NSText) else { return e }
             turn(forward: mods.contains(.shift))
             return nil
-        }
+        })
     }
 
     private func watchDownKey(_ on: Bool) {
-        if let m = downKeyMonitor { NSEvent.removeMonitor(m); downKeyMonitor = nil }
+        sidebar.setKeyMonitor("down", nil)
         guard on else { return }
-        downKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+        sidebar.setKeyMonitor("down", NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
             // Only this panel's own field (other windows have theirs), and not
             // while an input method is choosing among candidates.
             guard e.specialKey == .downArrow, let panel = sidebar.shownPanel, e.window === panel,
@@ -2260,7 +2258,7 @@ struct SidebarView: View {
                   e.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) else { return e }
             listFocused = true
             return nil
-        }
+        })
     }
 
     @ViewBuilder

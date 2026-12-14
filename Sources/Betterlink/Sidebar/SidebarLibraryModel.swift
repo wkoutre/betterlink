@@ -45,6 +45,7 @@ final class SidebarLibraryModel: ObservableObject {
             flush()
             store = SidebarStore(folder: folder)
             seen = nil
+            historySeen = nil
         }
         readHistory()
         let now = FileSignature.of(store.file)
@@ -83,9 +84,19 @@ final class SidebarLibraryModel: ObservableObject {
         PerfTrace.published()
     }
 
-    /// Reads the history again, publishing it only when it changed.
+    /// sidebar-history.json as last read: holding every step's Sidebar
+    /// Profiles before and after, it runs to megabytes (3.5 MB beside a 54 KB
+    /// sidebar.json, MAC-MINI-16), and decoding it took about 20 ms each time
+    /// the settings folder changed, which every folder opened or closed does.
+    private var historySeen: FileSignature?
+
+    /// Reads the history again when the file changed, publishing it only
+    /// when what it holds changed.
     private func readHistory() {
-        let h = store.history()
+        let now = FileSignature.of(store.historyFile)
+        if now != nil, now == historySeen { return }
+        let h = PerfTrace.span("history read") { store.history() }
+        historySeen = now
         if h != history { history = h }
     }
 

@@ -356,6 +356,29 @@ private nonisolated(unsafe) var made: String?
         #expect(instance.shelf.profile?.isNoProfile == true)
     }
 
+    /// A closed window's sidebar goes, with the key monitors its view put up
+    /// (⌘Z, ↓): the panel goes without its view being told it disappeared,
+    /// and a monitor left up kept the whole sidebar alive (31 of 31 closed
+    /// sidebars alive in `leaks`, MAC-MINI-16, 2026-12-14).
+    @Test func aClosedSidebarTakesItsKeyMonitorsAndGoes() throws {
+        weak var gone: SidebarInstance?
+        // AppKit hands a removed monitor's handler back through the
+        // autorelease pool, which a test, unlike the run loop, doesn't drain.
+        autoreleasepool {
+            let s = SidebarInstance(window: TrackedWindow(element: AXUIElementCreateApplication(getpid()), number: 2, watcher: watcher),
+                                    sidebar: SidebarController.shared, hidden: false, width: size.width)
+            // As the view's handlers do: each holds the sidebar.
+            s.setKeyMonitor("undo", NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in _ = s.isShown; return e })
+            s.setKeyMonitor("down", NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in _ = s.isShown; return e })
+            s.setKeyMonitor("down", NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in _ = s.isShown; return e })
+            #expect(s.keyMonitorCount == 2)
+            s.close(closed: true)
+            #expect(s.keyMonitorCount == 0)
+            gone = s
+        }
+        #expect(gone == nil)
+    }
+
     /// Two windows showing the same Sidebar Profile each keep their own open
     /// folders (Nick, 2026-12-10): closing a folder in one, as
     /// `SidebarController.setOpen` does it, leaves it open in the other, and

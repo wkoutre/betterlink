@@ -124,6 +124,11 @@ final class AppModel: ObservableObject {
     /// editors that save in place change a file without touching the folder.
     /// The file watchers are re-armed on each reload.
     private var dirWatcher: PathWatcher?
+    /// rules.json and config.ts as last read, so a change elsewhere in the
+    /// settings folder reads neither again.
+    private var rulesSeen: FileSignature?
+    private var rulesRead = false
+    private var configSeen: FileSignature?
     private var rulesWatcher: PathWatcher?
     private var fileWatcher: PathWatcher?
     /// Links that arrive before config.ts has loaded for the first time wait
@@ -437,6 +442,8 @@ final class AppModel: ObservableObject {
         SyncController.shared.localChanged()
         // Its list is in rules.json too (here, from the CLI or another Mac).
         DefaultAppsModel.shared.reload()
+        rulesSeen = FileSignature.of(store.file)
+        rulesRead = true
         do {
             apply(try store.load())
             rulesError = nil
@@ -659,9 +666,20 @@ final class AppModel: ObservableObject {
         try? ConfigLoader.writeEditorSupport(paths: paths, catalog: catalog)
         dirWatcher = PathWatcher(url: paths.directory) { [weak self] in
             Task { @MainActor in
+                guard let self else { return }
                 PerfTrace.mark("settings folder changed")
-                PerfTrace.span("reloadRules") { self?.reloadRules() }
-                PerfTrace.span("reloadConfig") { self?.reloadConfig() }
+                // Only what changed is read again: the sidebar saves which
+                // folders are open on every click, and reading rules.json
+                // (with Default Apps' Launch Services lookups) and config.ts
+                // for that was most of the work after a folder opened.
+                // Sync hears of every change, as the reloads told it.
+                SyncController.shared.localChanged()
+                if !self.rulesRead || FileSignature.of(self.store.file) != self.rulesSeen {
+                    PerfTrace.span("reloadRules") { self.reloadRules() }
+                }
+                if FileSignature.of(self.paths.configFile) != self.configSeen {
+                    PerfTrace.span("reloadConfig") { self.reloadConfig() }
+                }
                 SidebarLibraryModel.shared.reload()
             }
         }
@@ -703,6 +721,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.reloadConfig() }
         }
         SyncController.shared.localChanged()
+        configSeen = FileSignature.of(paths.configFile)
         let step = ConfigLoadStep.next(configExists: FileManager.default.fileExists(atPath: paths.configFile.path),
                                        compilerReady: compiler != nil, compilerStarting: compilerStarting,
                                        compilerFailed: compilerFailed)
@@ -916,16 +935,32 @@ final class AppModel: ObservableObject {
     }
 
     /// Re-checks every permission the Permissions page shows.
+    /// Counts permission checks, so only the newest one's answers are shown.
+    private var permissionChecks = 0
+
+    /// Asks macOS again what betterlink is allowed. The asking (Launch
+    /// Services for the default browser, a file open per browser and for Full
+    /// Disk Access, the login item service) took about 200 ms of the main
+    /// thread each time the Permissions page opened (MAC-MINI-16), so it runs
+    /// off it, and only answers that changed are published.
     func refreshPermissions() {
-        refreshDefaultBrowser()
-        var access: [String: ProfileFileAccess] = [:]
-        for b in browsers where b.family != .plain {
-            guard let file = b.profilesFile() else { continue }
-            access[b.bundleId] = ProfileFileAccess.check(file)
+        permissionChecks += 1
+        let check = permissionChecks
+        let files = browsers.filter { $0.family != .plain }.compactMap { b in b.profilesFile().map { (b.bundleId, $0) } }
+        Task.detached(priority: .userInitiated) {
+            let isDefault = AgentCommand.isDefaultBrowser()
+            var access: [String: ProfileFileAccess] = [:]
+            for (id, file) in files { access[id] = ProfileFileAccess.check(file) }
+            let fda = FullDiskAccess.isGranted()
+            let atLogin = SMAppService.mainApp.status == .enabled
+            await MainActor.run {
+                guard check == self.permissionChecks else { return }
+                if self.isDefaultBrowser != isDefault { self.isDefaultBrowser = isDefault }
+                if self.browserAccess != access { self.browserAccess = access }
+                if self.fullDiskAccess != fda { self.fullDiskAccess = fda }
+                if self.opensAtLogin != atLogin { self.opensAtLogin = atLogin }
+            }
         }
-        browserAccess = access
-        fullDiskAccess = FullDiskAccess.isGranted()
-        opensAtLogin = SMAppService.mainApp.status == .enabled
         refreshCatalog()
     }
 
