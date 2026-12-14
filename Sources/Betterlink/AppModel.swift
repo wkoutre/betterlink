@@ -935,16 +935,32 @@ final class AppModel: ObservableObject {
     }
 
     /// Re-checks every permission the Permissions page shows.
+    /// Counts permission checks, so only the newest one's answers are shown.
+    private var permissionChecks = 0
+
+    /// Asks macOS again what betterlink is allowed. The asking (Launch
+    /// Services for the default browser, a file open per browser and for Full
+    /// Disk Access, the login item service) took about 200 ms of the main
+    /// thread each time the Permissions page opened (MAC-MINI-16), so it runs
+    /// off it, and only answers that changed are published.
     func refreshPermissions() {
-        refreshDefaultBrowser()
-        var access: [String: ProfileFileAccess] = [:]
-        for b in browsers where b.family != .plain {
-            guard let file = b.profilesFile() else { continue }
-            access[b.bundleId] = ProfileFileAccess.check(file)
+        permissionChecks += 1
+        let check = permissionChecks
+        let files = browsers.filter { $0.family != .plain }.compactMap { b in b.profilesFile().map { (b.bundleId, $0) } }
+        Task.detached(priority: .userInitiated) {
+            let isDefault = AgentCommand.isDefaultBrowser()
+            var access: [String: ProfileFileAccess] = [:]
+            for (id, file) in files { access[id] = ProfileFileAccess.check(file) }
+            let fda = FullDiskAccess.isGranted()
+            let atLogin = SMAppService.mainApp.status == .enabled
+            await MainActor.run {
+                guard check == self.permissionChecks else { return }
+                if self.isDefaultBrowser != isDefault { self.isDefaultBrowser = isDefault }
+                if self.browserAccess != access { self.browserAccess = access }
+                if self.fullDiskAccess != fda { self.fullDiskAccess = fda }
+                if self.opensAtLogin != atLogin { self.opensAtLogin = atLogin }
+            }
         }
-        browserAccess = access
-        fullDiskAccess = FullDiskAccess.isGranted()
-        opensAtLogin = SMAppService.mainApp.status == .enabled
         refreshCatalog()
     }
 
