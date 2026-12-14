@@ -124,6 +124,11 @@ final class AppModel: ObservableObject {
     /// editors that save in place change a file without touching the folder.
     /// The file watchers are re-armed on each reload.
     private var dirWatcher: PathWatcher?
+    /// rules.json and config.ts as last read, so a change elsewhere in the
+    /// settings folder reads neither again.
+    private var rulesSeen: FileSignature?
+    private var rulesRead = false
+    private var configSeen: FileSignature?
     private var rulesWatcher: PathWatcher?
     private var fileWatcher: PathWatcher?
     /// Links that arrive before config.ts has loaded for the first time wait
@@ -437,6 +442,8 @@ final class AppModel: ObservableObject {
         SyncController.shared.localChanged()
         // Its list is in rules.json too (here, from the CLI or another Mac).
         DefaultAppsModel.shared.reload()
+        rulesSeen = FileSignature.of(store.file)
+        rulesRead = true
         do {
             apply(try store.load())
             rulesError = nil
@@ -659,9 +666,20 @@ final class AppModel: ObservableObject {
         try? ConfigLoader.writeEditorSupport(paths: paths, catalog: catalog)
         dirWatcher = PathWatcher(url: paths.directory) { [weak self] in
             Task { @MainActor in
+                guard let self else { return }
                 PerfTrace.mark("settings folder changed")
-                PerfTrace.span("reloadRules") { self?.reloadRules() }
-                PerfTrace.span("reloadConfig") { self?.reloadConfig() }
+                // Only what changed is read again: the sidebar saves which
+                // folders are open on every click, and reading rules.json
+                // (with Default Apps' Launch Services lookups) and config.ts
+                // for that was most of the work after a folder opened.
+                // Sync hears of every change, as the reloads told it.
+                SyncController.shared.localChanged()
+                if !self.rulesRead || FileSignature.of(self.store.file) != self.rulesSeen {
+                    PerfTrace.span("reloadRules") { self.reloadRules() }
+                }
+                if FileSignature.of(self.paths.configFile) != self.configSeen {
+                    PerfTrace.span("reloadConfig") { self.reloadConfig() }
+                }
                 SidebarLibraryModel.shared.reload()
             }
         }
@@ -703,6 +721,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.reloadConfig() }
         }
         SyncController.shared.localChanged()
+        configSeen = FileSignature.of(paths.configFile)
         let step = ConfigLoadStep.next(configExists: FileManager.default.fileExists(atPath: paths.configFile.path),
                                        compilerReady: compiler != nil, compilerStarting: compilerStarting,
                                        compilerFailed: compilerFailed)
