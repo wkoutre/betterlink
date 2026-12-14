@@ -940,9 +940,9 @@ struct SidebarView: View {
             .onDrag { drag(dragKey(.tab(tab.id))) }
             // Drop a tab before or after another to reorder the window's tabs (`tabListDrop`).
             .dropPlace(Self.rowID(tab), in: tabPlaces, space: Self.tabList)
-            .contextMenu {
+            .contextMenu { RowMenu {
                 if let several, selection.contains(.tab(tab.id)) { bulkMenu(several) } else { tabMenu(tab, profile, m, windowTabs) }
-            }
+            } }
         }
         .equatable()
         .sidebarRow(SidebarRowID.tab(tab.id), in: rowPlaces, space: Self.listContent)
@@ -1112,7 +1112,7 @@ struct SidebarView: View {
         }
         .onDrag { drag(dragKey(.folder(f.id))) }
         .dropPlace(f.id, in: savedPlaces, space: Self.savedList)
-        .contextMenu {
+        .contextMenu { RowMenu {
             if let several, selection.contains(.folder(f.id)) {
                 bulkMenu(several)
             } else {
@@ -1130,7 +1130,7 @@ struct SidebarView: View {
                 Divider()
                 Button("Delete Folder", role: .destructive) { deleteFolder(f, p) }
             }
-        }
+        } }
     }
 
     /// A saved link's row, drawn only when its `SavedRowKey` changes.
@@ -1177,7 +1177,7 @@ struct SidebarView: View {
         }
         .onDrag { drag(dragKey(.link(l.id))) }
         .dropPlace(l.id, in: savedPlaces, space: Self.savedList)
-        .contextMenu {
+        .contextMenu { RowMenu {
             if let several, selection.contains(.link(l.id)) {
                 bulkMenu(several)
             } else {
@@ -1190,7 +1190,7 @@ struct SidebarView: View {
                 Divider()
                 Button("Remove", role: .destructive) { deleteWithUndo(l.id, l.title, p) }
             }
-        }
+        } }
     }
 
     /// Everything a saved row shows, and what its actions and menus use:
@@ -2893,6 +2893,15 @@ private struct RowStyle: ViewModifier {
             .animation(Motion.quick(reduceMotion), value: selected)
             .onHover { hovering = $0; hover?($0) }
     }
+}
+
+/// A row's menu, made when it opens. Written straight into `.contextMenu`,
+/// every row built its menu's buttons, titles and actions with the row, and
+/// nobody opens most of them: about 25 KB and 65 objects a row
+/// (MAC-MINI-16, 211 rows a sidebar).
+private struct RowMenu<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
 }
 
 /// On a row or a Favorite picked with others for one action on all of them.
