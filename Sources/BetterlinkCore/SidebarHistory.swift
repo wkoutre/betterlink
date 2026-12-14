@@ -305,14 +305,28 @@ extension SidebarStore {
     public var historyFile: URL { file.deletingLastPathComponent().appendingPathComponent("sidebar-history.json") }
 
     /// The history as saved; none when there is no file or it can't be read
-    /// (a history is worth less than refusing every edit for it).
+    /// (a history is worth less than refusing every edit for it). Decoded
+    /// only when the file changed since this process last read or wrote it
+    /// (`HistoryCache`): with every step holding its Sidebar Profiles before
+    /// and after, the file runs to megabytes, and each undoable edit used to
+    /// decode it twice, once to add the step and once more when the folder
+    /// watcher saw the write.
     public func history() -> SidebarHistory {
-        guard FileSafety.problem(with: historyFile) == nil, let data = try? Data(contentsOf: historyFile) else { return SidebarHistory() }
-        return (try? JSONDecoder().decode(SidebarHistory.self, from: data)) ?? SidebarHistory()
+        guard FileSafety.problem(with: historyFile) == nil, let seen = FileSignature.of(historyFile) else { return SidebarHistory() }
+        if let h = HistoryCache.shared.history(for: historyFile, at: seen) { return h }
+        guard let data = try? Data(contentsOf: historyFile) else { return SidebarHistory() }
+        let h = (try? JSONDecoder().decode(SidebarHistory.self, from: data)) ?? SidebarHistory()
+        HistoryCache.shared.decoded(historyFile)
+        // Kept only when the file is still the one read: one replaced mid-read is read again next time.
+        if FileSignature.of(historyFile) == seen { HistoryCache.shared.keep(h, for: historyFile, at: seen) }
+        return h
     }
 
+    /// Written without indents or sorted keys: nobody edits this file by
+    /// hand, and at megabytes those cost a good part of each write.
     private func writeHistory(_ h: SidebarHistory) throws {
-        try SettingsFile.write(h, to: historyFile, what: "sidebar-history.json")
+        try SettingsFile.write(h, to: historyFile, what: "sidebar-history.json", compact: true)
+        if let now = FileSignature.of(historyFile) { HistoryCache.shared.keep(h, for: historyFile, at: now) }
     }
 
     private func locked<T>(_ body: () throws -> T) throws -> T {
@@ -409,5 +423,38 @@ extension SidebarStore {
             h.redo[i].tabs?.reopened = tabs
             try writeHistory(h)
         }
+    }
+}
+
+/// The last history this process read or wrote, by file and its signature.
+/// The signature changes with any write (an atomic save is a new file), so a
+/// change made by another process, sync or a hand edit is always read again.
+/// One entry per history file: the app has one, tests a few.
+final class HistoryCache: @unchecked Sendable {
+    static let shared = HistoryCache()
+    private let lock = NSLock()
+    private var kept: [URL: (signature: FileSignature, history: SidebarHistory)] = [:]
+    private var counts: [URL: Int] = [:]
+
+    func history(for url: URL, at sig: FileSignature) -> SidebarHistory? {
+        lock.lock(); defer { lock.unlock() }
+        guard let k = kept[url], k.signature == sig else { return nil }
+        return k.history
+    }
+
+    func keep(_ h: SidebarHistory, for url: URL, at sig: FileSignature) {
+        lock.lock(); defer { lock.unlock() }
+        kept[url] = (sig, h)
+    }
+
+    /// How many times `url` was decoded, for tests.
+    func decodes(of url: URL) -> Int {
+        lock.lock(); defer { lock.unlock() }
+        return counts[url, default: 0]
+    }
+
+    func decoded(_ url: URL) {
+        lock.lock(); defer { lock.unlock() }
+        counts[url, default: 0] += 1
     }
 }

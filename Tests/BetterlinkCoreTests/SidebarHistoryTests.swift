@@ -149,4 +149,42 @@ import Testing
         #expect(redo.tabs?.reopened == [77])
         guard case .none = try store.turn(forward: true) else { Issue.record("nothing left"); return }
     }
+
+    /// The history is decoded once per change to its file: not again to add
+    /// a step this process just wrote, nor when the folder watcher reads it
+    /// after that write. A write from elsewhere is always read again.
+    @Test func theHistoryIsDecodedOnlyWhenItsFileChanged() throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SidebarStore(file: dir.appendingPathComponent("sidebar.json"))
+        let s = setup()
+        try store.update(recording: nil) { $0 = s.lib }
+        try store.update(recording: "Unsave \u{201C}C\u{201D}") { $0.update(s.profile) { _ = $0.take([s.c.id]) } }
+        let decodes = HistoryCache.shared.decodes(of: store.historyFile)
+        try store.update(recording: "Unsave \u{201C}B\u{201D}") { $0.update(s.profile) { _ = $0.take([s.b.id]) } }
+        #expect(store.history().undo.map(\.label).suffix(2) == ["Unsave \u{201C}C\u{201D}", "Unsave \u{201C}B\u{201D}"])
+        #expect(store.history() == store.history())
+        #expect(HistoryCache.shared.decodes(of: store.historyFile) == decodes, "its own writes and the reads after them decode nothing")
+
+        // Another process (the CLI, another copy) writes the file: read again.
+        var other = store.history()
+        other.undo.removeLast()
+        try SettingsFile.write(other, to: store.historyFile, what: "test")
+        #expect(store.history().undo.last?.label == "Unsave \u{201C}C\u{201D}")
+        #expect(HistoryCache.shared.decodes(of: store.historyFile) == decodes + 1)
+    }
+
+    /// Nobody reads it by hand: no indents or sorted keys, which at megabytes cost a good part of a write.
+    @Test func theHistoryFileIsWrittenCompact() throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SidebarStore(file: dir.appendingPathComponent("sidebar.json"))
+        let s = setup()
+        try store.update(recording: nil) { $0 = s.lib }
+        try store.update(recording: nil) { $0.update(s.profile) { _ = $0.take([s.c.id]) } }
+        let text = try String(contentsOf: store.historyFile, encoding: .utf8)
+        #expect(!text.contains("\n"))
+        let mode = try FileManager.default.attributesOfItem(atPath: store.historyFile.path)[.posixPermissions] as? Int
+        #expect(mode == 0o600)
+    }
 }
