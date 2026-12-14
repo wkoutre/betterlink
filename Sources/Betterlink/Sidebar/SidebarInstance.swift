@@ -215,6 +215,8 @@ final class SidebarInstance: ObservableObject {
         releaseFlag()
         panelTokens.forEach(NotificationCenter.default.removeObserver)
         panelTokens = []
+        keyMonitors.values.forEach(NSEvent.removeMonitor)
+        keyMonitors = [:]
         panel?.orderOut(nil)
         panel = nil
         peekPanel?.orderOut(nil)
@@ -1675,6 +1677,23 @@ final class SidebarInstance: ObservableObject {
     /// outside: a window-snapping tool or anything else using Accessibility.
     private var placedPanelFrame: CGRect?
     private var panelTokens: [NSObjectProtocol] = []
+    /// Key monitors the sidebar's view puts up while it shows (⌘Z, ↓ from the
+    /// New Tab field), by name. Kept here, not in the view's state, and taken
+    /// down in `close`: a closed window's panel goes away without its view
+    /// being told it disappeared, so a monitor the view kept stayed up, and
+    /// its handler kept this sidebar and everything it shows alive (31 of 31
+    /// closed sidebars still alive in `leaks`, MAC-MINI-16, 2026-12-14).
+    private var keyMonitors: [String: Any] = [:]
+
+    /// Puts up the view's monitor `name` in place of the one it had, or only
+    /// takes that one down (nil).
+    func setKeyMonitor(_ name: String, _ monitor: Any?) {
+        if let old = keyMonitors.removeValue(forKey: name) { NSEvent.removeMonitor(old) }
+        if let monitor { keyMonitors[name] = monitor }
+    }
+
+    /// Key monitors up now (tests).
+    var keyMonitorCount: Int { keyMonitors.count }
     private var outsideMove: DispatchWorkItem?
 
     /// A snap or move aimed at the sidebar is meant for the pair: once the
