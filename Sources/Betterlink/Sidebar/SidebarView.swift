@@ -2216,8 +2216,8 @@ struct SidebarView: View {
                         .font(DS.TextStyle.caption)
                         .fontWeight(.regular)
                         .foregroundStyle(pal.textSecondary)
+                        // Cut at the end, as the tab's own row is.
                         .lineLimit(1)
-                        .truncationMode(.middle)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
