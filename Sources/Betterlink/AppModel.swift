@@ -1,6 +1,7 @@
 import AppKit
 import BetterlinkCore
 import Combine
+import QuartzCore
 import ServiceManagement
 import UniformTypeIdentifiers
 
@@ -107,7 +108,12 @@ final class AppModel: ObservableObject {
     private var applyingFromDisk = false
 
     private var script: ConfigScript?
+    /// Started only while there is a config.ts to compile (`ConfigLoadStep`).
     private var compiler: TypeScriptCompiler?
+    private var compilerStarting = false
+    private var compilerFailed = false
+    /// The bundled compiler's folder, known once `startConfig` ran.
+    private var typescriptDirectory: URL?
     private var configSource: String?
     /// The last config.ts failure logged, so retries don't repeat it.
     private var lastConfigFailure: String?
@@ -619,18 +625,32 @@ final class AppModel: ObservableObject {
         }
         watchFolder()
         refreshOutdatedSkills()
-        let tsDir = resourceDirectory.appendingPathComponent("typescript")
+        typescriptDirectory = resourceDirectory.appendingPathComponent("typescript")
+        reloadConfig(force: true)
+        // Never hold links for long, even if the compiler hangs.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.finishInitialLoad() }
+    }
+
+    /// Starts the bundled TypeScript compiler off the main thread, then loads
+    /// config.ts with it. Only while there is a config.ts (`ConfigLoadStep`).
+    private func startCompiler() {
+        guard let tsDir = typescriptDirectory else { return } // startConfig loads it
+        compilerStarting = true
+        let began = CACurrentMediaTime()
         Task.detached(priority: .userInitiated) {
             let c = try? TypeScriptCompiler(typescriptJS: tsDir.appendingPathComponent("typescript.js"),
                                             libDirectory: tsDir.appendingPathComponent("lib"))
             await MainActor.run {
+                DragTrace.log(String(format: "config: TypeScript compiler started in %.0f ms", (CACurrentMediaTime() - began) * 1000))
+                self.compilerStarting = false
                 self.compiler = c
-                if c == nil { self.note("The bundled TypeScript compiler failed to load; config.ts is ignored.") }
+                if c == nil {
+                    self.compilerFailed = true
+                    self.note("The bundled TypeScript compiler failed to load; config.ts is ignored.")
+                }
                 self.reloadConfig(force: true)
             }
         }
-        // Never hold links for long, even if the compiler hangs.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in self?.finishInitialLoad() }
     }
 
     private func watchFolder() {
@@ -683,7 +703,32 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.reloadConfig() }
         }
         SyncController.shared.localChanged()
-        guard let compiler else { finishInitialLoad(); return }
+        let step = ConfigLoadStep.next(configExists: FileManager.default.fileExists(atPath: paths.configFile.path),
+                                       compilerReady: compiler != nil, compilerStarting: compilerStarting,
+                                       compilerFailed: compilerFailed)
+        switch step {
+        case .absent:
+            // Nothing to compile: links go now, and the compiler's memory is let go.
+            configGeneration += 1 // a compile still running for a deleted config.ts is dropped
+            configSource = nil
+            compiler = nil
+            // The folder changes often; publish only a change, or the window redraws for nothing.
+            if configStatus != .absent || script != nil { apply(.absent) } else { finishInitialLoad() }
+            return
+        case .startCompiler:
+            configStatus = .loading
+            startCompiler()
+            return
+        case .waitForCompiler:
+            return
+        case .compilerFailed:
+            configStatus = .failed("the bundled TypeScript compiler failed to load", usingPrevious: script != nil)
+            finishInitialLoad()
+            return
+        case .compile:
+            break
+        }
+        guard let compiler else { return }
         let source = try? String(contentsOf: paths.configFile, encoding: .utf8)
         // Same text and it loaded: nothing to do. After a failure, check again
         // even if the text is the same: the fix may have been a chmod.
@@ -731,9 +776,13 @@ final class AppModel: ObservableObject {
         finishInitialLoad()
     }
 
+    private let launched = CACurrentMediaTime()
+
     private func finishInitialLoad() {
         guard !initialLoadDone else { return }
         initialLoadDone = true
+        DragTrace.log(String(format: "config: links held until %.0f ms after the app started (%d waiting)",
+                             (CACurrentMediaTime() - launched) * 1000, waiting.count))
         let queued = waiting; waiting = []
         for (raw, opener, modifiers) in queued { open(raw, opener: opener, modifiers: modifiers) }
     }
