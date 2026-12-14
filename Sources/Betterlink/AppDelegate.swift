@@ -120,10 +120,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let launch = NSAppleEventManager.shared().currentAppleEvent
         let atLogin = launch?.eventID == kAEOpenApp
             && launch?.paramDescriptor(forKeyword: keyLaunchProperty)?.enumCodeValue == kLaunchedAsLoginItem
-        // Opened by hand (not by a link): show the window.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            if !self.routedAtLaunch { self.showWindow(offerTour: !atLogin) }
-        }
+        // Opened by hand (not by a link): show the window. macOS says which
+        // it was: a launch to open a link or a file is not a default launch.
+        // (It used to wait 0.5 s for a link to arrive, which held the window
+        // back that long on every launch by hand.)
+        let byHand = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
+        if byHand, !routedAtLaunch { showWindow(offerTour: !atLogin) }
     }
 
     // MARK: Activation
@@ -245,8 +247,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     ///   window (once, until it is finished or skipped). Off when the window
     ///   opens to show something particular: a problem, or a page asked for.
     func showWindow(offerTour: Bool = true) {
-        model.refreshCatalog()
-        model.refreshDefaultBrowser()
+        // `refreshPermissions`, below, reads the browsers' profiles and the
+        // default browser too: once is enough.
         if window == nil {
             let w = NSWindow(contentRect: NSRect(origin: .zero, size: BetterlinkWindow.defaultSize),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
