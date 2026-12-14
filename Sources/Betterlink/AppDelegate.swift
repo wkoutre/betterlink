@@ -125,7 +125,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // (It used to wait 0.5 s for a link to arrive, which held the window
         // back that long on every launch by hand.)
         let byHand = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
-        // On the next turn, so the menu bar icon is on screen first.
+        // On the next turn, once launching is done. The menu bar icon then
+        // reaches the screen about 100 ms after the window (macOS 27): the menu
+        // bar draws it from the app's run loop after the window is built, and
+        // macOS gives no signal for when it has, so nothing waits for it.
         if byHand { DispatchQueue.main.async { if !self.routedAtLaunch { self.showWindow(offerTour: !atLogin) } } }
     }
 
