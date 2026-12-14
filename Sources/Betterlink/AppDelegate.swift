@@ -125,8 +125,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // (It used to wait 0.5 s for a link to arrive, which held the window
         // back that long on every launch by hand.)
         let byHand = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
-        // On the next turn, so the menu bar icon is on screen first.
-        if byHand { DispatchQueue.main.async { if !self.routedAtLaunch { self.showWindow(offerTour: !atLogin) } } }
+        // Once the menu bar icon has been drawn and handed to the window
+        // server: building the window takes a few hundred ms, and a block
+        // queued for "the next turn" still ran before that turn's drawing,
+        // so the icon waited for the window (measured: icon 280-312 ms with
+        // the old 0.5 s wait, 528-574 ms with an async block).
+        if byHand { Self.afterNextCommit { if !self.routedAtLaunch { self.showWindow(offerTour: !atLogin) } } }
+    }
+
+    /// Runs `body` once, right after the run loop's next Core Animation
+    /// commit (the order after CA's own before-waiting observer, 2000000),
+    /// so whatever was laid out and drawn this turn is on its way to the
+    /// screen before `body` starts.
+    static func afterNextCommit(_ body: @escaping @MainActor () -> Void) {
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 2_000_001) { _, _ in
+            MainActor.assumeIsolated { body() }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
 
     // MARK: Activation
