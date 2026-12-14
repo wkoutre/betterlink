@@ -362,7 +362,9 @@ private nonisolated(unsafe) var made: String?
     /// sidebars alive in `leaks`, MAC-MINI-16, 2026-12-14).
     @Test func aClosedSidebarTakesItsKeyMonitorsAndGoes() throws {
         weak var gone: SidebarInstance?
-        do {
+        // AppKit hands a removed monitor's handler back through the
+        // autorelease pool, which a test, unlike the run loop, doesn't drain.
+        autoreleasepool {
             let s = SidebarInstance(window: TrackedWindow(element: AXUIElementCreateApplication(getpid()), number: 2, watcher: watcher),
                                     sidebar: SidebarController.shared, hidden: false, width: size.width)
             // As the view's handlers do: each holds the sidebar.
