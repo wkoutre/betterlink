@@ -4,10 +4,14 @@ import SwiftUI
 
 /// A page: a scrolling column of cards on the canvas, as the design system lays out.
 struct PageForm<Content: View>: View {
+    /// Sections made only as they scroll into view: for a page of many (the
+    /// Changelog's 100 and more releases took about 300 ms to show, all made
+    /// at once).
+    var lazy = false
     @ViewBuilder let content: Content
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: DS.Space.space6) { content }
+            stack
                 .padding(.horizontal, DS.Space.space8)
                 // The page title lines up with the sidebar's header, below the traffic lights.
                 .padding(.top, 44)
@@ -17,6 +21,14 @@ struct PageForm<Content: View>: View {
         }
         .background(DS.Palette.canvas)
         .labeledContentStyle(SpreadLabeledContentStyle())
+    }
+
+    @ViewBuilder private var stack: some View {
+        if lazy {
+            LazyVStack(alignment: .leading, spacing: DS.Space.space6) { content }
+        } else {
+            VStack(alignment: .leading, spacing: DS.Space.space6) { content }
+        }
     }
 }
 
