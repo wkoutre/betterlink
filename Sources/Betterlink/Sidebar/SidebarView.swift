@@ -70,6 +70,9 @@ struct SidebarView: View {
     @State private var listScroll = ListScroll()
     /// Where the tab and group rows are, to scroll one into view under the held New Tab row.
     @State private var rowPlaces = RowPlaces()
+    /// Where the saved rows and the tab rows are, for their lists' one drop target each (`ListDrop`).
+    @State private var savedPlaces = DropPlaces()
+    @State private var tabPlaces = DropPlaces()
     /// Gives the New Tab field the keyboard back after a drag swapped it out.
     @State private var dragFocus = DragFocus()
     @State private var confirmProfileDelete: SidebarProfile?
@@ -187,6 +190,8 @@ struct SidebarView: View {
                                         node(item, depth: 0, profile, m, windowTabs, several).transition(Motion.reveal(reduceMotion))
                                     }
                                 }
+                                // One drop target for every saved row, not one each (`DropPlaces`).
+                                .modifier(savedListDrop())
                                 // A closed folder shows the active tab when it holds it,
                                 // which comes and goes with tabs: animate it in place too (review F1).
                                 .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0] })
@@ -227,6 +232,8 @@ struct SidebarView: View {
                                             }
                                         }
                                     }
+                                    // One drop target for every tab row, not one each (`DropPlaces`).
+                                    .modifier(tabListDrop())
                                     // Tabs opening, closing, moving and switching animate in place,
                                     // and so does a group opening or closing.
                                     .animation(Motion.quick(reduceMotion), value: windowTabs.map { [$0.id, $0.active ? 1 : 0, $0.groupId] })
@@ -302,6 +309,7 @@ struct SidebarView: View {
                     .onChange(of: rows) { old, new in
                         cursor = SidebarRows.keep(cursor, from: old, to: new)
                         rowPlaces.keep(new)
+                        keepDropPlaces(new)
                         // A picked row that is gone (its tab closed, its folder closed over it) is no longer picked.
                         let kept = selection.kept(in: new)
                         if kept != selection { selection = kept }
@@ -929,8 +937,8 @@ struct SidebarView: View {
                 tabs.setMuted(!tab.muted, tab, in: m.session)
             }
             .onDrag { drag(dragKey(.tab(tab.id))) }
-            // Drop a tab before or after another to reorder the window's tabs.
-            .modifier(tabDropRow(tab, m, windowTabs))
+            // Drop a tab before or after another to reorder the window's tabs (`tabListDrop`).
+            .dropPlace(Self.rowID(tab), in: tabPlaces, space: Self.tabList)
             .contextMenu {
                 if let several, selection.contains(.tab(tab.id)) { bulkMenu(several) } else { tabMenu(tab, profile, m, windowTabs) }
             }
@@ -1104,7 +1112,7 @@ struct SidebarView: View {
             }
         }
         .onDrag { drag(dragKey(.folder(f.id))) }
-        .modifier(dropRow(f.id, canHold: true, p, open) { zone in spot(for: f.id, zone, p) })
+        .dropPlace(f.id, in: savedPlaces, space: Self.savedList)
         .contextMenu {
             if let several, selection.contains(.folder(f.id)) {
                 bulkMenu(several)
@@ -1168,7 +1176,7 @@ struct SidebarView: View {
             }
         }
         .onDrag { drag(dragKey(.link(l.id))) }
-        .modifier(dropRow(l.id, canHold: false, p, open) { zone in spot(for: l.id, zone, p) })
+        .dropPlace(l.id, in: savedPlaces, space: Self.savedList)
         .contextMenu {
             if let several, selection.contains(.link(l.id)) {
                 bulkMenu(several)
@@ -1200,7 +1208,6 @@ struct SidebarView: View {
                            session: m.session.socketPath, ops: m.session.ops, window: m.window?.id,
                            focused: isCursor(row), renaming: renaming == id, iconDraft: draft,
                            picked: picked ? selection : nil, pickedShown: picked ? several?.shown : nil,
-                           drop: dropTarget?.id == id ? dropTarget?.zone : nil,
                            palette: sidebar.palette, reduceMotion: reduceMotion, textSize: TextScale.shared.size)
     }
 
@@ -1423,12 +1430,11 @@ struct SidebarView: View {
 
     private func rowKey(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ order: [RowKey.Place], _ several: Picked?,
                         indented: Bool) -> RowKey {
-        let id = Self.rowID(tab)
-        return RowKey(tab: tab, indented: indented, groups: m.window?.groups ?? [:], order: order, claimed: m.links.claimed, session: m.session.socketPath, ops: m.session.ops,
+        RowKey(tab: tab, indented: indented, groups: m.window?.groups ?? [:], order: order, claimed: m.links.claimed, session: m.session.socketPath, ops: m.session.ops,
                       window: m.window?.id, profile: p.id, shape: sidebar.shelf.shape, focused: isCursor(.tab(tab.id)),
                       picked: selection.contains(.tab(tab.id)) ? selection : nil,
                       pickedShown: selection.contains(.tab(tab.id)) ? several?.shown : nil,
-                      drop: dropTarget?.id == id ? dropTarget?.zone : nil, palette: sidebar.palette,
+                      palette: sidebar.palette,
                       reduceMotion: reduceMotion, textSize: TextScale.shared.size)
     }
 
@@ -1666,6 +1672,9 @@ struct SidebarView: View {
     private static let selectionBarRoom: CGFloat = 44
     /// The list's content, where the New Tab row held at its top finds its place (#39).
     private static let listContent = "sidebar.list"
+    /// The saved rows' list and the tab rows' list, where their rows' places are kept (`DropPlaces`).
+    private static let savedList = "sidebar.saved"
+    private static let tabList = "sidebar.tabs"
     /// Room left above a tab or group row scrolled into view, for the New Tab row held over it.
     private static var newTabClearance: CGFloat { DS.Size.sizeRow + DS.Space.space2 }
 
@@ -1970,6 +1979,27 @@ struct SidebarView: View {
             dragging = nil
             // The tabs as they are now: the row may have been drawn before the dragged one opened.
             _ = apply(keys, at: spot(zone), p, now()?.match.window?.tabs ?? open)
+        }
+    }
+
+    /// The saved rows as one drop target. Each row only keeps its place
+    /// (`dropPlace`); the row under the drag, and where it would land, are
+    /// worked out from the profile as it is when the drag moves.
+    private func savedListDrop() -> some ViewModifier {
+        ListDropModifier(places: savedPlaces, space: Self.savedList, color: pal.accent, target: $dropTarget,
+                         // Folders take what lands on their middle; links only go before or after.
+                         canHold: { id in sidebar.shelf.profile?.folder(id) != nil },
+                         // A drag from outside this sidebar (`dragging` nil) is a link
+                         // from a page or another app, which can be saved anywhere; one
+                         // that turns out to hold no web address saves nothing.
+                         allowed: { id, zone in
+                             guard let p = sidebar.shelf.profile else { return false }
+                             return dragging == nil || allowed(spot(for: id, zone, p), p)
+                         }) { keys, id, zone in
+            dragging = nil
+            guard let p = sidebar.shelf.profile else { return }
+            // The tabs as they are now: the row may have been drawn before the dragged one opened.
+            _ = apply(keys, at: spot(for: id, zone, p), p, sidebar.resolved()?.window?.tabs ?? [])
         }
     }
 
@@ -2384,26 +2414,37 @@ struct SidebarView: View {
     private var tabKeyPrefix: String { "betterlink-tab:\(sidebar.window.id):" }
 
     /// A stable row id for a tab, for the drop line.
-    static func rowID(_ t: BrowserTab) -> UUID {
-        UUID(uuidString: String(format: "7AB00000-0000-0000-0000-%012llX", UInt64(UInt32(truncatingIfNeeded: t.id)))) ?? UUID()
+    static func rowID(_ t: BrowserTab) -> UUID { rowID(tabId: t.id) }
+    static func rowID(tabId: Int) -> UUID {
+        UUID(uuidString: String(format: "7AB00000-0000-0000-0000-%012llX", UInt64(UInt32(truncatingIfNeeded: tabId)))) ?? UUID()
     }
 
-    /// A tab row as a drop target: another tab of this window dropped before or
-    /// after it moves there in the browser.
-    private func tabDropRow(_ target: BrowserTab, _ m: Match, _ open: [BrowserTab]) -> some ViewModifier {
-        let id = Self.rowID(target)
-        func dragged() -> BrowserTab? { dragging.flatMap { tab(forDragKey: $0, in: open) } }
-        return DropRowModifier(id: id, horizontal: false, canHold: false, color: pal.accent, target: $dropTarget,
-                               allowed: { zone in
-                                   // A link from outside the sidebar opens as a new tab.
-                                   if dragging == nil { return true }
-                                   // Saved rows go back to being tabs, there (`unsave`).
-                                   if let d = dragging, SidebarDrag.onlySaved(d) { return true }
-                                   // Chrome keeps pinned tabs first: no drop across that line (review F1).
-                                   guard m.session.can(.move), let t = dragged(), t.pinned == target.pinned else { return false }
-                                   return TabMove.index(moving: t.index, nextTo: target.index, after: zone == .after) != nil
-                               }) { keys, zone in
+    /// The tab rows as one drop target: another tab of this window dropped
+    /// before or after a row moves there in the browser. Each row only keeps
+    /// its place (`dropPlace`); what is under the drag is worked out as it
+    /// moves, from the window's tabs as they are then.
+    private func tabListDrop() -> some ViewModifier {
+        func under(_ id: UUID) -> (tab: BrowserTab, match: Match)? {
+            guard let m = sidebar.resolved(), let t = m.window?.tabs.first(where: { Self.rowID($0) == id }) else { return nil }
+            return (t, m)
+        }
+        return ListDropModifier(places: tabPlaces, space: Self.tabList, color: pal.accent, target: $dropTarget,
+                                canHold: { _ in false },
+                                allowed: { id, zone in
+                                    // A link from outside the sidebar opens as a new tab.
+                                    if dragging == nil { return true }
+                                    // Saved rows go back to being tabs, there (`unsave`).
+                                    if let d = dragging, SidebarDrag.onlySaved(d) { return true }
+                                    // Chrome keeps pinned tabs first: no drop across that line (review F1).
+                                    guard let hit = under(id), hit.match.session.can(.move),
+                                          let t = dragging.flatMap({ tab(forDragKey: $0, in: hit.match.window?.tabs ?? []) }),
+                                          t.pinned == hit.tab.pinned else { return false }
+                                    return TabMove.index(moving: t.index, nextTo: hit.tab.index, after: zone == .after) != nil
+                                }) { keys, id, zone in
             dragging = nil
+            guard let hit = under(id) else { return }
+            let target = hit.tab, m = hit.match
+            let open = m.window?.tabs ?? []
             let all = keys.flatMap(SidebarDrag.keys(in:))
             if !all.isEmpty, all.allSatisfy({ $0.hasPrefix(SidebarDrag.savedPrefix) }), let n = now() {
                 unsave(all, gap: zone == .after ? target.index + 1 : target.index, n.profile, n.match)
@@ -2418,6 +2459,20 @@ struct SidebarView: View {
                   let to = TabMove.index(moving: t.index, nextTo: target.index, after: zone == .after) else { return }
             tabs.move(t, to: to, in: m.session, windowId: m.window?.id)
         }
+    }
+
+    /// Forgets the places of rows no longer on screen (`DropPlaces.keep`).
+    private func keepDropPlaces(_ rows: [SidebarRowID]) {
+        var saved = Set<UUID>(), tabs = Set<UUID>()
+        for r in rows {
+            switch r {
+            case .folder(let id), .link(let id): saved.insert(id)
+            case .tab(let t): tabs.insert(Self.rowID(tabId: t))
+            case .favorite, .group: break
+            }
+        }
+        savedPlaces.keep(saved)
+        tabPlaces.keep(tabs)
     }
 
     private func tab(forDragKey k: String, in tabs: [BrowserTab]) -> BrowserTab? {
@@ -2640,7 +2695,6 @@ private struct RowKey: Equatable {
     var picked: SidebarSelection?
     /// What that menu says of the other picked rows (how many, open, heard).
     var pickedShown: [Int]?
-    var drop: DropZone?
     var palette: SidebarPalette?
     var reduceMotion: Bool
     /// A row is drawn again at a new text size (General › Text size).
@@ -2677,7 +2731,6 @@ private struct SavedRowKey: Equatable {
     /// What is picked, while this row is: its menu is then the one for all of it.
     var picked: SidebarSelection?
     var pickedShown: [Int]?
-    var drop: DropZone?
     var palette: SidebarPalette?
     var reduceMotion: Bool
     var textSize: TextSize

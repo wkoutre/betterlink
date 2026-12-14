@@ -103,7 +103,8 @@ final class RowSize {
 }
 
 /// A sidebar row as a drop target: measures the row, follows the drag over it,
-/// and draws the insertion line where the drop would land.
+/// and draws the insertion line where the drop would land. Only the Favorites,
+/// a handful of tiles in a grid, use it; the lists use one target each (`ListDrop`).
 struct DropRowModifier: ViewModifier {
     let id: UUID
     let horizontal: Bool
@@ -121,6 +122,112 @@ struct DropRowModifier: ViewModifier {
             .onDrop(of: SidebarDrag.accepted, delegate: SidebarRowDrop(id: id, size: { measured.size }, horizontal: horizontal,
                                                                     canHold: canHold, target: $target, allowed: allowed, perform: perform))
             .overlay { DropMarker(zone: target?.id == id ? target?.zone : nil, horizontal: horizontal, color: color) }
+    }
+}
+
+/// Where each row of a list is, in the list's own coordinates, for the
+/// list's one drop target (`ListDropModifier`). A drop target on every row
+/// cost each row an AppKit drop view with its constraints, about 51 KB and
+/// 450 objects (18% of a saved row, measured with 211 rows per sidebar); a
+/// frame per row costs a few bytes. Nothing draws from it, so keeping it up
+/// to date redraws nothing.
+final class DropPlaces {
+    private(set) var frames: [UUID: CGRect] = [:]
+    func set(_ id: UUID, _ frame: CGRect) { frames[id] = frame }
+    /// Forgets the rows that are gone (a folder closed over them, a tab closed),
+    /// so a place a row left behind never takes a drop meant for the row now there.
+    func keep(_ ids: Set<UUID>) {
+        if frames.keys.contains(where: { !ids.contains($0) }) { frames = frames.filter { ids.contains($0.key) } }
+    }
+    func holds(_ id: UUID) -> Bool { frames[id] != nil }
+
+    /// The row under `point`: the one whose frame holds it, the shortest when
+    /// two do (one row sliding over another). Between rows, none, as when each
+    /// row was a drop target of its own.
+    static func row(at point: CGPoint, in frames: [UUID: CGRect]) -> (id: UUID, frame: CGRect)? {
+        var best: (id: UUID, frame: CGRect)?
+        for (id, f) in frames where f.contains(point) {
+            if let b = best, b.frame.height < f.height || (b.frame.height == f.height && b.id.uuidString < id.uuidString) { continue }
+            best = (id, f)
+        }
+        return best
+    }
+}
+
+extension View {
+    /// Keeps this row's place in its list, for the list's one drop target.
+    func dropPlace(_ id: UUID, in places: DropPlaces, space: String) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { places.set(id, $0) }
+    }
+}
+
+/// A list's drop handling: finds the row under the drag from the rows'
+/// places, reports where in it the drag is (so the list can draw the line),
+/// and hands over the dragged keys on drop. What `SidebarRowDrop` does for
+/// one row, for every row of a vertical list at once.
+struct ListDrop: DropDelegate {
+    let places: DropPlaces
+    let canHold: (UUID) -> Bool
+    @Binding var target: DropTarget?
+    let allowed: (UUID, DropZone) -> Bool
+    let perform: ([String], UUID, DropZone) -> Void
+
+    private func spot(_ info: DropInfo) -> DropTarget? {
+        guard let row = DropPlaces.row(at: info.location, in: places.frames) else { return nil }
+        return DropTarget(id: row.id, zone: .at(info.location.y - row.frame.minY, extent: row.frame.height, canHold: canHold(row.id)))
+    }
+
+    /// Takes the line away when it is on one of this list's rows (another
+    /// list may have it).
+    private func clear() { if let t = target, places.holds(t.id) { target = nil } }
+
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: SidebarDrag.accepted) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard let t = spot(info), allowed(t.id, t.zone) else {
+            clear()
+            return DropProposal(operation: .forbidden)
+        }
+        if target != t { target = t }
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) { clear() }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let t = spot(info)
+        target = nil
+        guard let t, allowed(t.id, t.zone) else { return false }
+        let providers = info.itemProviders(for: SidebarDrag.accepted)
+        guard !providers.isEmpty else { return false }
+        SidebarDrag.keys(from: providers) { perform($0, t.id, t.zone) }
+        return true
+    }
+}
+
+/// A vertical list as one drop target (`ListDrop`), with the insertion line
+/// drawn once over the row the drag is on.
+struct ListDropModifier: ViewModifier {
+    let places: DropPlaces
+    let space: String
+    let color: Color
+    @Binding var target: DropTarget?
+    let canHold: (UUID) -> Bool
+    let allowed: (UUID, DropZone) -> Bool
+    let perform: ([String], UUID, DropZone) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .coordinateSpace(.named(space))
+            .onDrop(of: SidebarDrag.accepted, delegate: ListDrop(places: places, canHold: canHold, target: $target,
+                                                                allowed: allowed, perform: perform))
+            .overlay(alignment: .topLeading) {
+                if let t = target, let f = places.frames[t.id] {
+                    DropMarker(zone: t.zone, horizontal: false, color: color)
+                        .frame(width: f.width, height: f.height)
+                        .offset(x: f.minX, y: f.minY)
+                }
+            }
     }
 }
 
