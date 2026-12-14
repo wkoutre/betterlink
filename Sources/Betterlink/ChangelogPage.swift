@@ -12,7 +12,7 @@ struct ChangelogPage: View {
     }
 
     var body: some View {
-        PageForm {
+        PageForm(lazy: true) {
             PageHeader(title: "Changelog",
                        subtitle: "What changed in each release of betterlink, newest first. betterlink updates itself, so this is also what reached your Mac.")
             if let log = Self.changelog, !(log.releases.isEmpty && (log.unreleased ?? []).isEmpty) {
