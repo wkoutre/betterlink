@@ -64,6 +64,11 @@ struct SidebarView: View {
     /// The row under the pointer, for a middle-click (#45). A reference, so
     /// the pointer moving over rows never redraws the list.
     @State private var hovered = HoveredRow()
+    /// Where each row is, for the one view over each list that opens a
+    /// row's menu (`RowMenuCatcher`): the list, the Favorites, the icons.
+    @State private var listMenuPlaces = RowMenuPlaces()
+    @State private var favoriteMenuPlaces = RowMenuPlaces()
+    @State private var compactMenuPlaces = RowMenuPlaces()
     @FocusState private var listFocused: Bool
     @FocusState private var newTabFocused: Bool
     /// How far the list is scrolled; only the New Tab row reads it (StickyRowStack).
@@ -209,6 +214,10 @@ struct SidebarView: View {
                                     } line: {
                                         newTabField(m, clearing: TabClear.closing(windowTabs, claimed: m.links.claimed))
                                     }
+                                    // Its field has its own menu: no row's, nor the list's.
+                                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.listMenus)) } action: { [listMenuPlaces] in
+                                        listMenuPlaces.excluded = $0
+                                    }
                                 } below: {
                                     // Not lazy either, for the same reason: closing a folder brings tab rows up from below.
                                     VStack(alignment: .leading, spacing: 1) {
@@ -247,21 +256,23 @@ struct SidebarView: View {
                             .padding(.bottom, DS.Space.space4 + (selection.isEmpty ? 0 : Self.selectionBarRoom)
                                      + (playing == nil ? 0 : Self.selectionBarRoom))
                             .frame(maxWidth: .infinity, alignment: .topLeading)
-                            // The list's own menu, for a right-click between the rows. Behind them, not
-                            // on the list: with the rows in plain VStacks, a menu on the view that holds
-                            // them is the one VoiceOver's Show Menu (AXShowMenu) opens on every row.
+                            // A right-click or Control-click on a row opens its menu, between the
+                            // rows the list's own (`RowMenuCatcher`). Over the list's content, so
+                            // a row's place there doesn't change as the list scrolls.
+                            .coordinateSpace(.named(Self.listMenus))
+                            .overlay {
+                                RowMenuCatcher(places: listMenuPlaces, background: {
+                                    (profile.isNoProfile ? [] : [.button("New Folder") { newFolder(in: nil, profile) }, .divider])
+                                        + undoMenuItems()
+                                }) { row in menuItems(for: row) }
+                            }
+                            // Behind the rows, not on the list: with the rows in plain VStacks, a Show Menu
+                            // (AXShowMenu) on the view that holds them is the one VoiceOver opens on every row.
                             .background {
                                 Color.clear
                                     .contentShape(Rectangle())
                                     // A double-click between or below the rows: a new tab, as in a tab strip (#45).
                                     .onTapGesture(count: 2) { focusNewTab() }
-                                    .contextMenu {
-                                        if !profile.isNoProfile {
-                                            Button("New Folder") { newFolder(in: nil, profile) }
-                                            Divider()
-                                        }
-                                        undoMenu()
-                                    }
                             }
                         }
                         // How far the list is scrolled, for the New Tab row held at its top
@@ -310,6 +321,8 @@ struct SidebarView: View {
                         cursor = SidebarRows.keep(cursor, from: old, to: new)
                         rowPlaces.keep(new)
                         keepDropPlaces(new)
+                        listMenuPlaces.keep(Set(new))
+                        favoriteMenuPlaces.keep(Set(new))
                         // A picked row that is gone (its tab closed, its folder closed over it) is no longer picked.
                         let kept = selection.kept(in: new)
                         if kept != selection { selection = kept }
@@ -413,6 +426,10 @@ struct SidebarView: View {
                 .padding(.bottom, DS.Space.space4)
                 .frame(maxWidth: .infinity)
                 .animation(Motion.quick(reduceMotion), value: open.map { [$0.id, $0.active ? 1 : 0] })
+                // A right-click or Control-click on an icon: its menu (`RowMenuCatcher`, as in the list).
+                .coordinateSpace(.named(Self.compactMenus))
+                .overlay { RowMenuCatcher(places: compactMenuPlaces) { row in menuItems(for: row, compact: true) } }
+                .onChange(of: Self.compactRows(p, loose), initial: true) { _, rows in compactMenuPlaces.keep(Set(rows)) }
             }
             .scrollIndicators(.never)
         }
@@ -446,7 +463,8 @@ struct SidebarView: View {
         } label: {
             SavedIcon(icons: [link.icon, tab?.favIconUrl], title: link.title, mark: link.mark)
         }
-        .contextMenu { heldMenu(link, tab, p, m) }
+        .rowMenu(p.favorites.contains { $0.id == link.id } ? .favorite(link.id) : .link(link.id),
+                 in: compactMenuPlaces, space: Self.compactMenus) { heldMenuItems(link, tab, p, m) }
     }
 
     /// A folder: a click lists what is in it in a menu, as the gear's does. A
@@ -477,7 +495,7 @@ struct SidebarView: View {
             }
             .offset(x: 2, y: -2)
         }
-        .contextMenu { tabMenu(tab, p, m, open, renameable: false) }
+        .rowMenu(.tab(tab.id), in: compactMenuPlaces, space: Self.compactMenus) { tabMenuItems(tab, p, m, open, renameable: false) }
     }
 
     // MARK: - Header
@@ -837,18 +855,14 @@ struct SidebarView: View {
                 .help(link.title)
                 .accessibilityLabel(isOpen ? "\(link.title), open" : link.title)
                 .accessibilityAddTraits(picked ? .isSelected : [])
-                .contextMenu {
-                    if let several, picked {
-                        bulkMenu(several)
-                    } else {
-                        heldMenu(link, tab, p, m)
-                        moveMenu(link.id, isFolder: false, inFavorites: true, p)
-                        Divider()
-                        Button("Remove from Favorites") { deleteWithUndo(link.id, link.title, p) }
-                    }
+                .rowMenu(.favorite(link.id), in: favoriteMenuPlaces, space: Self.favoriteMenus) {
+                    favoriteMenuItems(link, tab, picked, several, p, m)
                 }
             }
         }
+        // A right-click or Control-click on a Favorite: its menu (`RowMenuCatcher`, as in the list).
+        .coordinateSpace(.named(Self.favoriteMenus))
+        .overlay { RowMenuCatcher(places: favoriteMenuPlaces) { row in menuItems(for: row) } }
         .padding(.horizontal, DS.Space.space1)
         .animation(Motion.quick(reduceMotion), value: p.favorites.map(\.id))
         .animation(Motion.quick(reduceMotion), value: open.map(\.url))
@@ -940,9 +954,7 @@ struct SidebarView: View {
             .onDrag { drag(dragKey(.tab(tab.id))) }
             // Drop a tab before or after another to reorder the window's tabs (`tabListDrop`).
             .dropPlace(Self.rowID(tab), in: tabPlaces, space: Self.tabList)
-            .contextMenu { RowMenu {
-                if let several, selection.contains(.tab(tab.id)) { bulkMenu(several) } else { tabMenu(tab, profile, m, windowTabs) }
-            } }
+            .rowMenu(.tab(tab.id), in: listMenuPlaces, space: Self.listMenus) { tabRowMenuItems(tab, profile, m, windowTabs, several) }
         }
         .equatable()
         .sidebarRow(SidebarRowID.tab(tab.id), in: rowPlaces, space: Self.listContent)
@@ -975,30 +987,29 @@ struct SidebarView: View {
                 }
             }
         }
-        .contextMenu { groupMenu(g, inside, p, m) }
+        .rowMenu(.group(g.id), in: listMenuPlaces, space: Self.listMenus) { groupMenuItems(g, inside, p, m) }
     }
 
-    @ViewBuilder
-    private func groupMenu(_ g: TabGroup, _ inside: [BrowserTab], _ p: SidebarProfile, _ m: Match) -> some View {
+    private func groupMenuItems(_ g: TabGroup, _ inside: [BrowserTab], _ p: SidebarProfile, _ m: Match) -> [RowMenuItem] {
+        var items: [RowMenuItem] = []
         if m.session.can(.updateGroup) {
-            Button(g.collapsed ? "Expand Group" : "Collapse Group") { tabs.setCollapsed(!g.collapsed, g, in: m.session) }
-            Button("Rename Group") { startGroupRename(g) }
-            Menu("Color") {
-                ForEach(TabGroup.colors, id: \.self) { c in
-                    // A menu draws a symbol in one color: the swatch is a picture.
-                    Button { tabs.recolor(g, to: c, in: m.session) } label: {
-                        Label { Text(c == g.color ? "\(c.capitalized) ✓" : c.capitalized) } icon: { Image(nsImage: dotImage(Color(hex: TabGroup.rgb(c)))) }
-                    }
+            items.append(.button(g.collapsed ? "Expand Group" : "Collapse Group") { tabs.setCollapsed(!g.collapsed, g, in: m.session) })
+            items.append(.button("Rename Group") { startGroupRename(g) })
+            // A menu draws a symbol in one color: the swatch is a picture.
+            items.append(.menu("Color", TabGroup.colors.map { c in
+                .button(c == g.color ? "\(c.capitalized) ✓" : c.capitalized, image: dotImage(Color(hex: TabGroup.rgb(c)))) {
+                    tabs.recolor(g, to: c, in: m.session)
                 }
-            }
+            }))
         }
         // The group's pages, saved as links: the tabs become the links' tabs
         // and show in the new folder from then on.
-        if !p.isNoProfile { Button("Save Group as Folder") { saveGroupAsFolder(g, inside, p) } }
-        Button("Copy Links") { TabsModel.copy(inside.map(\.url).joined(separator: "\n")) }
-        Divider()
-        if m.session.can(.ungroup) { Button("Ungroup") { tabs.ungroup(inside, in: m.session) } }
-        Button("Close Group") { closeTabs(inside, in: m.session) }
+        if !p.isNoProfile { items.append(.button("Save Group as Folder") { saveGroupAsFolder(g, inside, p) }) }
+        items.append(.button("Copy Links") { TabsModel.copy(inside.map(\.url).joined(separator: "\n")) })
+        items.append(.divider)
+        if m.session.can(.ungroup) { items.append(.button("Ungroup") { tabs.ungroup(inside, in: m.session) }) }
+        items.append(.button("Close Group") { closeTabs(inside, in: m.session) })
+        return items
     }
 
     private func startGroupRename(_ g: TabGroup) {
@@ -1020,23 +1031,21 @@ struct SidebarView: View {
     }
 
     /// The tab menu's Add to Group and Remove from Group.
-    @ViewBuilder
-    private func groupItems(_ tab: BrowserTab, _ m: Match) -> some View {
+    private func groupItems(_ tab: BrowserTab, _ m: Match) -> [RowMenuItem] {
+        var items: [RowMenuItem] = []
         if m.session.can(.group) {
             let others = (m.window?.groups.values.sorted { $0.id < $1.id } ?? []).filter { $0.id != tab.groupId }
-            Menu("Add to Group") {
-                Button("New Group") { tabs.group([tab], into: nil, in: m.session) }
-                if !others.isEmpty { Divider() }
-                ForEach(others) { g in
-                    Button(TabGroupRuns.label(g, count: m.window?.tabs.filter { $0.groupId == g.id }.count ?? 0)) {
+            items.append(.menu("Add to Group", [.button("New Group") { tabs.group([tab], into: nil, in: m.session) }, .divider]
+                + others.map { g in
+                    .button(TabGroupRuns.label(g, count: m.window?.tabs.filter { $0.groupId == g.id }.count ?? 0)) {
                         tabs.group([tab], into: g, in: m.session)
                     }
-                }
-            }
+                }))
         }
         if tab.groupId != TabGroup.none, m.session.can(.ungroup) {
-            Button("Remove from Group") { tabs.ungroup([tab], in: m.session) }
+            items.append(.button("Remove from Group") { tabs.ungroup([tab], in: m.session) })
         }
+        return items
     }
 
     // MARK: - Folders
@@ -1112,25 +1121,24 @@ struct SidebarView: View {
         }
         .onDrag { drag(dragKey(.folder(f.id))) }
         .dropPlace(f.id, in: savedPlaces, space: Self.savedList)
-        .contextMenu { RowMenu {
-            if let several, selection.contains(.folder(f.id)) {
-                bulkMenu(several)
-            } else {
-                Button("New Folder Inside") { newFolder(in: f.id, p) }
-                Button("Rename") { startRename(f.id, f.name) }
-                iconMenu(f.id, f.icon, p)
-                colorMenu(f, p)
-                moveMenu(f.id, isFolder: true, inFavorites: false, p)
-                Divider()
-                // What is in it, as it is when chosen (the row isn't drawn
-                // again for its links' tabs coming and going), #41.
-                Button("Open All") { openAll(in: f.id) }
-                Button("Close All Tabs") { closeAll(in: f.id) }
-                Button("Copy All Links") { copyAll(in: f.id) }
-                Divider()
-                Button("Delete Folder", role: .destructive) { deleteFolder(f, p) }
-            }
-        } }
+        .rowMenu(.folder(f.id), in: listMenuPlaces, space: Self.listMenus) { folderMenuItems(f, p, several) }
+    }
+
+    private func folderMenuItems(_ f: SidebarFolder, _ p: SidebarProfile, _ several: Picked?) -> [RowMenuItem] {
+        if let several, selection.contains(.folder(f.id)) { return bulkMenuItems(several) }
+        return [.button("New Folder Inside") { newFolder(in: f.id, p) },
+                .button("Rename") { startRename(f.id, f.name) },
+                iconMenuItem(f.id, f.icon, p),
+                colorMenuItem(f, p)]
+            + moveMenuItems(f.id, isFolder: true, inFavorites: false, p)
+            // What is in it, as it is when chosen (the row isn't drawn
+            // again for its links' tabs coming and going), #41.
+            + [.divider,
+               .button("Open All") { openAll(in: f.id) },
+               .button("Close All Tabs") { closeAll(in: f.id) },
+               .button("Copy All Links") { copyAll(in: f.id) },
+               .divider,
+               .button("Delete Folder") { deleteFolder(f, p) }]
     }
 
     /// A saved link's row, drawn only when its `SavedRowKey` changes.
@@ -1177,20 +1185,91 @@ struct SidebarView: View {
         }
         .onDrag { drag(dragKey(.link(l.id))) }
         .dropPlace(l.id, in: savedPlaces, space: Self.savedList)
-        .contextMenu { RowMenu {
-            if let several, selection.contains(.link(l.id)) {
-                bulkMenu(several)
-            } else {
-                Button("Rename") { startRename(l.id, l.title) }
-                Button("Edit Address…") { startRename(l.id, l.url); editingAddress = true }
-                iconMenu(l.id, l.mark, p)
-                Button("New Folder") { newFolder(in: p.parent(of: l.id), p) }
-                heldMenu(l, tab, p, m)
-                moveMenu(l.id, isFolder: false, inFavorites: false, p)
-                Divider()
-                Button("Remove", role: .destructive) { deleteWithUndo(l.id, l.title, p) }
+        .rowMenu(.link(l.id), in: listMenuPlaces, space: Self.listMenus) { linkRowMenuItems(l, tab, p, m, several) }
+    }
+
+    private func linkRowMenuItems(_ l: SavedLink, _ tab: BrowserTab?, _ p: SidebarProfile, _ m: Match, _ several: Picked?) -> [RowMenuItem] {
+        if let several, selection.contains(.link(l.id)) { return bulkMenuItems(several) }
+        return linkMenuItems(l, tab, p, m)
+    }
+
+    private func tabRowMenuItems(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ open: [BrowserTab], _ several: Picked?) -> [RowMenuItem] {
+        if let several, selection.contains(.tab(tab.id)) { return bulkMenuItems(several) }
+        return tabMenuItems(tab, p, m, open)
+    }
+
+    private func favoriteMenuItems(_ link: SavedLink, _ tab: BrowserTab?, _ picked: Bool, _ several: Picked?, _ p: SidebarProfile,
+                                   _ m: Match) -> [RowMenuItem] {
+        if let several, picked { return bulkMenuItems(several) }
+        return heldMenuItems(link, tab, p, m) + moveMenuItems(link.id, isFolder: false, inFavorites: true, p)
+            + [.divider, .button("Remove from Favorites") { deleteWithUndo(link.id, link.title, p) }]
+    }
+
+    /// A saved link's menu: the same items, in the same order, as it had in SwiftUI.
+    private func linkMenuItems(_ l: SavedLink, _ tab: BrowserTab?, _ p: SidebarProfile, _ m: Match) -> [RowMenuItem] {
+        var items: [RowMenuItem] = [
+            .button("Rename") { startRename(l.id, l.title) },
+            .button("Edit Address…") { startRename(l.id, l.url); editingAddress = true },
+            iconMenuItem(l.id, l.mark, p),
+            .button("New Folder") { newFolder(in: p.parent(of: l.id), p) },
+        ]
+        items += heldMenuItems(l, tab, p, m)
+        items += moveMenuItems(l.id, isFolder: false, inFavorites: false, p)
+        items += [.divider, .button("Remove") { deleteWithUndo(l.id, l.title, p) }]
+        return items
+    }
+
+    private func iconMenuItem(_ id: UUID, _ icon: FolderIcon?, _ p: SidebarProfile) -> RowMenuItem {
+        var items: [RowMenuItem] = [
+            .button("Choose Emoji…") { startIcon(id, icon, .emoji) },
+            .button("Choose Symbol…") { startIcon(id, icon, .symbol) },
+        ]
+        if icon != nil { items += [.divider, .button("Remove Icon") { edit(p.id) { $0.setIcon(id, to: nil) } }] }
+        return .menu("Icon", items)
+    }
+
+    private func heldMenuItems(_ l: SavedLink, _ tab: BrowserTab?, _ p: SidebarProfile, _ m: Match) -> [RowMenuItem] {
+        var items: [RowMenuItem] = []
+        if let tab {
+            if m.links.isAway(l.id) {
+                if m.session.can(.navigate) { items.append(.button("Back to Saved Page") { backToSaved(l, tab, m) }) }
+                items.append(.button("Save This Page Here") {
+                    edit(p.id) { $0.repoint(l.id, to: tab.url, icon: tab.favIconUrl.hasPrefix("data:") ? tab.favIconUrl : nil) }
+                    holds.hold(tab, for: l.id, in: m.session)
+                })
             }
-        } }
+            if m.session.can(.mute) && (tab.audible || tab.muted) {
+                items.append(.button(tab.muted ? "Unmute Tab" : "Mute Tab") { tabs.setMuted(!tab.muted, tab, in: m.session) })
+            }
+            items.append(.button("Close Tab") { closeTabs(tab, in: m.session) })
+        }
+        items.append(.button("Copy Link") { TabsModel.copy(l.url) })
+        return items
+    }
+
+    /// Move Up, Move Down and Move to, for a row's context menu.
+    private func moveMenuItems(_ id: UUID, isFolder: Bool, inFavorites: Bool, _ p: SidebarProfile) -> [RowMenuItem] {
+        let parent = inFavorites ? nil : p.parent(of: id)
+        let list: [UUID] = inFavorites ? p.favorites.map(\.id) : p.children(of: parent).map(\.id)
+        let i = list.firstIndex(of: id) ?? 0
+        var to: [RowMenuItem] = []
+        if !isFolder && !inFavorites {
+            to.append(.button(p.favoritesFull ? Self.favoritesFullTitle : "Favorites", enabled: !p.favoritesFull) {
+                edit(p.id) { $0.place(id, at: .favorites(p.favorites.count)) }
+            })
+        }
+        if inFavorites || parent != nil {
+            to.append(.button("Top Level") { edit(p.id) { $0.place(id, at: .items(parent: nil, index: p.items.count)) } })
+        }
+        let mine: Set<UUID> = isFolder ? Set(Self.folders(p.children(of: id), prefix: "").map(\.id) + [id]) : []
+        for f in Self.folders(p.items, prefix: "") where !mine.contains(f.id) && f.id != parent {
+            to.append(.button(f.label) { edit(p.id) { $0.place(id, at: .items(parent: f.id, index: p.children(of: f.id).count)) } })
+        }
+        return [
+            .button("Move Up", enabled: i != 0) { edit(p.id) { $0.place(id, at: inFavorites ? .favorites(i - 1) : .items(parent: parent, index: i - 1)) } },
+            .button("Move Down", enabled: i < list.count - 1) { edit(p.id) { $0.place(id, at: inFavorites ? .favorites(i + 2) : .items(parent: parent, index: i + 2)) } },
+            .menu("Move to…", to),
+        ]
     }
 
     /// Everything a saved row shows, and what its actions and menus use:
@@ -1278,31 +1357,16 @@ struct SidebarView: View {
     /// Icon in a folder's or saved link's menu: an emoji, a built-in symbol,
     /// or the folder glyph (the site's icon, for a link) again. Each is typed
     /// in the row, as a rename is.
-    private func iconMenu(_ id: UUID, _ icon: FolderIcon?, _ p: SidebarProfile) -> some View {
-        Menu("Icon") {
-            Button("Choose Emoji…") { startIcon(id, icon, .emoji) }
-            Button("Choose Symbol…") { startIcon(id, icon, .symbol) }
-            if icon != nil {
-                Divider()
-                Button("Remove Icon") { edit(p.id) { $0.setIcon(id, to: nil) } }
-            }
-        }
-    }
-
     /// Color in a folder's menu: Chrome's tab group colors, on its glyph.
-    private func colorMenu(_ f: SidebarFolder, _ p: SidebarProfile) -> some View {
-        Menu("Color") {
-            ForEach(FolderColor.names, id: \.self) { c in
-                // A menu draws a symbol in one color: the swatch is a picture.
-                Button { edit(p.id) { $0.setColor(f.id, to: c) } } label: {
-                    Label { Text(c == f.color ? "\(c.capitalized) ✓" : c.capitalized) } icon: { Image(nsImage: dotImage(Color(hex: TabGroup.rgb(c)))) }
-                }
-            }
-            if f.color != nil {
-                Divider()
-                Button("No Color") { edit(p.id) { $0.setColor(f.id, to: nil) } }
+    private func colorMenuItem(_ f: SidebarFolder, _ p: SidebarProfile) -> RowMenuItem {
+        // A menu draws a symbol in one color: the swatch is a picture.
+        var items: [RowMenuItem] = FolderColor.names.map { c in
+            .button(c == f.color ? "\(c.capitalized) ✓" : c.capitalized, image: dotImage(Color(hex: TabGroup.rgb(c)))) {
+                edit(p.id) { $0.setColor(f.id, to: c) }
             }
         }
+        if f.color != nil { items += [.divider, .button("No Color") { edit(p.id) { $0.setColor(f.id, to: nil) } }] }
+        return .menu("Color", items)
     }
 
     private func startIcon(_ id: UUID, _ icon: FolderIcon?, _ kind: IconKind) {
@@ -1546,6 +1610,46 @@ struct SidebarView: View {
         var current: SidebarRowID?
     }
 
+    /// A row's menu, built when it opens from the sidebar as it is now (`Now`),
+    /// as the row would build it: the rows' own closures are kept while a row
+    /// isn't drawn again (SkipUnchanged), so what they saw may be gone. In the
+    /// icons, a link's or a tab's shorter menu, and none for a folder.
+    private func menuItems(for row: SidebarRowID, compact: Bool = false) -> [RowMenuItem]? {
+        guard let n = now() else { return nil }
+        let p = n.profile, m = n.match, open = m.window?.tabs ?? []
+        let several = selection.count > 1 ? pickedThings(n) : nil
+        switch row {
+        case .link(let id):
+            guard let l = p.savedLink(id) else { return nil }
+            let tab = m.tab(for: l)
+            return compact ? heldMenuItems(l, tab, p, m) : linkRowMenuItems(l, tab, p, m, several)
+        case .favorite(let id):
+            guard let l = p.savedLink(id) else { return nil }
+            let tab = m.tab(for: l)
+            return compact ? heldMenuItems(l, tab, p, m)
+                : favoriteMenuItems(l, tab, selection.contains(.favorite(id)), several, p, m)
+        case .folder(let id):
+            guard !compact, let f = p.folder(id) else { return nil }
+            return folderMenuItems(f, p, several)
+        case .tab(let id):
+            guard let t = m.byId[id] else { return nil }
+            return compact ? tabMenuItems(t, p, m, open, renameable: false) : tabRowMenuItems(t, p, m, open, several)
+        case .group(let id):
+            let loose = open.filter { !m.links.claimed.contains($0.id) }
+            for case .group(let g, let inside) in TabGroupRuns.rows(loose, groups: m.window?.groups ?? [:]) where g.id == id {
+                return groupMenuItems(g, inside, p, m)
+            }
+            return nil
+        }
+    }
+
+    /// The rows the icons show, for forgetting the places of those gone.
+    private static func compactRows(_ p: SidebarProfile, _ loose: [BrowserTab]) -> [SidebarRowID] {
+        p.favorites.map { .favorite($0.id) }
+            + p.items.compactMap { if case .link(let l) = $0 { .link(l.id) } else { nil } }
+            + loose.map { .tab($0.id) }
+    }
+
     /// A middle-click on the list, acting on the row under the pointer.
     private func middleClick() {
         guard let row = hovered.row, let n = now() else { return }
@@ -1674,6 +1778,9 @@ struct SidebarView: View {
     private static let listContent = "sidebar.list"
     /// The saved rows' list and the tab rows' list, where their rows' places are kept (`DropPlaces`).
     private static let savedList = "sidebar.saved"
+    private static let listMenus = "sidebar.menus.list"
+    private static let favoriteMenus = "sidebar.menus.favorites"
+    private static let compactMenus = "sidebar.menus.icons"
     private static let tabList = "sidebar.tabs"
     /// Room left above a tab or group row scrolled into view, for the New Tab row held over it.
     private static var newTabClearance: CGFloat { DS.Size.sizeRow + DS.Space.space2 }
@@ -1735,7 +1842,7 @@ struct SidebarView: View {
             Text("\(selection.count) selected").lineLimit(1).foregroundStyle(pal.textSecondary)
             Spacer(minLength: 0)
             Menu {
-                bulkMenu(pickedThings(n))
+                RowMenuContent(items: bulkMenuItems(pickedThings(n)))
             } label: {
                 Text("Actions").fontWeight(.semibold).foregroundStyle(pal.text)
             }
@@ -1761,8 +1868,7 @@ struct SidebarView: View {
 
     /// The menu for several picked rows, on any of them and in the bar at
     /// the bottom. Each action works out what is picked again when it runs.
-    @ViewBuilder
-    private func bulkMenu(_ picked: Picked) -> some View {
+    private func bulkMenuItems(_ picked: Picked) -> [RowMenuItem] {
         let parts = picked.parts, open = picked.open, closed = picked.closed
         let p = picked.now.profile, s = picked.now.match.session
         // Folders stay out of the grid, and so does what is a Favorite already.
@@ -1770,43 +1876,42 @@ struct SidebarView: View {
         let canFavorite = !parts.tabs.isEmpty || parts.saved.contains { !favorites.contains($0) && p.folder($0) == nil }
         // Not into a picked folder or one inside it.
         let inside: Set<UUID> = Set(parts.saved.flatMap { id -> [UUID] in [id] + Self.folders(p.children(of: id), prefix: "").map(\.id) })
+        var items: [RowMenuItem] = []
         // Nothing is saved for a browser profile showing no Sidebar Profile.
         if !p.isNoProfile {
-            Button(p.favoritesFull ? Self.favoritesFullTitle : "Add to Favorites") { bulkPlace(at: .favorites(.max)) }
-                .disabled(!canFavorite || p.favoritesFull)
-            Menu(parts.saved.isEmpty ? "Save to Folder" : "Move to Folder") {
-                ForEach(Self.folders(p.items, prefix: "").filter { !inside.contains($0.id) }) { f in
-                    Button(f.label) { bulkPlace(at: .items(parent: f.id, index: .max)) }
-                }
-                Divider()
-                Button("Top Level") { bulkPlace(at: .items(parent: nil, index: .max)) }
-            }
-            Button("New Folder with Selection") { bulkNewFolder() }
-            Divider()
+            items.append(.button(p.favoritesFull ? Self.favoritesFullTitle : "Add to Favorites", enabled: canFavorite && !p.favoritesFull) {
+                bulkPlace(at: .favorites(.max))
+            })
+            items.append(.menu(parts.saved.isEmpty ? "Save to Folder" : "Move to Folder",
+                               Self.folders(p.items, prefix: "").filter { !inside.contains($0.id) }.map { f in
+                                   .button(f.label) { bulkPlace(at: .items(parent: f.id, index: .max)) }
+                               } + [.divider, .button("Top Level") { bulkPlace(at: .items(parent: nil, index: .max)) }]))
+            items.append(.button("New Folder with Selection") { bulkNewFolder() })
+            items.append(.divider)
         }
         if !closed.isEmpty {
-            Button("Open \(Self.count(closed.count, "Link", "Links"))") { bulkOpen() }
+            items.append(.button("Open \(Self.count(closed.count, "Link", "Links"))") { bulkOpen() })
         }
-        Button("Copy \(Self.count(parts.tabs.count + parts.links.count, "Link", "Links"))") { bulkCopy() }
-            .disabled(parts.tabs.isEmpty && parts.links.isEmpty)
+        items.append(.button("Copy \(Self.count(parts.tabs.count + parts.links.count, "Link", "Links"))",
+                             enabled: !(parts.tabs.isEmpty && parts.links.isEmpty)) { bulkCopy() })
         if !open.isEmpty {
-            if s.can(.reload) { Button("Reload \(Self.count(open.count, "Tab", "Tabs"))") { bulkReload() } }
+            if s.can(.reload) { items.append(.button("Reload \(Self.count(open.count, "Tab", "Tabs"))") { bulkReload() }) }
             if s.can(.mute) {
                 // Mute while any of them can still be heard.
                 let mute = open.contains { !$0.muted }
-                let title: String = (mute ? "Mute " : "Unmute ") + Self.count(open.count, "Tab", "Tabs")
-                Button(title) { bulkMute() }
+                items.append(.button((mute ? "Mute " : "Unmute ") + Self.count(open.count, "Tab", "Tabs")) { bulkMute() })
             }
         }
-        Divider()
+        items.append(.divider)
         if !open.isEmpty {
-            Button("Close \(Self.count(open.count, "Tab", "Tabs"))") { bulkClose() }
+            items.append(.button("Close \(Self.count(open.count, "Tab", "Tabs"))") { bulkClose() })
         }
         if !parts.saved.isEmpty {
-            Button("Remove \(Self.count(parts.saved.count, "Saved Item", "Saved Items"))", role: .destructive) { bulkRemove() }
+            items.append(.button("Remove \(Self.count(parts.saved.count, "Saved Item", "Saved Items"))") { bulkRemove() })
         }
-        Divider()
-        Button("Deselect All") { animate { selection.clear() } }
+        items.append(.divider)
+        items.append(.button("Deselect All") { animate { selection.clear() } })
+        return items
     }
 
     /// Puts everything picked at `spot`: the Favorites, saved links and
@@ -2047,32 +2152,6 @@ struct SidebarView: View {
         return did
     }
 
-    /// Move Up, Move Down and Move to, for a row's context menu.
-    @ViewBuilder
-    private func moveMenu(_ id: UUID, isFolder: Bool, inFavorites: Bool, _ p: SidebarProfile) -> some View {
-        let parent = inFavorites ? nil : p.parent(of: id)
-        let list: [UUID] = inFavorites ? p.favorites.map(\.id) : p.children(of: parent).map(\.id)
-        let i = list.firstIndex(of: id) ?? 0
-        Button("Move Up") { edit(p.id) { $0.place(id, at: inFavorites ? .favorites(i - 1) : .items(parent: parent, index: i - 1)) } }
-            .disabled(i == 0)
-        Button("Move Down") { edit(p.id) { $0.place(id, at: inFavorites ? .favorites(i + 2) : .items(parent: parent, index: i + 2)) } }
-            .disabled(i >= list.count - 1)
-        Menu("Move to…") {
-            if !isFolder && !inFavorites {
-                Button(p.favoritesFull ? Self.favoritesFullTitle : "Favorites") { edit(p.id) { $0.place(id, at: .favorites(p.favorites.count)) } }
-                    .disabled(p.favoritesFull)
-            }
-            if inFavorites || parent != nil {
-                Button("Top Level") { edit(p.id) { $0.place(id, at: .items(parent: nil, index: p.items.count)) } }
-            }
-            // Not into itself or its own folders.
-            let mine: Set<UUID> = isFolder ? Set(Self.folders(p.children(of: id), prefix: "").map(\.id) + [id]) : []
-            ForEach(Self.folders(p.items, prefix: "").filter { !mine.contains($0.id) && $0.id != parent }) { f in
-                Button(f.label) { edit(p.id) { $0.place(id, at: .items(parent: f.id, index: p.children(of: f.id).count)) } }
-            }
-        }
-    }
-
     /// Deletes at once and offers Undo for a few seconds.
     private func deleteWithUndo(_ id: UUID, _ label: String, _ p: SidebarProfile) {
         deleteWithUndo([id], label, p)
@@ -2251,13 +2330,10 @@ struct SidebarView: View {
     }
 
     /// Undo and Redo as menu items, named for what they would do.
-    @ViewBuilder
-    private func undoMenu() -> some View {
+    private func undoMenuItems() -> [RowMenuItem] {
         let h = lib.history
-        Button(h.undo.last.map { "Undo \($0.label)" } ?? "Undo") { turn(forward: false) }
-            .disabled(h.undo.isEmpty)
-        Button(h.redo.last.map { "Redo \($0.label)" } ?? "Redo") { turn(forward: true) }
-            .disabled(h.redo.isEmpty)
+        return [.button(h.undo.last.map { "Undo \($0.label)" } ?? "Undo", enabled: !h.undo.isEmpty) { turn(forward: false) },
+                .button(h.redo.last.map { "Redo \($0.label)" } ?? "Redo", enabled: !h.redo.isEmpty) { turn(forward: true) }]
     }
 
     /// ⌘Z undoes and ⇧⌘Z redoes the sidebar's last step while this sidebar
@@ -2291,84 +2367,63 @@ struct SidebarView: View {
         })
     }
 
-    @ViewBuilder
-    private func tabMenu(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ open: [BrowserTab], renameable: Bool = true) -> some View {
+    private func tabMenuItems(_ tab: BrowserTab, _ p: SidebarProfile, _ m: Match, _ open: [BrowserTab], renameable: Bool = true) -> [RowMenuItem] {
+        var items: [RowMenuItem] = []
         // Nothing is saved for a browser profile showing no Sidebar Profile.
         if !p.isNoProfile {
-            Button(p.favoritesFull ? Self.favoritesFullTitle : "Add to Favorites") { save(tab, p) { $0.addFavorite($1) } }
-                .disabled(p.favoritesFull)
-            Menu("Save to Folder") {
-                ForEach(Self.folders(p.items, prefix: "")) { f in
-                    Button(f.label) { save(tab, p) { $0.addLink($1, in: f.id) } }
+            items.append(.button(p.favoritesFull ? Self.favoritesFullTitle : "Add to Favorites", enabled: !p.favoritesFull) {
+                save(tab, p) { $0.addFavorite($1) }
+            })
+            items.append(.menu("Save to Folder", Self.folders(p.items, prefix: "").map { f in
+                .button(f.label) { save(tab, p) { $0.addLink($1, in: f.id) } }
+            } + [.button("New Folder…") {
+                var made: UUID?
+                save(tab, p) {
+                    made = $0.addFolder("New Folder")
+                    if let made { $0.addLink($1, in: made) }
                 }
-                Button("New Folder…") {
-                    var made: UUID?
-                    save(tab, p) {
-                        made = $0.addFolder("New Folder")
-                        if let made { $0.addLink($1, in: made) }
-                    }
-                    if let made { startRename(made, "New Folder") }
-                }
-            }
-            Divider()
+                if let made { startRename(made, "New Folder") }
+            }]))
+            items.append(.divider)
         }
         // What the browser's own tab strip offers, for when the sidebar stands
         // in for it. Each shows only when the installed extension can do it.
-        Button("Copy Link") { TabsModel.copy(tab.url) }
+        items.append(.button("Copy Link") { TabsModel.copy(tab.url) })
         // A name of yours in place of the page's title, until the tab closes.
         // In the list only: a tile has no room for the field.
         if renameable, !m.incognito {
-            Button("Rename Tab…") { startTabRename(tab) }
+            items.append(.button("Rename Tab…") { startTabRename(tab) })
             if sidebar.name(of: tab) != nil {
-                Button("Show Page Title") { TabNamesModel.shared.rename(sidebar.current(tab), to: "", in: m.session) }
+                items.append(.button("Show Page Title") { TabNamesModel.shared.rename(sidebar.current(tab), to: "", in: m.session) })
             }
         }
-        if m.session.can(.reload) { Button("Reload") { tabs.reload(tab, in: m.session) } }
-        if m.session.can(.duplicate) { Button("Duplicate") { tabs.duplicate(tab, in: m.session) } }
+        if m.session.can(.reload) { items.append(.button("Reload") { tabs.reload(tab, in: m.session) }) }
+        if m.session.can(.duplicate) { items.append(.button("Duplicate") { tabs.duplicate(tab, in: m.session) }) }
         if m.session.can(.mute) {
-            Button(tab.muted ? "Unmute Tab" : "Mute Tab") { tabs.setMuted(!tab.muted, tab, in: m.session) }
+            items.append(.button(tab.muted ? "Unmute Tab" : "Mute Tab") { tabs.setMuted(!tab.muted, tab, in: m.session) })
         }
         if m.session.can(.newWindow), open.count > 1 {
-            Button("Move to New Window") { tabs.moveToNewWindow(tab, in: m.session) }
+            items.append(.button("Move to New Window") { tabs.moveToNewWindow(tab, in: m.session) })
         }
-        groupItems(tab, m)
+        items += groupItems(tab, m)
         // Another browser profile or browser: the page opens there and the
         // tab closes here once it has. Never out of a private window.
         if TabTransfer.canSend(tab.url), !m.incognito {
-            Button("Send to Another Profile…") {
+            items.append(.button("Send to Another Profile…") {
                 // After this menu has closed, so the next one can open.
                 DispatchQueue.main.async { SendTabMenu.popUp(sidebar.current(tab), from: m.session, incognito: m.incognito) }
-            }
+            })
         }
-        Divider()
-        Button("Close Tab") { closeTabs(tab, in: m.session) }
+        items.append(.divider)
+        items.append(.button("Close Tab") { closeTabs(tab, in: m.session) })
         // Only the plain tabs: a saved link's tab is closed from its link.
         let loose = open.filter { !m.links.claimed.contains($0.id) }
         let below = Array(loose.drop { $0.id != tab.id }.dropFirst())
-        Button("Close Other Tabs") { closeTabs(loose.filter { $0.id != tab.id }, in: m.session) }
-            .disabled(loose.count < 2)
-        Button("Close Tabs Below") { closeTabs(below, in: m.session) }
-            .disabled(below.isEmpty)
+        items.append(.button("Close Other Tabs", enabled: loose.count >= 2) { closeTabs(loose.filter { $0.id != tab.id }, in: m.session) })
+        items.append(.button("Close Tabs Below", enabled: !below.isEmpty) { closeTabs(below, in: m.session) })
+        return items
     }
 
-    /// What a saved link's row or Favorite offers for its tab.
-    @ViewBuilder
-    private func heldMenu(_ l: SavedLink, _ tab: BrowserTab?, _ p: SidebarProfile, _ m: Match) -> some View {
-        if let tab {
-            if m.links.isAway(l.id) {
-                if m.session.can(.navigate) { Button("Back to Saved Page") { backToSaved(l, tab, m) } }
-                Button("Save This Page Here") {
-                    edit(p.id) { $0.repoint(l.id, to: tab.url, icon: tab.favIconUrl.hasPrefix("data:") ? tab.favIconUrl : nil) }
-                    holds.hold(tab, for: l.id, in: m.session)
-                }
-            }
-            if m.session.can(.mute) && (tab.audible || tab.muted) {
-                Button(tab.muted ? "Unmute Tab" : "Mute Tab") { tabs.setMuted(!tab.muted, tab, in: m.session) }
-            }
-            Button("Close Tab") { closeTabs(tab, in: m.session) }
-        }
-        Button("Copy Link") { TabsModel.copy(l.url) }
-    }
 
     /// Sends a link's tab back to the page the link saves.
     private func backToSaved(_ l: SavedLink, _ tab: BrowserTab, _ m: Match) {
@@ -2893,15 +2948,6 @@ private struct RowStyle: ViewModifier {
             .animation(Motion.quick(reduceMotion), value: selected)
             .onHover { hovering = $0; hover?($0) }
     }
-}
-
-/// A row's menu, made when it opens. Written straight into `.contextMenu`,
-/// every row built its menu's buttons, titles and actions with the row, and
-/// nobody opens most of them: about 25 KB and 65 objects a row
-/// (MAC-MINI-16, 211 rows a sidebar).
-private struct RowMenu<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-    var body: some View { content() }
 }
 
 /// On a row or a Favorite picked with others for one action on all of them.
