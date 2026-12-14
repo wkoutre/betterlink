@@ -43,7 +43,7 @@ struct SidebarView: View {
     /// The last delete, for Undo: which profile, what went and from where.
     /// The step the Undo bar offers, shown for a few seconds after a remove,
     /// an unsave or a close made here, while it is still the last step.
-    @State private var undoShown: (step: UUID, at: Date)?
+    @State private var undoShown: (step: UUID, notice: SidebarUndoNotice, at: Date)?
     /// Why the last Undo or Redo did nothing, at the bottom for a few seconds.
     @State private var undoProblem: (text: String, at: Date)?
     /// Folders with things in them waiting for their delete to be confirmed
@@ -116,8 +116,12 @@ struct SidebarView: View {
     /// Closes tabs from the sidebar: Undo opens them again, and the Undo bar offers it.
     private func closeTabs(_ list: [BrowserTab], in s: BrowserSession) {
         guard !list.isEmpty else { return }
+        let was = lib.history.undo.last?.id
         tabs.close(list, in: s)
-        offerUndo()
+        // Only what this close recorded: a private window's tab or a page Undo
+        // can't open again records nothing, and the bar must not offer the step before.
+        guard let step = lib.history.undo.last, step.id != was, let closed = step.tabs else { return }
+        offerUndo(step, .closed(closed.tabs))
     }
 
     private func closeTabs(_ tab: BrowserTab, in s: BrowserSession) { closeTabs([tab], in: s) }
@@ -252,9 +256,7 @@ struct SidebarView: View {
                             // Where the New Tab row finds its place in the list (StickyRowStack).
                             .coordinateSpace(.named(Self.listContent))
                             .padding(.horizontal, DS.Space.space2)
-                            // Room for the bar that says what is picked, so it never covers the last rows.
-                            .padding(.bottom, DS.Space.space4 + (selection.isEmpty ? 0 : Self.selectionBarRoom)
-                                     + (playing == nil ? 0 : Self.selectionBarRoom))
+                            .padding(.bottom, DS.Space.space4)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                             // A right-click or Control-click on a row opens its menu, between the
                             // rows the list's own (`RowMenuCatcher`). Over the list's content, so
@@ -345,6 +347,12 @@ struct SidebarView: View {
                 emptyState(look)
                 Spacer()
             }
+            // At the bottom, below the list and not over it: the tab making
+            // sound, what is picked with the actions on all of it, and Undo
+            // for the last close or remove, for a few seconds. Over the list,
+            // the rows showed through the bars' tint and the last ones were
+            // hidden under them.
+            bottomBars(compact: compact, playing: playing, match: match)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(alignment: sidebar.placedSide == .right ? .leading : .trailing) { ResizeHandle(sidebar: sidebar, edge: sidebar.edge) }
@@ -356,20 +364,6 @@ struct SidebarView: View {
             DragTrace.log("drag: ended, New Tab owed the keyboard \(owed) (\(newTabTrace))")
             // Not set here: the field may not be back yet (its onAppear sets it).
             if owed { retryNewTabFocus("drag ended") }
-        }
-        // At the bottom: what is picked, with the actions on all of it, and
-        // Undo for the last delete, for a few seconds.
-        .overlay(alignment: .bottom) {
-            VStack(spacing: 0) {
-                // Icons only shows the speaker on the tab's own icon; the row would not fit.
-                if !compact, let playing, let m = match { soundBar(playing, m) }
-                if !selection.isEmpty, let n = now() { selectionBar(n) }
-                if let problem = undoProblem {
-                    undoNote(problem.text)
-                } else if let shown = undoShown, let step = lib.history.undo.last, step.id == shown.step {
-                    undoBar(step)
-                }
-            }
         }
         // A folder with things in it asks first (review F6), then offers Undo too.
         .confirmationDialog(confirmDelete.map { $0.ids.count == 1 ? "Delete \"\($0.name)\" and everything in it?"
@@ -766,6 +760,7 @@ struct SidebarView: View {
         guard !ids.isEmpty else { return }
         var out: (removed: [SidebarProfile.Removed], links: [SavedLink]) = ([], [])
         let label = Self.unsaveLabel(ids, in: p)
+        let was = lib.history.undo.last?.id
         edit(p.id, label: label) { out = $0.unsave(ids) }
         guard !out.removed.isEmpty else { return }
         // Which tab each link had, from the sidebar as it was before the drop.
@@ -784,7 +779,7 @@ struct SidebarView: View {
             tabs.openBehind(l.url, in: m.session, windowId: m.window?.id, at: first + i)
         }
         animate { selection.clear() }
-        offerUndo()
+        if let step = lib.history.undo.last, step.id != was { offerUndo(step, .unsaved(out.removed)) }
     }
 
     /// Unsave “Docs”, or Unsave 3 Items: what Undo names it.
@@ -1773,7 +1768,6 @@ struct SidebarView: View {
     static let favoritesFullTitle = "Favorites Are Full (\(SidebarProfile.maxFavorites))"
 
     /// The bar's height with its margins: the list leaves this much room below its last row.
-    private static let selectionBarRoom: CGFloat = 44
     /// The list's content, where the New Tab row held at its top finds its place (#39).
     private static let listContent = "sidebar.list"
     /// The saved rows' list and the tab rows' list, where their rows' places are kept (`DropPlaces`).
@@ -2160,15 +2154,18 @@ struct SidebarView: View {
     /// Several deleted at once come back with one Undo.
     private func deleteWithUndo(_ ids: [UUID], _ label: String, _ p: SidebarProfile) {
         var removed: [SidebarProfile.Removed] = []
+        let was = lib.history.undo.last?.id
         edit(p.id) { removed = $0.take(ids) }
-        if !removed.isEmpty { offerUndo() }
+        if !removed.isEmpty, let step = lib.history.undo.last, step.id != was { offerUndo(step, .removed(removed)) }
     }
 
-    /// The Undo bar, for a few seconds, for the step just recorded.
-    private func offerUndo() {
-        guard let step = lib.history.undo.last else { return }
+    /// The Undo bar, for a few seconds, for the step just recorded, saying
+    /// what happened (`SidebarUndoNotice`), not the menu's "Close …".
+    private func offerUndo(_ step: SidebarHistory.Step, _ notice: SidebarUndoNotice) {
         let now = Date()
-        withAnimation(Motion.quick(reduceMotion)) { undoShown = (step.id, now) }
+        withAnimation(Motion.quick(reduceMotion)) { undoShown = (step.id, notice, now) }
+        // VoiceOver hears it too: the bar comes without the keyboard going to it.
+        AccessibilityNotification.Announcement(notice.spoken).post()
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
             if undoShown?.at == now { withAnimation(Motion.quick(reduceMotion)) { undoShown = nil } }
         }
@@ -2188,22 +2185,81 @@ struct SidebarView: View {
             .transition(Motion.reveal(reduceMotion))
     }
 
-    private func undoBar(_ step: SidebarHistory.Step) -> some View {
-        HStack(spacing: DS.Space.space2) {
-            Text(step.label)
-                .lineLimit(1).foregroundStyle(pal.textSecondary)
-            Spacer(minLength: 0)
-            Button("Undo") { turn(forward: false) }
-            .buttonStyle(.plain)
-            .foregroundStyle(pal.text)
-            .fontWeight(.semibold)
+    /// The bars under the list, in this order from the top. Each takes its
+    /// own room, so the list ends above them.
+    @ViewBuilder
+    private func bottomBars(compact: Bool, playing: BrowserTab?, match: Match?) -> some View {
+        VStack(spacing: 0) {
+            // Icons only shows the speaker on the tab's own icon; the row would not fit.
+            if !compact, let playing, let m = match { soundBar(playing, m) }
+            if !selection.isEmpty, let n = now() { selectionBar(n) }
+            if let problem = undoProblem {
+                undoNote(problem.text)
+            } else if let shown = undoShown, let step = lib.history.undo.last, step.id == shown.step {
+                if compact { compactUndoButton(shown.notice) } else { undoBar(shown.notice) }
+            }
         }
-        .font(DS.TextStyle.caption)
-        .padding(.horizontal, DS.Space.space3)
+    }
+
+    /// What was just done, by name, and the button that takes it back: Tab
+    /// closed, then the tab's title on a line of its own, so the name keeps
+    /// the bar's whole width.
+    private func undoBar(_ notice: SidebarUndoNotice) -> some View {
+        HStack(spacing: DS.Space.space2) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(notice.headline)
+                    .font(DS.TextStyle.caption)
+                    .foregroundStyle(pal.text)
+                    .lineLimit(1)
+                if let detail = notice.detail {
+                    Text(detail)
+                        .font(DS.TextStyle.caption)
+                        .fontWeight(.regular)
+                        .foregroundStyle(pal.textSecondary)
+                        // Cut at the end, as the tab's own row is.
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .help(notice.spoken)
+            Button { turn(forward: false) } label: {
+                Text("Undo")
+                    .font(DS.TextStyle.caption)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(pal.text)
+                    .padding(.horizontal, DS.Space.space2)
+                    .padding(.vertical, DS.Space.space1)
+                    .background(Capsule(style: .continuous).fill(pal.selected))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(PressStyle())
+            .focusable(false)
+            .fixedSize()
+            .help("Undo")
+            .accessibilityLabel("Undo \(notice.spoken)")
+        }
+        .padding(.leading, DS.Space.space3)
+        .padding(.trailing, DS.Space.space2)
         .padding(.vertical, DS.Space.space2)
         .background(RoundedRectangle(cornerRadius: DS.Radius.radiusMd, style: .continuous).fill(pal.hover))
         .padding(DS.Space.space2)
         .transition(Motion.reveal(reduceMotion))
+    }
+
+    /// Icons only: the sidebar is too narrow for words, so Undo is its symbol,
+    /// with what it takes back in its tooltip and for VoiceOver.
+    private func compactUndoButton(_ notice: SidebarUndoNotice) -> some View {
+        Button { turn(forward: false) } label: { RowIcon("arrow.uturn.backward") }
+            .buttonStyle(PressStyle())
+            .foregroundStyle(pal.text)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, DS.Space.space1)
+            .background(RoundedRectangle(cornerRadius: DS.Radius.radiusMd, style: .continuous).fill(pal.hover))
+            .padding(DS.Space.space2)
+            .help("Undo: \(notice.spoken)")
+            .accessibilityLabel("Undo \(notice.spoken)")
+            .transition(Motion.reveal(reduceMotion))
     }
 
     // MARK: - Tabs
