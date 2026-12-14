@@ -534,7 +534,9 @@ final class AppModel: ObservableObject {
                 continue   // listed from what is installed, never stored
             case .chromium, .firefox:
                 guard let file = b.profilesFile(),
-                      let date = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date,
+                      // Only the date: attributesOfItem also reads every extended
+                      // attribute, most of the window's reopen time in betterlink's code.
+                      let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
                       date != profileFileDates[file.path] else { continue }
                 let live = ProfileCatalog.load(browsers: [b]).profiles
                 guard !live.isEmpty else { continue }   // unreadable: keep the saved ones, try again next time
