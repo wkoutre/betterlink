@@ -926,7 +926,8 @@ struct SidebarView: View {
         SkipUnchanged(key: rowKey(tab, profile, m, order, several, indented: indented)) {
             SidebarTabRow(tab: tab, title: sidebar.title(of: tab), canMute: m.session.can(.mute),
                           indent: indented ? Self.indent : 0,
-                          focused: isCursor(.tab(tab.id)), picked: selection.contains(.tab(tab.id))) {
+                          focused: isCursor(.tab(tab.id)), picked: selection.contains(.tab(tab.id)),
+                          hover: { [hovered] inside in hovered.set(.tab(tab.id), inside) }) {
                 click(.tab(tab.id)) {
                     tabs.activate(tab, in: m.session)
                     sidebar.returnFocusToBrowser()
@@ -944,7 +945,6 @@ struct SidebarView: View {
             }
         }
         .equatable()
-        .onHover { hovered.set(.tab(tab.id), $0) }
         .sidebarRow(SidebarRowID.tab(tab.id), in: rowPlaces, space: Self.listContent)
         .transition(Motion.reveal(reduceMotion))
     }
@@ -1083,7 +1083,6 @@ struct SidebarView: View {
                 linkRow(l, depth: depth, tab: tab, away: away, p, m, open, several)
             }
             .equatable()
-            .onHover { hovered.set(.link(l.id), $0) }
             .id(SidebarRowID.link(l.id))
             guard let editing = iconEditing, editing.id == l.id, editing.kind == .emoji else { return AnyView(row) }
             return AnyView(VStack(alignment: .leading, spacing: 1) {
@@ -1140,6 +1139,7 @@ struct SidebarView: View {
         SidebarRow(indent: CGFloat(depth) * Self.indent, selected: tab?.active == true,
                    focused: isCursor(.link(l.id)), picked: selection.contains(.link(l.id)),
                    editing: renaming == l.id || iconEditing?.id == l.id,
+                   hover: { [hovered] inside in hovered.set(.link(l.id), inside) },
                    label: tab == nil ? l.title : (away ? "\(l.title), open on another page" : "\(l.title), open")) {
             click(.link(l.id)) {
                 // The window's tabs as they are now: another tab at its address
@@ -2593,6 +2593,8 @@ private struct SidebarTabRow: View {
     let focused: Bool
     /// Picked with other rows for one action on all of them.
     let picked: Bool
+    /// Told when the pointer comes and goes (the sidebar's middle-click).
+    var hover: ((Bool) -> Void)? = nil
     let activate: () -> Void
     let close: () -> Void
     let mute: () -> Void
@@ -2604,7 +2606,8 @@ private struct SidebarTabRow: View {
     var body: some View {
         let name = title.shown
         let shown = name.isEmpty ? tab.url : name
-        SidebarRow(indent: indent, selected: tab.active, focused: focused, picked: picked, label: shown, action: activate) {
+        SidebarRow(indent: indent, selected: tab.active, focused: focused, picked: picked,
+                   hover: { hovering = $0; hover?($0) }, label: shown, action: activate) {
             SavedIcon(icons: [tab.favIconUrl], title: URL(string: tab.url)?.host() ?? shown, loading: tab.isLoading)
                 .overlay(alignment: .topLeading) { UnreadDot(title: title, active: tab.active) }
             Text(shown)
@@ -2626,7 +2629,6 @@ private struct SidebarTabRow: View {
             TabSpeaker(tab: tab, name: name, canMute: canMute, mute: mute)
         }
         .animation(Motion.hover(reduceMotion), value: hovering)
-        .onHover { hovering = $0 }
         // A long title is cut off: resting on the row shows it whole, with its site.
         .help(TabMarks.hover(title: name, url: tab.url))
         .accessibilityValue(title.unread && !tab.active ? "Changed" : "")
@@ -2827,6 +2829,9 @@ private struct SidebarRow<Content: View, Trailing: View>: View {
     var picked = false
     /// Its name is being typed: the row is not a button meanwhile.
     var editing = false
+    /// Told when the pointer comes and goes, from the row's one hover region
+    /// (`RowStyle`): each hover region is walked on every frame while rows move.
+    var hover: ((Bool) -> Void)? = nil
     let label: String
     let action: () -> Void
     @ViewBuilder let content: Content
@@ -2860,14 +2865,14 @@ private struct SidebarRow<Content: View, Trailing: View>: View {
             if picked { PickedMark().transition(Motion.pop(reduceMotion)) }
         }
         .padding(.trailing, DS.Space.space1)
-        .rowStyle(selected: selected || picked, focused: focused)
+        .rowStyle(selected: selected || picked, focused: focused, hover: hover)
     }
 }
 
 private extension SidebarRow where Trailing == EmptyView {
     init(indent: CGFloat = 0, selected: Bool = false, focused: Bool = false, picked: Bool = false, editing: Bool = false,
-         label: String, action: @escaping () -> Void, @ViewBuilder content: () -> Content) {
-        self.init(indent: indent, selected: selected, focused: focused, picked: picked, editing: editing, label: label,
+         hover: ((Bool) -> Void)? = nil, label: String, action: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.init(indent: indent, selected: selected, focused: focused, picked: picked, editing: editing, hover: hover, label: label,
                   action: action, content: content, trailing: { EmptyView() })
     }
 }
@@ -2875,6 +2880,7 @@ private extension SidebarRow where Trailing == EmptyView {
 private struct RowStyle: ViewModifier {
     var selected: Bool
     var focused: Bool
+    var hover: ((Bool) -> Void)?
     @Environment(\.sidebarColors) private var pal
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
@@ -2885,7 +2891,7 @@ private struct RowStyle: ViewModifier {
             .modifier(FocusRing(on: focused, radius: DS.Radius.radiusSm))
             .animation(Motion.hover(reduceMotion), value: hovering)
             .animation(Motion.quick(reduceMotion), value: selected)
-            .onHover { hovering = $0 }
+            .onHover { hovering = $0; hover?($0) }
     }
 }
 
@@ -3009,7 +3015,9 @@ struct PressStyle: ButtonStyle {
 }
 
 private extension View {
-    func rowStyle(selected: Bool, focused: Bool) -> some View { modifier(RowStyle(selected: selected, focused: focused)) }
+    func rowStyle(selected: Bool, focused: Bool, hover: ((Bool) -> Void)? = nil) -> some View {
+        modifier(RowStyle(selected: selected, focused: focused, hover: hover))
+    }
 }
 
 /// The sidebar's text and fill colors: the standard design tokens, or, on a
