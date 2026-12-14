@@ -10,10 +10,11 @@ public enum SettingsFile {
     /// refused: saving would create that file wherever the link points, with
     /// betterlink's own permissions, and any program can plant such a link in a
     /// settings folder. (fileExists follows the link, so it is false for one.)
-    public static func write<T: Encodable>(_ value: T, to file: URL, what: String) throws {
+    /// `compact`: no indents or sorted keys, for a file nobody reads by hand.
+    public static func write<T: Encodable>(_ value: T, to file: URL, what: String, compact: Bool = false) throws {
         let dir = file.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let enc = JSONEncoder(); enc.outputFormatting = compact ? [] : [.prettyPrinted, .sortedKeys]
         let fm = FileManager.default
         if let destination = try? fm.destinationOfSymbolicLink(atPath: file.path), !fm.fileExists(atPath: file.path) {
             throw ConfigError.unsafeFile("Refused to save \(what): it is a link to \(destination), which doesn't exist. Create that file or remove the link.")
