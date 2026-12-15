@@ -98,9 +98,18 @@ struct RowMenuContent: View {
 
 extension RowMenuItem {
     /// Builds the menu, shows it where the click was until it closes, then drops it.
+    ///
+    /// On the screen, in no view: given one, AppKit makes the menu's window a
+    /// child of the view's, and orders the two in front together
+    /// (`_orderFrontWithParentWindow:`), so the sidebar came over its browser
+    /// window's edge for about 130 ms at each right-click (measured on macOS 27.2.1).
     static func popUp(_ items: [RowMenuItem], with event: NSEvent, in view: NSView) {
         guard !items.isEmpty else { return }
-        NSMenu.popUpContextMenu(nsMenu(items), with: event, for: view)
+        let menu = nsMenu(items)
+        menu.appearance = view.effectiveAppearance
+        let at = view.window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
+        // Clear of the pointer, as a context menu is: at it, the first item opened highlighted.
+        menu.popUp(positioning: nil, at: NSPoint(x: at.x + 2, y: at.y), in: nil)
     }
 
     /// The same for VoiceOver's Show Menu, which has no click: under the row

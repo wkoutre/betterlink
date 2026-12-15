@@ -44,11 +44,21 @@ final class SidebarPanel: NSPanel {
     override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
         placing = true
         defer { placing = false }
-        guard Self.headless else { return super.order(place, relativeTo: otherWin) }
+        guard Self.headless else {
+            super.order(place, relativeTo: otherWin)
+            // Its window in the window server is there only once it is ordered in.
+            if place != .out { Self.holdPlace(windowNumber) }
+            return
+        }
         headlessVisible = place != .out
+        if place != .out { Self.holdPlace(windowNumber) }
         Self.watch?(self)
         ordering?(self)
     }
+
+    /// Told each time the panel is ordered in: a click must not bring it in
+    /// front of its browser window. Tests count the calls.
+    static var holdPlace: (Int) -> Void = { WindowServer.holdPlaceWhenClicked($0) }
 
     /// Tests: called inside a headless order, where AppKit would set up the
     /// first responder on a real one (`makeFirstResponder` below).
@@ -57,6 +67,23 @@ final class SidebarPanel: NSPanel {
     /// In `order(_:relativeTo:)`, ours: the panel is being ordered in or moved
     /// among the windows, which is no reason for any view in it to take the keyboard.
     private var placing = false
+
+    /// What AppKit asks a window before it raises it for a click: no.
+    ///
+    /// That raise (`-[NSWindow _allowsOrdering]`, then `SLSDoDeferredOrdering`)
+    /// ignores the tag `WindowServer.holdPlaceWhenClicked` sets. The sidebar
+    /// came over the browser's edge as the mouse went down on blank space, for
+    /// 320 ms, and as it came up on a row, for 2 to 22 ms (Nick's clicks over
+    /// Jump Desktop, and `CGPostMouseEvent`'s; macOS 27.2.1, 2026-12-15).
+    /// Public API doesn't reach it: AppKit undoes `preventWindowOrdering()`
+    /// before the press's raise, and the release's comes before `sendEvent`.
+    ///
+    /// AppKit 27.2.1 asks only where a click, a touch or a modal session's
+    /// event would raise the window; `order(_:relativeTo:)` never asks. Its
+    /// own pop-up menu windows override this too. A macOS without it never
+    /// calls this, and the sidebar then goes back under its window after the
+    /// raise (`SidebarInstance.backUnderWindow`).
+    @objc(_allowsOrdering) func allowsOrdering() -> Bool { false }
 
     /// Ordered in with no view holding the keyboard (the panel its own first
     /// responder, as after New Tab's Return or a hide), AppKit gives the
@@ -372,7 +399,8 @@ final class SidebarPanel: NSPanel {
         // click: raising it later could take the keyboard from a text field
         // the click focuses here.
         if Self.raisesItsWindow(event.type, event.modifierFlags) { onPress?() }
-        // macOS itself brings the panel in front of every window as the button
+        // Where `WindowServer.holdPlaceWhenClicked` can't tell it not to (see
+        // there), macOS itself brings the panel in front of every window as the button
         // comes up, before the event reaches betterlink (seen live: 6 to 22 ms
         // after the release, with no ordering call in the app). Back under its
         // window first, before the click is handled: a tab row's click takes

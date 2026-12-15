@@ -228,6 +228,50 @@ enum WindowServer {
 
     private static func number(_ info: [String: Any]) -> UInt32? { (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value }
 
+    // MARK: - Click order
+
+    /// Tells the window server to leave window `n` (one of ours) where it is
+    /// among the windows when it is clicked.
+    ///
+    /// One of a click's two raises; the other is AppKit's
+    /// (`SidebarPanel.allowsOrdering`). This one is the window server's own:
+    /// with betterlink stopped
+    /// (SIGSTOP) for the whole click it still came, so nothing the app does
+    /// with the event prevents it (`preventWindowOrdering`, delayed ordering,
+    /// not being key, dropping the event: 20 of 20 clicks raised with each).
+    /// Window tag 12 does: 0 of 20 raised, whether macOS raises on the press
+    /// or the release, the panel still getting every click and the keyboard.
+    /// None of the 56 other tags that could be changed did, one at a time.
+    ///
+    /// No public API sets it. A private SkyLight call, looked up by name as
+    /// the corner radius's are, and made only on a macOS it was measured on:
+    ///
+    ///     CGError SLSSetWindowTags(int cid, uint32_t window, uint64_t *tags, int bits);
+    ///
+    /// Elsewhere the sidebar goes back under its window after the raise
+    /// (`SidebarInstance.backUnderWindow`).
+    static func holdPlaceWhenClicked(_ n: Int) {
+        guard n > 0, let tags = setTags else { return }
+        var place: UInt64 = 1 << 12
+        _ = tags.set(tags.connection(), UInt32(n), &place, 64)
+    }
+
+    /// The macOS major versions it was measured on (27.2.1, 2026-12-15).
+    nonisolated static let placeHoldVerified: Set<Int> = [27]
+
+    private struct SetTags: @unchecked Sendable {
+        let connection: @convention(c) () -> Int32
+        let set: @convention(c) (Int32, UInt32, UnsafeMutablePointer<UInt64>, Int32) -> Int32
+    }
+
+    nonisolated private static let setTags: SetTags? = {
+        guard placeHoldVerified.contains(ProcessInfo.processInfo.operatingSystemVersion.majorVersion),
+              let connection = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "SLSMainConnectionID"),
+              let set = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "SLSSetWindowTags") else { return nil }
+        return SetTags(connection: unsafeBitCast(connection, to: (@convention(c) () -> Int32).self),
+                       set: unsafeBitCast(set, to: (@convention(c) (Int32, UInt32, UnsafeMutablePointer<UInt64>, Int32) -> Int32).self))
+    }()
+
     // MARK: - Corner radius
 
     /// The radius the window server rounds window `n`'s corners with, in
