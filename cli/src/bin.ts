@@ -524,6 +524,12 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         .string()
         .optional()
         .describe('Redo in the sidebar, as undoShortcut. Command or Control with a key ("ctrl+opt+shift+z", the default), or "none"'),
+      copyCleanLinkShortcut: z
+        .string()
+        .optional()
+        .describe(
+          'Copy Clean Link: copies the address of the tab you are on without trackers (utm_source, fbclid and the like). Command or Control with a key ("cmd+shift+c"), or "none" (the default)',
+        ),
     }),
     run: (c) => {
       const o = c.options
@@ -547,6 +553,7 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         tabBelowShortcut: o.tabBelowShortcut,
         undoShortcut: o.undoShortcut,
         redoShortcut: o.redoShortcut,
+        copyCleanLinkShortcut: o.copyCleanLinkShortcut,
       })
     },
   })
@@ -764,6 +771,16 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
     description: 'Find open tabs in every connected browser and profile by words from their title or address (the Find Tab panel); then tabs activate',
     args: z.object({ query: z.string().describe('Words from the title or address, in any order') }),
     run: (c) => core('tabs.find', { query: c.args.query }),
+  })
+  .command('copy-link', {
+    description:
+      "Copy a tab's address without trackers such as utm_source, fbclid and a YouTube si (the tab menu's Copy Clean Link). With no --tab, the tab in front of the focused window",
+    options: z.object({
+      tab: z.number().int().optional().describe('Tab id from tabs list; default is the tab in front'),
+      browser: z.string().optional().describe('Only when two browsers have a tab with this id'),
+      print: z.boolean().optional().describe('Only return the clean address; leave the clipboard alone'),
+    }),
+    run: (c) => core('tabs.copy-link', c.options),
   })
   .command('activate', { description: 'Switch to a tab', options: tabId, run: (c) => core('tabs.activate', c.options) })
   .command('move', {

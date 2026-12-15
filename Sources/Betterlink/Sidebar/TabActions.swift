@@ -154,4 +154,13 @@ extension TabsModel {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(url, forType: .string)
     }
+
+    /// Copy Link and Copy Clean Link: `url` without its tracking parameters
+    /// (`CleanLink`) on the clipboard, and a toast saying what was copied.
+    static func copyClean(_ url: String) {
+        let clean = CleanLink.clean(url)
+        copy(clean.url)
+        LinkToastWindow.shared.show(message: "Link copied", detail: CleanLink.summary(clean.removed),
+                                    position: LinkToast.position(in: MenuBarIcon.defaults()))
+    }
 }

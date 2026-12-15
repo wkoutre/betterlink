@@ -204,6 +204,8 @@ struct SidebarPage: View {
             }
             PickedShortcutRow(sidebar: sidebar, which: .saveTab, label: "Add tab to Favorites",
                               note: "Saves the tab you are on.")
+            PickedShortcutRow(sidebar: sidebar, which: .copyCleanLink, label: "Copy clean link",
+                              note: "Copies the tab's address without trackers such as utm_source and fbclid.")
             PickedShortcutRow(sidebar: sidebar, which: .undo, label: "Undo",
                               note: "Takes back the last thing done in the sidebar, such as a move, a removal or tabs closed.")
             PickedShortcutRow(sidebar: sidebar, which: .redo, label: "Redo",
