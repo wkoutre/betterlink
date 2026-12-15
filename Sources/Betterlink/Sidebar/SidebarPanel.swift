@@ -44,11 +44,21 @@ final class SidebarPanel: NSPanel {
     override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
         placing = true
         defer { placing = false }
-        guard Self.headless else { return super.order(place, relativeTo: otherWin) }
+        guard Self.headless else {
+            super.order(place, relativeTo: otherWin)
+            // Its window in the window server is there only once it is ordered in.
+            if place != .out { Self.holdPlace(windowNumber) }
+            return
+        }
         headlessVisible = place != .out
+        if place != .out { Self.holdPlace(windowNumber) }
         Self.watch?(self)
         ordering?(self)
     }
+
+    /// Told each time the panel is ordered in: a click must not bring it in
+    /// front of its browser window. Tests count the calls.
+    static var holdPlace: (Int) -> Void = { WindowServer.holdPlaceWhenClicked($0) }
 
     /// Tests: called inside a headless order, where AppKit would set up the
     /// first responder on a real one (`makeFirstResponder` below).
@@ -372,7 +382,8 @@ final class SidebarPanel: NSPanel {
         // click: raising it later could take the keyboard from a text field
         // the click focuses here.
         if Self.raisesItsWindow(event.type, event.modifierFlags) { onPress?() }
-        // macOS itself brings the panel in front of every window as the button
+        // Where `WindowServer.holdPlaceWhenClicked` can't tell it not to (see
+        // there), macOS itself brings the panel in front of every window as the button
         // comes up, before the event reaches betterlink (seen live: 6 to 22 ms
         // after the release, with no ordering call in the app). Back under its
         // window first, before the click is handled: a tab row's click takes
