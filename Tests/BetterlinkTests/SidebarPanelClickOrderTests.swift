@@ -27,6 +27,29 @@ import Testing
         #expect(told { $0.order(.out, relativeTo: 0) } == 0)
     }
 
+    /// What AppKit asks a window before it has macOS carry out a click's
+    /// postponed raise (`-[NSWindow _allowsOrdering]`).
+    private static func allows(_ w: NSWindow) -> Bool {
+        let name = NSSelectorFromString("_allowsOrdering")
+        guard w.responds(to: name), let f = w.method(for: name) else { return true }
+        return unsafeBitCast(f, to: (@convention(c) (NSWindow, Selector) -> Bool).self)(w, name)
+    }
+
+    /// AppKit's own raise ignores the window server's tag (Nick's clicks over
+    /// Jump Desktop, 2026-12-15: over the browser for 320 ms), as the mouse
+    /// goes down and, for a row, as it comes up, before the panel has the event.
+    @Test func appKitMayNeverRaiseIt() {
+        let was = (SidebarPanel.headless, SidebarPanel.holdPlace)
+        defer { (SidebarPanel.headless, SidebarPanel.holdPlace) = was }
+        SidebarPanel.headless = true
+        SidebarPanel.holdPlace = { _ in }
+        let panel = SidebarPanel(contentView: NSView())
+        #expect(!Self.allows(panel))
+        panel.order(at: .init(relation: .below, window: 1))
+        #expect(!Self.allows(panel))
+        #expect(panel.isVisible)
+    }
+
     @Test func onlyOnSystemsItWasMeasuredOn() {
         #expect(WindowServer.placeHoldVerified == [27])
     }

@@ -233,7 +233,9 @@ enum WindowServer {
     /// Tells the window server to leave window `n` (one of ours) where it is
     /// among the windows when it is clicked.
     ///
-    /// The raise is the window server's own: with betterlink stopped
+    /// One of a click's two raises; the other is AppKit's
+    /// (`SidebarPanel.allowsOrdering`). This one is the window server's own:
+    /// with betterlink stopped
     /// (SIGSTOP) for the whole click it still came, so nothing the app does
     /// with the event prevents it (`preventWindowOrdering`, delayed ordering,
     /// not being key, dropping the event: 20 of 20 clicks raised with each).
