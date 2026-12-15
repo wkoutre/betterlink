@@ -19,11 +19,12 @@ public enum SidebarSeam {
     // MARK: - The window's corner radius
 
     /// The macOS major versions on which the window server was seen to tell
-    /// a window's corner radius truly (26.5.2, against captures). On any
-    /// other the fallback is used until it has been checked there.
-    public static let verifiedSystems: Set<Int> = [26]
+    /// a window's corner radius truly (26.5.2 and 27.2.1, against captures).
+    /// On any other the fallback is used until it has been checked there.
+    public static let verifiedSystems: Set<Int> = [26, 27]
 
-    /// The radii a window's corner can have. macOS 26 uses 16, 20 and 26.
+    /// The radii a window's corner can have. macOS 26 uses 16, 20 and 26;
+    /// on 27.2.1 every rounded window seen was 16.
     public static let saneRadii: ClosedRange<CGFloat> = 4...40
 
     /// The radius used when the window server can't be asked or gives no

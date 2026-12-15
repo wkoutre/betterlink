@@ -76,6 +76,37 @@ struct WindowCornerTests {
     0:
     """
 
+    /// The top-left corner of a Brave window on macOS 27.2.1 (1x display,
+    /// radius 16 by the window server; alpha of `screencapture -o -l`,
+    /// 2026-12-15; all four corners, Chrome's and System Settings' the same
+    /// to 2 of 255). Rows as in `chrome20at2x`.
+    static let macOS27at1x = """
+    11:13 38 71 105 134 161 179 197 208 219 229 239 247
+    8:12 69 160
+    6:4 70 207
+    5:19 130
+    4:24 164
+    3:19 164
+    2:4 130
+    2:70
+    1:12 207
+    1:69
+    1:160
+    0:13
+    0:38
+    0:71
+    0:105
+    0:134
+    0:161
+    0:179
+    0:197
+    0:208
+    0:219
+    0:229
+    0:239
+    0:247
+    """
+
     /// The top-left corner of a Chrome for Testing window opened with
     /// `--app` as the window server drew it (macOS 26.5.2, 2x display,
     /// radius 16 by the window server; alpha of a single-window capture
@@ -185,6 +216,26 @@ struct WindowCornerTests {
         #expect(worst < 0.08, "a pixel is \(worst) off the capture")
         for (m, r) in zip(rowSums(model.window), rowSums(real)) { #expect(abs(m - r) < 0.12, "a row is \(m - r) px off") }
         expectNothingShowsThrough(model, over: real, "the 16 pt capture")
+    }
+
+    /// macOS 27 rounds every window it was seen to round by 16 pt, and the
+    /// 16 pt corner covers all that such a window leaves open. Its edge
+    /// pixels are not the outline's to the last bit (up to 56 of 255 off at
+    /// 1x), and the 20 pt fallback's are a whole pixel off.
+    @Test func the16PointCornerIsMacOS27s() throws {
+        let model = WindowCorner.pixels(radius: 16, scale: 1), fallback = WindowCorner.pixels(radius: SidebarSeam.fallbackRadius, scale: 1)
+        // The capture's rows end where the edge is straight: opaque from there.
+        func capture(_ side: Int) -> [[Double]] {
+            let rows = Self.measured(Self.macOS27at1x, side: side)
+            return rows + Array(repeating: Array(repeating: 1, count: side), count: side - rows.count)
+        }
+        func worst(_ c: CornerPixels) -> Double {
+            let real = capture(c.side)
+            return c.window.indices.flatMap { j in c.window.indices.map { abs(c.window[j][$0] - real[j][$0]) } }.max() ?? 0
+        }
+        #expect(worst(model) < 0.23)
+        #expect(worst(fallback) > 0.9)
+        expectNothingShowsThrough(model, over: capture(model.side), "the macOS 27 capture")
     }
 
     /// A radius not measured gets the measured outline nearest it, scaled;
