@@ -545,7 +545,10 @@ extension AgentCommand {
             guard !url.isEmpty else { throw TabError(message: "That tab has no address yet.") }
             let clean = CleanLink.clean(url)
             let printOnly = input["print"] as? Bool ?? false
-            if !printOnly { TabsModel.copy(clean.url) }
+            if !printOnly {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(clean.url, forType: .string)
+            }
             return ["url": clean.url, "removed": clean.removed, "copied": !printOnly]
         case "tabs.activate":
             let (id, s, _) = try tab()
