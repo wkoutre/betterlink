@@ -64,12 +64,12 @@ struct SidebarSeamTests {
         #expect(SidebarSeam.radius(reported: nil) == nil)
     }
 
-    /// Chrome's and Brave's windows read 20 on macOS 26.5.2, the only macOS
-    /// the call was verified on.
-    @Test func theFallbackIsChromesRadiusAndOnlyMacOS26IsTrusted() {
+    /// Chrome's and Brave's windows read 20 on macOS 26.5.2 and 16 on 27.2.1,
+    /// the macOS versions the call was verified on.
+    @Test func theFallbackIsChromesRadiusOn26AndOnlyVerifiedSystemsAreTrusted() {
         #expect(SidebarSeam.fallbackRadius == 20)
         #expect(SidebarSeam.radius(reported: SidebarSeam.fallbackRadius) == 20)
-        #expect(SidebarSeam.verifiedSystems == [26])
+        #expect(SidebarSeam.verifiedSystems == [26, 27])
     }
 
     /// A window's corner is asked for more than once (followed, full screen,

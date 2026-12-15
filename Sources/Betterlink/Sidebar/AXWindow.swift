@@ -249,11 +249,14 @@ enum WindowServer {
     ///     uint32_t  SLSWindowIteratorGetWindowID(CFTypeRef iterator);
     ///     struct of doubles SLSWindowIteratorGetCornerRadii(CFTypeRef iterator);
     ///
-    /// Verified on macOS 26.5.2 only (2026-11-25): a C probe declaring the
+    /// Verified on macOS 26.5.2 (2026-11-25): a C probe declaring the
     /// last as returning four doubles printed `radii 20.00 20.00 0.00 0.00`
     /// for Chrome and 16 and 26 for other apps' windows, each matching the
     /// corner drawn in a capture of that window. The first double is taken
-    /// (in d0 on arm64, whether the struct has two doubles or four). On any
+    /// (in d0 on arm64, whether the struct has two doubles or four). And on
+    /// 27.2.1 (2026-12-15): `16.00 16.00 0.00 0.00` for Brave, Chrome, System
+    /// Settings and six kinds of AppKit window, 0 for a borderless one, each
+    /// matching the corner drawn in its capture (a 1x display). On any
     /// other macOS major version the calls are not made
     /// (`SidebarSeam.verifiedSystems`).
     static func cornerRadius(_ n: UInt32) -> CGFloat? {
