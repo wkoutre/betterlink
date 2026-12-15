@@ -20,9 +20,18 @@ final class LinkToastWindow {
     /// `LinkToast.duration`, then fades out. With Reduce Motion on it only
     /// fades. A new toast replaces one still showing.
     func show(profile: BrowserProfile, detail: String, position: LinkToast.Position) {
+        present(LinkToastView(profile: profile, title: profile.name, detail: detail), position: position)
+    }
+
+    /// The same capsule with no profile dot: "Link copied · 2 trackers taken off".
+    func show(message: String, detail: String, position: LinkToast.Position) {
+        present(LinkToastView(profile: nil, title: message, detail: detail), position: position)
+    }
+
+    private func present(_ view: LinkToastView, position: LinkToast.Position) {
         generation += 1
         let mine = generation
-        let host = NSHostingView(rootView: LinkToastView(profile: profile, detail: detail))
+        let host = NSHostingView(rootView: view)
         host.layoutSubtreeIfNeeded()
         let size = host.fittingSize
         let p = panel ?? makePanel()
@@ -72,12 +81,13 @@ final class LinkToastWindow {
 }
 
 private struct LinkToastView: View {
-    let profile: BrowserProfile
+    let profile: BrowserProfile?
+    let title: String
     let detail: String
     var body: some View {
         HStack(spacing: DS.Space.space2) {
-            ProfileDot(color: profile.swiftUIColor)
-            Text(profile.name).font(DS.TextStyle.bodyStrong).foregroundStyle(DS.Palette.text)
+            if let profile { ProfileDot(color: profile.swiftUIColor) }
+            Text(title).font(DS.TextStyle.bodyStrong).foregroundStyle(DS.Palette.text)
             Text(detail).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
         }
         .lineLimit(1)

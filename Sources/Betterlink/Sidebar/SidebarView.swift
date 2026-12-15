@@ -2445,6 +2445,8 @@ struct SidebarView: View {
         // What the browser's own tab strip offers, for when the sidebar stands
         // in for it. Each shows only when the installed extension can do it.
         items.append(.button("Copy Link") { TabsModel.copy(tab.url) })
+        // Without utm_, fbclid and the like (`CleanLink`), as the Copy Clean Link shortcut does.
+        items.append(.button("Copy Clean Link") { TabsModel.copyClean(tab.url) })
         // A name of yours in place of the page's title, until the tab closes.
         // In the list only: a tile has no room for the field.
         if renameable, !m.incognito {

@@ -492,7 +492,7 @@
     {
       "id": "sidebar-keys",
       "title": "Sidebar keyboard shortcuts",
-      "summary": "Keys for Favorites, saving a tab, recent tabs and moving up and down the list.",
+      "summary": "Keys for Favorites, saving a tab, recent tabs, clean links and moving.",
       "symbol": "keyboard",
       "tile": "tileTeal",
       "tier": "more",
@@ -513,8 +513,15 @@
           "id": "sidebar-picked-keys",
           "revision": 1,
           "title": "Shortcuts you pick",
-          "body": "The Sidebar page has three shortcuts that are none until you pick one: Add tab to Favorites saves the tab you are on, and Previous tab and Next tab step through the tabs you had in front lately, like Back and Forward. They work while a browser window with a sidebar is in front.",
+          "body": "Some shortcuts on the Sidebar page are none until you pick one. Add tab to Favorites saves the tab you are on, and Previous tab and Next tab step through the tabs you had in front lately, like Back and Forward. They work while a browser window with a sidebar is in front.",
           "cli": "betterlink sidebar settings set --saveTabShortcut cmd+d --recentBackShortcut ctrl+j"
+        },
+        {
+          "id": "sidebar-clean-link",
+          "revision": 1,
+          "title": "Copy a link without its trackers",
+          "body": "Right-click a tab and choose Copy Clean Link, or record a Copy clean link shortcut on the Sidebar page, to copy the tab's address without tracking parts such as utm_source, fbclid or a YouTube si. The rest of the address stays as it was, and a small note says how many it took off.",
+          "cli": "betterlink tabs copy-link"
         },
         {
           "id": "sidebar-order-keys",

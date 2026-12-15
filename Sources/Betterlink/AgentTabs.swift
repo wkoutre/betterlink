@@ -12,7 +12,7 @@ import TabSyncCore
 extension AgentCommand {
     static let tabCommands = [
         "tabs.list", "tabs.open", "tabs.close", "tabs.activate", "tabs.move", "tabs.mute",
-        "tabs.duplicate", "tabs.reload", "tabs.navigate", "tabs.new-window", "tabs.close-others", "tabs.close-below", "tabs.clear", "tabs.rename", "tabs.send", "tabs.find",
+        "tabs.duplicate", "tabs.reload", "tabs.navigate", "tabs.new-window", "tabs.close-others", "tabs.close-below", "tabs.clear", "tabs.rename", "tabs.send", "tabs.find", "tabs.copy-link",
         "tabs.save", "sidebar.folders.open", "sidebar.folders.close-tabs",
         "tabs.group", "tabs.ungroup", "tabs.group-set", "tabs.group-close", "tabs.group-save",
         "tabs.extension", "tabs.helper.list", "tabs.helper.set",
@@ -39,7 +39,7 @@ extension AgentCommand {
         do {
             let out = try tabCommand(command, input, hub, sessions, acks)
             // Give the host a moment to take the command before this process exits.
-            if !["tabs.list", "tabs.find", "tabs.save", "tabs.group-save", "tabs.group"].contains(command) { Thread.sleep(forTimeInterval: 0.3) }
+            if !["tabs.list", "tabs.find", "tabs.copy-link", "tabs.save", "tabs.group-save", "tabs.group"].contains(command) { Thread.sleep(forTimeInterval: 0.3) }
             return AgentResponseJSON.success(out)
         } catch let e as TabError {
             return AgentResponseJSON.failure(e.message)
@@ -524,6 +524,32 @@ extension AgentCommand {
                 if s.can(.closeMany) { hub.send(.close(list), to: s.socketPath) } else { for id in list { hub.send(.close(id), to: s.socketPath) } }
             }
             return ["closed": ids]
+        case "tabs.copy-link":
+            // The tab given, or the one in front in the focused window: its
+            // address without tracking parameters (`CleanLink`), on the
+            // clipboard unless print is true.
+            let url: String
+            if input["tab"] != nil, !(input["tab"] is NSNull) {
+                let (id, s, _) = try tab()
+                guard let t = s.store.orderedWindows.flatMap(\.tabs).first(where: { $0.id == id }) else {
+                    throw TabError(message: "No open tab \(id) (tabs list).")
+                }
+                url = t.url
+            } else {
+                guard let w = sessions.lazy.flatMap(\.store.orderedWindows).first(where: \.window.focused),
+                      let t = w.tabs.first(where: \.active) else {
+                    throw TabError(message: "No browser window is in front; give tab (tabs list).")
+                }
+                url = t.url
+            }
+            guard !url.isEmpty else { throw TabError(message: "That tab has no address yet.") }
+            let clean = CleanLink.clean(url)
+            let printOnly = input["print"] as? Bool ?? false
+            if !printOnly {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(clean.url, forType: .string)
+            }
+            return ["url": clean.url, "removed": clean.removed, "copied": !printOnly]
         case "tabs.activate":
             let (id, s, _) = try tab()
             hub.send(.activate(id), to: s.socketPath)
@@ -808,6 +834,8 @@ extension AgentCommand {
             // Undo and Redo in the sidebar with the browser in front: ⌃⌥Z and ⌃⌥⇧Z until changed.
             "undoShortcut": PickedShortcut.undo.load(d)?.display ?? "none",
             "redoShortcut": PickedShortcut.redo.load(d)?.display ?? "none",
+            // Copy Clean Link: the tab's address without tracking parameters. None until picked.
+            "copyCleanLinkShortcut": PickedShortcut.copyCleanLink.load(d)?.display ?? "none",
             // False: this macOS no longer says which browser window is which, and no window gets a sidebar.
             "canTellWindowsApart": AXWindow.numbersWindows,
             // False: betterlink can't read a window's corner radius on this Mac (its macOS wasn't checked,
@@ -910,7 +938,7 @@ extension AgentCommand {
         }
         if enabled == nil, shown == nil, take == nil, peek == nil, first == nil, reuse == nil, side == nil, width == nil, browsers == nil, toggle == nil, find == nil, favorites == nil,
            !pickedGiven {
-            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut, tabAboveShortcut, tabBelowShortcut, undoShortcut, redoShortcut.")
+            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut, tabAboveShortcut, tabBelowShortcut, undoShortcut, redoShortcut, copyCleanLinkShortcut.")
         }
         toggle?.save(d, key: "sidebar.shortcut")
         find?.save(d, key: "sidebar.findShortcut")
