@@ -569,10 +569,10 @@ struct SidebarView: View {
             }
             Spacer(minLength: 0)
             // Needs no Browser Profile, so it works before the window's is known.
-            Button { FindTabPanel.shared.show(over: sidebar.browserFrame) } label: { headerIcon("magnifyingglass") }
+            Button { CommandBarPanel.shared.show(over: sidebar.browserFrame) } label: { headerIcon("magnifyingglass") }
                 .buttonStyle(PressStyle())
-                .help("Find a Tab (\(SidebarController.shared.findShortcut.display))")
-                .accessibilityLabel("Find a Tab")
+                .help("Command Bar (\(SidebarController.shared.findShortcut.display))")
+                .accessibilityLabel("Command Bar")
             // No Sidebar Profile: nothing to make a folder in, so no + (a
             // disabled one looked like the others, PressStyle doesn't dim).
             if profile?.isNoProfile != true, missingProfile == nil {

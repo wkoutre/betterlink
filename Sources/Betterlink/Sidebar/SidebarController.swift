@@ -151,7 +151,7 @@ final class SidebarController: ObservableObject {
         hotKey.shortcut = shortcut
         // Over the attached browser window in front; with none in front, in
         // the middle of the screen with the pointer.
-        findHotKey.onPress = { [weak self] in FindTabPanel.shared.toggle(over: self?.front?.browserFrame) }
+        findHotKey.onPress = { [weak self] in CommandBarPanel.shared.toggle(over: self?.front?.browserFrame) }
         findHotKey.shortcut = findShortcut
         for (n, hk) in favoriteHotKeys.enumerated() { hk.onPress = { [weak self] in self?.visitFavorite(n) } }
         pickedHotKeys[.saveTab]?.onPress = { [weak self] in self?.saveFrontTab() }
@@ -173,6 +173,12 @@ final class SidebarController: ObservableObject {
                 for i in self.instances.values { i.restyle() }
                 self.updateFavoriteKeys()
             }
+        })
+        // `betterlink bar show`.
+        tokens.append(DistributedNotificationCenter.default().addObserver(
+            forName: AgentCommand.barNotice, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { CommandBarPanel.shared.show(over: self?.front?.browserFrame) }
         })
         // macOS posts this whenever any app's Accessibility permission changes.
         tokens.append(DistributedNotificationCenter.default().addObserver(
@@ -400,6 +406,43 @@ final class SidebarController: ObservableObject {
         guard enabled, let i = front, let f = favorites(of: i),
               let tab = f.match.window?.tabs.first(where: \.active), !tab.url.isEmpty else { NSSound.beep(); return }
         TabsModel.copyClean(i.current(tab).url)
+    }
+
+    /// Where the Command Bar opened: the browser window in front, its tab,
+    /// and its Sidebar Profile when it has a sidebar.
+    struct BarPlace {
+        var instance: SidebarInstance?
+        var session: BrowserSession
+        var windowId: Int?
+        var tab: BrowserTab?
+        var profile: SidebarProfile?
+        var match: SidebarLook.Match?
+    }
+
+    /// The window in front with its sidebar's Sidebar Profile; with no
+    /// sidebar there, the browser window the extension last reported focused.
+    func barPlace() -> BarPlace? {
+        if enabled, let i = front, let f = favorites(of: i) {
+            return BarPlace(instance: i, session: f.match.session, windowId: f.match.window?.id,
+                            tab: f.match.window?.tabs.first(where: \.active).map { i.current($0) },
+                            profile: f.profile.isNoProfile ? nil : f.profile, match: f.match)
+        }
+        for s in TabsModel.shared.sessions {
+            if let w = s.store.orderedWindows.first(where: \.window.focused) {
+                return BarPlace(session: s, windowId: w.window.id, tab: w.tabs.first(where: \.active))
+            }
+        }
+        return TabsModel.shared.sessions.first.map { BarPlace(session: $0) }
+    }
+
+    /// Add Tab to Favorites from the Command Bar, as the shortcut does.
+    func saveTab(_ tab: BrowserTab, in p: BarPlace) {
+        guard let i = p.instance, let profile = p.profile, let m = p.match, !profile.favoritesFull,
+              !m.links.claimed.contains(tab.id) else { NSSound.beep(); return }
+        let link = SidebarView.saved(i.current(tab), name: i.name(of: tab))
+        let lib = SidebarLibraryModel.shared
+        lib.change(profile: profile.id, undoable: true) { $0.addFavorite(link) }
+        if lib.library.allLinkIDs.contains(link.id) { SidebarHoldsModel.shared.hold(tab, for: link.id, in: m.session) }
     }
 
     /// Each Favorite's shortcut is registered while its Favorite exists in the

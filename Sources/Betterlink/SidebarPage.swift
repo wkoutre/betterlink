@@ -195,7 +195,7 @@ struct SidebarPage: View {
                     Button("Reset") { sidebar.shortcut = .sidebarDefault }
                 }
             }
-            ShortcutRow(label: "Find a tab", note: "Searches every open tab in the browsers the sidebar attaches to.",
+            ShortcutRow(label: "Command Bar", note: "Finds open tabs, saved links, browser pages and settings, and acts on the tab in front.",
                         problem: sidebar.findHotKeyProblem) {
                 ShortcutRecorder(shortcut: $sidebar.findShortcut)
                 if sidebar.findShortcut != .findTabDefault {

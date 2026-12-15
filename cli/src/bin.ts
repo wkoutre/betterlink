@@ -768,7 +768,7 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
     run: (c) => core('tabs.save', { tabs: tabList(c.args.tabs), ...c.options }),
   })
   .command('find', {
-    description: 'Find open tabs in every connected browser and profile by words from their title or address (the Find Tab panel); then tabs activate',
+    description: 'Find open tabs in every connected browser and profile by words from their title or address; then tabs activate (bar search also finds saved links and pages)',
     args: z.object({ query: z.string().describe('Words from the title or address, in any order') }),
     run: (c) => core('tabs.find', { query: c.args.query }),
   })
@@ -863,6 +863,20 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
       "Close the tab's window's tabs, as the sidebar's Clear does: the tab you are on, pinned tabs and saved links' tabs stay open",
     options: tabId,
     run: (c) => core('tabs.clear', c.options),
+  })
+
+const bar = Cli.create('bar', {
+  description: 'The Command Bar: one place to find open tabs, saved links, browser pages and betterlink settings, or act on the tab in front',
+})
+  .command('search', {
+    description: 'What the Command Bar finds for these words: open tabs, saved links, browser pages and betterlink pages, each with the command that does the same',
+    args: z.object({ query: z.string().describe('Words to look for, or an address') }),
+    options: z.object({ limit: z.number().int().min(1).max(100).optional().describe('Most results to list (20 when left out)') }),
+    run: (c) => core('bar.search', { query: c.args.query, ...c.options }),
+  })
+  .command('show', {
+    description: 'Open the Command Bar over the browser window in front, as its shortcut does',
+    run: () => core('bar.show', {}),
   })
 
 const sync = Cli.create('sync', {
@@ -1069,6 +1083,7 @@ export const cli = Cli.create('betterlink', {
   .command(analytics)
   .command(sidebar)
   .command(tabs)
+  .command(bar)
   .command(sync)
   .command(tour)
   .command(changelog)

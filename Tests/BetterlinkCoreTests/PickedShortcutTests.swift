@@ -85,7 +85,7 @@ struct PickedShortcutTests {
         #expect(p(nil) == nil)
         #expect(p(cmdD) == nil) // its own
         #expect(p(cmd1)?.contains("Favorite 1") == true)
-        #expect(p(.findTabDefault)?.contains("Find a Tab") == true)
+        #expect(p(.findTabDefault)?.contains("Command Bar") == true)
         #expect(p(.sidebarDefault)?.contains("Show and hide") == true)
         #expect(p(ctrlJ)?.contains("Previous Tab") == true)
     }
