@@ -20,7 +20,7 @@ import Testing
     /// never under the shortcuts.
     @Test func onFollowsTheOrderOfSettingItUp() {
         #expect(SidebarPagePlan(enabled: true).sections
-            == [.sidebar, .browsers, .tabs, .appearance, .shortcuts, .tabShortcuts, .imports])
+            == [.sidebar, .browsers, .tabs, .appearance, .shortcuts, .tabShortcuts, .shortcutNotes, .imports])
     }
 
     /// Off, the switch is all there is, whatever else is true of this Mac.

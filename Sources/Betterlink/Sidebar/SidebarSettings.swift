@@ -23,6 +23,8 @@ struct SidebarSettings: Equatable, Sendable {
     var favoriteShortcuts: FavoriteShortcuts
     /// Add Tab to Favorites, Previous Tab, Next Tab, Tab Above and Tab Below, where set.
     var picked: [PickedShortcut: Shortcut]
+    /// The note a sidebar shows when one of its shortcuts worked.
+    var toasts: ShortcutToasts
 
     static func load(_ d: UserDefaults) -> SidebarSettings {
         SidebarSettings(
@@ -36,6 +38,7 @@ struct SidebarSettings: Equatable, Sendable {
             shortcut: Shortcut.load(d, key: "sidebar.shortcut") ?? .sidebarDefault,
             findShortcut: Shortcut.load(d, key: "sidebar.findShortcut") ?? .findTabDefault,
             favoriteShortcuts: FavoriteShortcuts.load(d),
-            picked: PickedShortcut.loadAll(d))
+            picked: PickedShortcut.loadAll(d),
+            toasts: ShortcutToasts.load(d))
     }
 }

@@ -9,7 +9,7 @@ import TabSyncCore
 /// the switch is all there is: nothing else on the page does anything until
 /// it is on.
 struct SidebarPagePlan: Equatable {
-    enum Section: Hashable { case sidebar, browsers, tabs, appearance, shortcuts, tabShortcuts, imports }
+    enum Section: Hashable { case sidebar, browsers, tabs, appearance, shortcuts, tabShortcuts, shortcutNotes, imports }
     /// A row of the Sidebar section.
     enum Row: Hashable { case show, windowsWarning, accessibility, side, peekOnEdge }
 
@@ -25,7 +25,7 @@ struct SidebarPagePlan: Equatable {
             cornersNote = false
             return
         }
-        sections = [.sidebar, .browsers, .tabs, .appearance, .shortcuts, .tabShortcuts, .imports]
+        sections = [.sidebar, .browsers, .tabs, .appearance, .shortcuts, .tabShortcuts, .shortcutNotes, .imports]
         var rows: [Row] = [.show]
         if !canTellWindowsApart { rows.append(.windowsWarning) }
         if !trusted { rows.append(.accessibility) }
@@ -76,6 +76,7 @@ struct SidebarPage: View {
         case .appearance: appearance
         case .shortcuts: shortcuts
         case .tabShortcuts: tabShortcuts
+        case .shortcutNotes: ShortcutNotesSection(sidebar: sidebar)
         case .imports: SidebarImportSection()
         }
     }
@@ -286,6 +287,62 @@ private struct ShortcutRow<Controls: View>: View {
     }
 }
 
+/// The note a sidebar shows when one of its shortcuts worked: on or off for
+/// all, where it sits, and on or off for each shortcut (`ShortcutToasts`).
+private struct ShortcutNotesSection: View {
+    @ObservedObject var sidebar: SidebarController
+    @State private var each = false
+
+    var body: some View {
+        DSSection {
+            Toggle(isOn: $sidebar.toasts.on) {
+                CaptionedLabel("Show a note when a shortcut works",
+                               "A small note in the sidebar says what the shortcut did, such as Clean link copied, and the keys you pressed.")
+            }
+            if sidebar.toasts.on {
+                LabeledContent("Where") {
+                    Picker("Where", selection: $sidebar.toasts.position) {
+                        Text("Top").tag(ShortcutToasts.Position.top)
+                        Text("Bottom").tag(ShortcutToasts.Position.bottom)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                }
+                DisclosureGroup(isExpanded: $each) {
+                    ForEach(ShortcutToasts.kinds, id: \.self) { kind in
+                        Toggle(kind.label, isOn: sidebar.toastShown(kind))
+                            .font(DS.TextStyle.caption)
+                            .padding(.vertical, DS.Space.space1 / 2)
+                    }
+                } label: {
+                    DisclosureLabel("Which shortcuts show it", isExpanded: $each)
+                }
+                .font(DS.TextStyle.caption)
+            }
+        } header: {
+            Text("Shortcut notes")
+        } footer: {
+            Text("Show or hide the sidebar and the Command Bar need no note. A hidden sidebar shows none.")
+                .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// A disclosure group's title that opens and closes it when clicked, not
+/// only its arrow (a plain title takes no click on macOS).
+private struct DisclosureLabel: View {
+    let title: String
+    @Binding var isExpanded: Bool
+    init(_ title: String, isExpanded: Binding<Bool>) { self.title = title; _isExpanded = isExpanded }
+
+    var body: some View {
+        Button(title) { withAnimation(.easeOut(duration: 0.18)) { isExpanded.toggle() } }
+            .buttonStyle(.plain)
+    }
+}
+
 /// The Tabs extension on this Mac: its version, and its folder in Finder for
 /// dragging onto a browser's Extensions page.
 private struct ExtensionRow: View {
@@ -464,10 +521,12 @@ private struct FavoriteShortcutsRow: View {
                 .fixedSize()
                 .disabled(!pro.isPro)
             }
-            DisclosureGroup("A shortcut for each Favorite", isExpanded: $each) {
+            DisclosureGroup(isExpanded: $each) {
                 ForEach(0..<FavoriteShortcuts.count, id: \.self) { n in
                     slot(n)
                 }
+            } label: {
+                DisclosureLabel("A shortcut for each Favorite", isExpanded: $each)
             }
             .font(DS.TextStyle.caption)
         }

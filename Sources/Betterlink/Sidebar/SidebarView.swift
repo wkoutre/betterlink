@@ -356,6 +356,8 @@ struct SidebarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(alignment: sidebar.placedSide == .right ? .leading : .trailing) { ResizeHandle(sidebar: sidebar, edge: sidebar.edge) }
+        // A shortcut worked: a moment's note over the rows, never taking a click.
+        .overlay { ShortcutToastOverlay(model: sidebar.toast, compact: sidebar.compact) }
         // The drag is over, dropped or not: the New Tab field has the keyboard
         // again if it had it when the drag began.
         .onChange(of: dragging) { _, now in
@@ -3099,6 +3101,61 @@ private struct PairDragArea: NSViewRepresentable {
             // Where the press was: it can arrive late, the pointer already moving.
             sidebar.dragPair(from: window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation)
         }
+    }
+}
+
+/// The note that one of the sidebar's shortcuts worked (`ShortcutToasts`):
+/// a small capsule at the middle of the sidebar's top or bottom, saying what
+/// happened, to what, and the keys. Clicks go through it to the rows.
+struct ShortcutToastOverlay: View {
+    @ObservedObject var model: SidebarToast
+    /// Icons only: the keys alone fit.
+    var compact = false
+    @Environment(\.sidebarColors) private var pal
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if model.shown?.position == .bottom { Spacer(minLength: 0) }
+            if let shown = model.shown {
+                capsule(shown.toast)
+                    .id(shown.id)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: shown.position == .top ? -6 : 6)))
+            }
+            if model.shown?.position != .bottom { Spacer(minLength: 0) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeOut(duration: 0.18), value: model.shown?.id)
+        .allowsHitTesting(false)
+    }
+
+    private func capsule(_ t: ShortcutToast) -> some View {
+        HStack(spacing: DS.Space.space2) {
+            if !compact {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(t.title).font(DS.TextStyle.caption).fontWeight(.semibold).foregroundStyle(pal.text).lineLimit(1)
+                    if let detail = t.detail {
+                        Text(detail).font(DS.TextStyle.caption).foregroundStyle(pal.textSecondary).lineLimit(1)
+                    }
+                }
+            }
+            Text(t.keys)
+                .font(DS.TextStyle.caption).monospaced()
+                .foregroundStyle(pal.textSecondary)
+                .padding(.horizontal, DS.Space.space1)
+                .padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: DS.Radius.radiusSm, style: .continuous).fill(pal.hover))
+                .fixedSize()
+        }
+        .padding(.horizontal, compact ? DS.Space.space1 : DS.Space.space3)
+        .padding(.vertical, DS.Space.space2)
+        .background(.regularMaterial, in: Capsule(style: .continuous))
+        .overlay(Capsule(style: .continuous).strokeBorder(DS.Palette.border, lineWidth: 1))
+        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+        .padding(.horizontal, DS.Space.space2)
+        .padding(.vertical, DS.Space.space3)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(t.spoken)
     }
 }
 
