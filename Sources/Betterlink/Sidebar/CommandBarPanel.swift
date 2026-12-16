@@ -493,8 +493,8 @@ enum BetterlinkPages {
     static var entries: [CommandBar.Entry] {
         // The Log page shows only while it is turned on, on General.
         RootView.Page.allCases.filter { $0 != .log }.map {
-            CommandBar.Entry(id: "setting:" + $0.rawValue, kind: .setting, title: "\($0.title) Settings",
-                             detail: "betterlink", keywords: words[$0] ?? "")
+            CommandBar.Entry(id: "setting:" + $0.rawValue, kind: .setting, title: $0.title,
+                             detail: "betterlink", keywords: "settings " + (words[$0] ?? ""))
         }
     }
 

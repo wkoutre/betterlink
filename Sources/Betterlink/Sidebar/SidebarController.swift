@@ -177,8 +177,13 @@ final class SidebarController: ObservableObject {
         // `betterlink bar show`.
         tokens.append(DistributedNotificationCenter.default().addObserver(
             forName: AgentCommand.barNotice, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { CommandBarPanel.shared.show(over: self?.front?.browserFrame) }
+        ) { [weak self] note in
+            let token = note.object as? String
+            MainActor.assumeIsolated {
+                CommandBarPanel.shared.show(over: self?.front?.browserFrame)
+                DistributedNotificationCenter.default().postNotificationName(
+                    AgentCommand.barShownNotice, object: token, userInfo: nil, deliverImmediately: true)
+            }
         })
         // macOS posts this whenever any app's Accessibility permission changes.
         tokens.append(DistributedNotificationCenter.default().addObserver(

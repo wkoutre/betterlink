@@ -57,15 +57,22 @@ extension AgentCommand {
 
     /// Tells the running app to open the Command Bar over the browser window in front.
     static let barNotice = Notification.Name("com.wkoutre.betterlink.bar.show")
+    /// The app's answer to `barNotice`, with the same object, once the bar shows.
+    static let barShownNotice = Notification.Name("com.wkoutre.betterlink.bar.shown")
 
     /// `bar show`: the Command Bar, as its shortcut opens it.
     static func barShow() -> Data {
-        let me = ProcessInfo.processInfo.processIdentifier
-        guard NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
-            .contains(where: { $0.processIdentifier != me }) else {
-            return AgentResponseJSON.failure("betterlink isn't running; open it first (open -a betterlink).")
-        }
-        DistributedNotificationCenter.default().postNotificationName(barNotice, object: nil, userInfo: nil, deliverImmediately: true)
+        // Only the running app answers (`barShownNotice`); a process that merely
+        // shares its bundle id, such as another betterlink command, never does.
+        let center = DistributedNotificationCenter.default()
+        let token = UUID().uuidString
+        let answered = OSAllocatedUnfairLock(initialState: false)
+        let observer = center.addObserver(forName: barShownNotice, object: token, queue: nil) { _ in answered.withLock { $0 = true } }
+        defer { center.removeObserver(observer) }
+        center.postNotificationName(barNotice, object: token, userInfo: nil, deliverImmediately: true)
+        let deadline = Date().addingTimeInterval(2)
+        while !answered.withLock({ $0 }) && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+        guard answered.withLock({ $0 }) else { return AgentResponseJSON.failure("betterlink isn't running; open it first (open -a betterlink).") }
         return AgentResponseJSON.success(["shown": true])
     }
 
@@ -114,7 +121,7 @@ extension AgentCommand {
             case .tab: out["cli"] = tabCLI[e.id] ?? NSNull()
             case .saved: out["url"] = links[e.id] ?? ""; out["cli"] = "betterlink tabs open " + shellQuoted(links[e.id] ?? "")
             case .browserPage, .open, .search:
-                out["cli"] = "betterlink tabs open " + shellQuoted(e.detail)
+                out["cli"] = "betterlink tabs open " + shellQuoted(TabsModel.normalize(e.detail))
             case .setting: out["page"] = String(e.id.dropFirst("setting:".count)); out["cli"] = NSNull()
             case .action: out["cli"] = NSNull()
             }
@@ -494,6 +501,18 @@ extension AgentCommand {
         return s
     }
 
+    /// tabs open: a web address, or one of the browser's own pages
+    /// (chrome://settings, about:blank), as the Command Bar opens them.
+    private static func openableURL(_ input: [String: Any]) throws -> String {
+        if let s = (input["url"] as? String)?.trimmingCharacters(in: .whitespaces), let u = URL(string: s),
+           let scheme = u.scheme?.lowercased(), (scheme == "chrome" && u.host != nil) || scheme == "about" {
+            return s
+        }
+        do { return try webURL(input) } catch {
+            throw TabError(message: "Give url: a full http or https address, or a browser page such as chrome://settings.")
+        }
+    }
+
     /// The session and window holding tab `id`. Two browsers can each have a
     /// tab with the same id: then `browser` (a name or bundle id) says which.
     private static func find(_ id: Int, in sessions: [BrowserSession], browser: String? = nil) throws -> (BrowserSession, Int) {
@@ -577,7 +596,7 @@ extension AgentCommand {
             let labels = profileLabels(sessions)
             return ["browsers": sessions.map { describe($0, label: labels[$0.id] ?? $0.browser) }]
         case "tabs.open":
-            let url = try webURL(input)
+            let url = try openableURL(input)
             let windowId = try int(input, "window")
             let browser = input["browser"] as? String
             let s = try windowId.map { w in
