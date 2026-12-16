@@ -1,8 +1,7 @@
 import Foundation
 
-/// A keyboard shortcut the user picked: a key with Control (see `isValid`),
-/// never one of the browser's own Control shortcuts. Stored per Mac, like the
-/// menu bar icon.
+/// A keyboard shortcut the user picked: a key with Command or Control (see
+/// `isValid`). Stored per Mac, like the menu bar icon.
 public struct Shortcut: Codable, Equatable, Sendable {
     /// The macOS virtual key code (kVK_*).
     public var keyCode: UInt32
@@ -22,12 +21,54 @@ public struct Shortcut: Codable, Equatable, Sendable {
     /// Control-Option-F (kVK_ANSI_F is 3): the Find Tab panel.
     public static let findTabDefault = Shortcut(keyCode: 3, modifiers: control | option, key: "F")
 
-    /// Usable as a system-wide shortcut: a key with Control. Without Control
-    /// it would take something else while the browser is in front: Command
-    /// combinations are the browser's own (⌘T, ⌥⌘I for DevTools), and Option
-    /// combinations type characters (⌥S types ß).
+    /// Usable as a sidebar shortcut: a key with Command or Control. Every
+    /// sidebar shortcut is registered only while an attached browser window is
+    /// in front (`SidebarController.updateHotKey`), so one that is also the
+    /// browser's or every app's (⌘K, ⌘C, ⌃⇥) is a choice a person may make:
+    /// it does betterlink's thing there instead, and `takeover(does:)` says so
+    /// (Nick, 2026-12-16: "if that's what I want, then that's what I want").
+    /// What can't work stays refused: macOS 15 and later refuse a hot key held
+    /// with only Option or Shift (`RegisterEventHotKey` fails), and a bare key
+    /// would take a letter from every text field in the browser.
     public var isValid: Bool {
-        !key.isEmpty && modifiers & Self.control != 0 && !isBrowserShortcut
+        !key.isEmpty && modifiers & (Self.command | Self.control) != 0
+    }
+
+    /// What the keys do in every app or in the browser when betterlink
+    /// doesn't take them ("Copy", "the browser's next tab"), or nil when they
+    /// aren't a well-known shortcut.
+    public var usualUse: String? {
+        if isBrowserShortcut {
+            if keyCode == 3 { return "Enter Full Screen" }
+            if modifiers & Self.command != 0 { return "the browser's tab group shortcut" }
+            return modifiers & Self.shift != 0 || keyCode == 116 ? "the browser's previous tab or move tab" : "the browser's next tab"
+        }
+        let plain = modifiers == Self.command, shifted = modifiers == Self.command | Self.shift
+        if shifted {
+            let names: [UInt32: String] = [6: "Redo", 17: "Reopen Closed Tab", 45: "New Incognito or Private Window", 2: "Bookmark All Tabs"]
+            return names[keyCode]
+        }
+        guard plain else { return nil }
+        let names: [UInt32: String] = [
+            12: "Quit", 13: "Close Tab", 4: "Hide", 46: "Minimize", 8: "Copy", 9: "Paste", 7: "Cut", 0: "Select All",
+            6: "Undo", 43: "Settings", 17: "New Tab", 45: "New Window", 37: "Open Location", 15: "Reload",
+            3: "Find", 2: "Bookmark", 35: "Print", 1: "Save Page", 31: "Open File", 5: "Find Next",
+        ]
+        if let n = names[keyCode] { return n }
+        if let i = FavoriteShortcuts.digitCodes.firstIndex(of: keyCode) { return i == 8 ? "the browser's last tab" : "the browser's tab \(i + 1)" }
+        return nil
+    }
+
+    /// A gentle note, never a refusal, for keys that the browser or every app
+    /// uses: what pressing them does while a browser window with a sidebar is
+    /// in front, where betterlink's hot key comes first. `does` names the
+    /// sidebar shortcut ("Copy Clean Link"). Nil for keys nobody else uses
+    /// (Control without Command, outside `isBrowserShortcut`).
+    public func takeover(does: String) -> String? {
+        let front = "While a browser window with a sidebar is in front"
+        if let use = usualUse { return "\(front), \(display) is \(does), not \(use)." }
+        guard modifiers & Self.command != 0 else { return nil }
+        return "\(front), \(display) is \(does), even where the browser or a page uses it."
     }
 
     /// The Control shortcuts browsers define themselves. Chromium spreads them
@@ -68,8 +109,8 @@ public struct Shortcut: Codable, Equatable, Sendable {
     }
 
     /// Reads a shortcut as a person or an agent writes it: "ctrl+opt+f",
-    /// "control+shift+1", or the menu glyphs "⌃⌥F". Nil for anything else or
-    /// a shortcut that isn't `isValid`. Letters, digits, Space and the arrows
+    /// "cmd+k", or the menu glyphs "⌃⌥F". Nil for anything else or a
+    /// shortcut that isn't `isValid`. Letters, digits, Space and the arrows
     /// ("up" or "↑") only.
     public static func parse(_ text: String) -> Shortcut? {
         parseAny(text).flatMap { $0.isValid ? $0 : nil }
@@ -80,8 +121,7 @@ public struct Shortcut: Codable, Equatable, Sendable {
     static let modifierNames: [String: UInt32] = ["ctrl": control, "control": control, "opt": option, "option": option,
                                                   "alt": option, "shift": shift, "cmd": command, "command": command]
 
-    /// As `parse`, without asking `isValid`: for shortcuts with rules of
-    /// their own (`canVisitFavorite`).
+    /// As `parse`, without asking `isValid`.
     public static func parseAny(_ text: String) -> Shortcut? {
         let glyphs = modifierGlyphs, names = modifierNames
         var mods: UInt32 = 0

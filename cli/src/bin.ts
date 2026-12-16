@@ -478,8 +478,8 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         'a link from another app whose page is already open in the profile it goes to switches to that tab (needs the Tabs extension there; off by default)',
       ).optional(),
       browsers: z.string().optional().describe('Browsers it attaches to, comma separated names or bundle ids'),
-      shortcut: z.string().optional().describe('The show/hide shortcut, Control with a key: "ctrl+opt+s" or "⌃⌥S"'),
-      findShortcut: z.string().optional().describe('The Find a Tab shortcut, Control with a key: "ctrl+opt+f" or "⌃⌥F"'),
+      shortcut: z.string().optional().describe('The show/hide shortcut, Command or Control with a key: "ctrl+opt+s", "cmd+shift+s" or "⌃⌥S"'),
+      findShortcut: z.string().optional().describe('The Command Bar shortcut, Command or Control with a key: "ctrl+opt+f", "cmd+k" or "⌃⌥F"'),
       favoriteShortcuts: z
         .string()
         .optional()

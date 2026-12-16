@@ -14,18 +14,12 @@ struct FavoriteShortcutsTests {
         #expect(FavoriteShortcuts.off.digitModifiers == nil)
     }
 
-    @Test func commandShortcutsAreAllowedButNotTheOnesEveryAppNeeds() {
-        #expect(Shortcut(keyCode: 18, modifiers: Shortcut.command, key: "1").canVisitFavorite)
-        #expect(Shortcut(keyCode: 18, modifiers: Shortcut.control | Shortcut.option, key: "1").canVisitFavorite)
-        #expect(Shortcut(keyCode: 17, modifiers: Shortcut.command, key: "T").canVisitFavorite)
-        #expect(!Shortcut(keyCode: 12, modifiers: Shortcut.command, key: "Q").canVisitFavorite)
-        #expect(!Shortcut(keyCode: 13, modifiers: Shortcut.command, key: "W").canVisitFavorite)
-        #expect(!Shortcut(keyCode: 6, modifiers: Shortcut.command | Shortcut.shift, key: "Z").canVisitFavorite)
-        #expect(!Shortcut(keyCode: 18, modifiers: Shortcut.option, key: "1").canVisitFavorite)
-        #expect(!Shortcut(keyCode: 18, modifiers: Shortcut.shift, key: "1").canVisitFavorite)
-        #expect(!Shortcut(keyCode: 48, modifiers: Shortcut.control, key: "⇥").canVisitFavorite)
-        // ⌥⌘W is not quit or close: allowed.
-        #expect(Shortcut(keyCode: 13, modifiers: Shortcut.command | Shortcut.option, key: "W").canVisitFavorite)
+    @Test func anyCommandOrControlShortcutCanVisitAFavorite() {
+        var s = FavoriteShortcuts.off
+        #expect(s.set(0, Shortcut(keyCode: 12, modifiers: Shortcut.command, key: "Q")))
+        #expect(s.set(1, Shortcut(keyCode: 48, modifiers: Shortcut.control, key: "⇥")))
+        #expect(!s.set(2, Shortcut(keyCode: 18, modifiers: Shortcut.option, key: "1")))
+        #expect(!s.set(2, Shortcut(keyCode: 18, modifiers: Shortcut.shift, key: "1")))
     }
 
     @Test func onlyFavoritesThatExistInTheWindowInFrontAreRegistered() {
@@ -63,9 +57,9 @@ struct FavoriteShortcutsTests {
         #expect(FavoriteShortcuts.parse("⌃⌥")?.displays.first == "⌃⌥1")
         let list = FavoriteShortcuts.parse("cmd+1, none, ctrl+opt+k")
         #expect(list?.displays == ["⌘1", "none", "⌃⌥K"] + Array(repeating: "none", count: 6))
-        // Option alone types characters; Q is quit; a key twice; ten of them.
+        // Option alone types characters; a key twice; ten of them. ⌘Q is allowed.
         #expect(FavoriteShortcuts.parse("opt") == nil)
-        #expect(FavoriteShortcuts.parse("cmd+q") == nil)
+        #expect(FavoriteShortcuts.parse("cmd+q")?.displays.first == "⌘Q")
         #expect(FavoriteShortcuts.parse("cmd+1,cmd+1") == nil)
         #expect(FavoriteShortcuts.parse(Array(repeating: "none", count: 10).joined(separator: ",")) == nil)
         #expect(FavoriteShortcuts.parse("banana") == nil)

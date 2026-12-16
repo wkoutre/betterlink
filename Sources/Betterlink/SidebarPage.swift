@@ -189,14 +189,14 @@ struct SidebarPage: View {
     private var shortcuts: some View {
         DSSection {
             ShortcutRow(label: "Show or hide the sidebar", note: "The sidebar of the window in front.",
-                        problem: sidebar.hotKeyProblem) {
+                        problem: sidebar.hotKeyProblem, notice: sidebar.shortcut.takeover(does: "Show or Hide the Sidebar")) {
                 ShortcutRecorder(shortcut: $sidebar.shortcut)
                 if sidebar.shortcut != .sidebarDefault {
                     Button("Reset") { sidebar.shortcut = .sidebarDefault }
                 }
             }
             ShortcutRow(label: "Command Bar", note: "Finds open tabs, saved links, browser pages and settings, and acts on the tab in front.",
-                        problem: sidebar.findHotKeyProblem) {
+                        problem: sidebar.findHotKeyProblem, notice: sidebar.findShortcut.takeover(does: "Command Bar")) {
                 ShortcutRecorder(shortcut: $sidebar.findShortcut)
                 if sidebar.findShortcut != .findTabDefault {
                     Button("Reset") { sidebar.findShortcut = .findTabDefault }
@@ -263,6 +263,9 @@ private struct ShortcutRow<Controls: View>: View {
     let label: String
     let note: String
     var problem: String? = nil
+    /// A gentle note that never stops the shortcut, such as keys it takes
+    /// from the browser (`Shortcut.takeover`).
+    var notice: String? = nil
     @ViewBuilder let controls: Controls
 
     var body: some View {
@@ -274,6 +277,9 @@ private struct ShortcutRow<Controls: View>: View {
             }
             if let problem {
                 Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let notice {
+                Text(notice).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -410,7 +416,8 @@ private struct PickedShortcutRow: View {
     let note: String
 
     var body: some View {
-        ShortcutRow(label: label, note: note, problem: sidebar.pickedProblems[which]) {
+        ShortcutRow(label: label, note: note, problem: sidebar.pickedProblems[which],
+                    notice: sidebar.picked[which]?.takeover(does: which.does)) {
             KeyRecorder(current: sidebar.picked[which], prompt: "Use Command or Control with a key. Esc cancels.",
                         check: check) { sidebar.picked[which] = $0 }
             if sidebar.picked[which] != nil {
@@ -426,11 +433,7 @@ private struct PickedShortcutRow: View {
 
     /// Why `s` can't be the shortcut, or nil.
     private func check(_ s: Shortcut) -> String? {
-        if !s.canVisitFavorite {
-            return s.modifiers & (Shortcut.command | Shortcut.control) == 0
-                ? "Add Command or Control: without one, the shortcut would type a character."
-                : "Every app needs that one. Pick another."
-        }
+        if let refused = s.refusal { return refused }
         return which.problem(s, toggle: sidebar.shortcut, find: sidebar.findShortcut, favorites: sidebar.favoriteShortcuts,
                              picked: sidebar.picked)
     }
@@ -478,22 +481,33 @@ private struct FavoriteShortcutsRow: View {
 
     private func slot(_ n: Int) -> some View {
         let current = sidebar.favoriteShortcuts[n]
-        return HStack {
-            Text(Self.ordinal(n)).font(DS.TextStyle.caption)
-            Spacer()
-            KeyRecorder(current: current, prompt: "Use Command or Control with a key. Esc cancels.", check: { check($0, slot: n) }) {
+        // The digits are the point of these keys (⌘1 instead of the first
+        // tab), so only other well-known keys get the note.
+        let notice = current.flatMap { FavoriteShortcuts.digitCodes.contains($0.keyCode) ? nil : $0.takeover(does: "Favorite \(n + 1)") }
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack { slotControls(n, current) }
+            if let notice {
+                Text(notice).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private func slotControls(_ n: Int, _ current: Shortcut?) -> some View {
+        Text(Self.ordinal(n)).font(DS.TextStyle.caption)
+        Spacer()
+        KeyRecorder(current: current, prompt: "Use Command or Control with a key. Esc cancels.", check: { check($0, slot: n) }) {
+            var s = sidebar.favoriteShortcuts
+            s.set(n, $0)
+            sidebar.favoriteShortcuts = s
+        }
+        if current != nil {
+            Button("Clear") {
                 var s = sidebar.favoriteShortcuts
-                s.set(n, $0)
+                s.set(n, nil)
                 sidebar.favoriteShortcuts = s
             }
-            if current != nil {
-                Button("Clear") {
-                    var s = sidebar.favoriteShortcuts
-                    s.set(n, nil)
-                    sidebar.favoriteShortcuts = s
-                }
-                .accessibilityLabel("Clear the \(Self.ordinal(n)) Favorite's shortcut")
-            }
+            .accessibilityLabel("Clear the \(Self.ordinal(n)) Favorite's shortcut")
         }
     }
 
@@ -503,11 +517,7 @@ private struct FavoriteShortcutsRow: View {
 
     /// Why `s` can't be the shortcut of Favorite `slot`, or nil.
     private func check(_ s: Shortcut, slot: Int) -> String? {
-        if !s.canVisitFavorite {
-            return s.modifiers & (Shortcut.command | Shortcut.control) == 0
-                ? "Add Command or Control: without one, the shortcut would type a character."
-                : "Every app needs that one. Pick another."
-        }
+        if let refused = s.refusal { return refused }
         if s == sidebar.shortcut || s == sidebar.findShortcut { return "Another sidebar shortcut has that one." }
         if let other = (0..<FavoriteShortcuts.count).first(where: { $0 != slot && sidebar.favoriteShortcuts[$0] == s }) {
             return "The \(Self.ordinal(other).lowercased()) has that one."
@@ -526,17 +536,23 @@ extension FavoriteShortcuts {
     }
 }
 
-/// Click, then press the new shortcut. Escape cancels. It needs Control and
-/// must not be one of the browser's own (Shortcut.isValid).
+/// Click, then press the new shortcut. Escape cancels. It needs Command or
+/// Control (Shortcut.isValid).
 private struct ShortcutRecorder: View {
     @Binding var shortcut: Shortcut
 
     var body: some View {
-        KeyRecorder(current: shortcut, prompt: "Use Control with a key (and Option or Shift if you like). Esc cancels.", check: { s in
-            if s.isValid { return nil }
-            return s.isBrowserShortcut ? "That one is the browser's own. Pick another."
-                : "Add Control: without it, the shortcut would take one of the browser's or type a character."
-        }) { shortcut = $0 }
+        KeyRecorder(current: shortcut, prompt: "Use Command or Control with a key. Esc cancels.",
+                    check: { $0.refusal }) { shortcut = $0 }
+    }
+}
+
+extension Shortcut {
+    /// Why the recorder can't take these keys, or nil (`isValid`).
+    var refusal: String? {
+        if isValid { return nil }
+        return key.isEmpty ? "That key can't be a shortcut. Pick another."
+            : "Add Command or Control: macOS refuses a shortcut with only Option or Shift, and a key alone would type a character."
     }
 }
 

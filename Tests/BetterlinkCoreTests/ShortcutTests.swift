@@ -13,28 +13,48 @@ struct ShortcutTests {
         #expect(s.display == "⌃⌥⇧⌘A")
     }
 
-    @Test func shiftAloneNoKeyOrTheBrowsersCommandShortcutsAreRefused() {
+    /// Only what can't work is refused: Option or Shift alone (macOS 15 and
+    /// later refuse such a hot key) and a key alone (it would type).
+    @Test func onlyOptionOrShiftAloneAKeyAloneOrNoKeyAreRefused() {
         #expect(!Shortcut(keyCode: 0, modifiers: Shortcut.shift, key: "A").isValid)
+        #expect(!Shortcut(keyCode: 1, modifiers: Shortcut.option, key: "S").isValid)
+        #expect(!Shortcut(keyCode: 1, modifiers: Shortcut.option | Shortcut.shift, key: "S").isValid)
         #expect(!Shortcut(keyCode: 0, modifiers: 0, key: "A").isValid)
         #expect(!Shortcut(keyCode: 0, modifiers: Shortcut.control, key: "").isValid)
-        // ⌘T and ⇧⌘T are the browser's own (review F4).
-        #expect(!Shortcut(keyCode: 17, modifiers: Shortcut.command, key: "T").isValid)
-        #expect(!Shortcut(keyCode: 17, modifiers: Shortcut.command | Shortcut.shift, key: "T").isValid)
-        // ⌥⌘I is the browser's DevTools and ⌥S types ß (review round 2).
-        #expect(!Shortcut(keyCode: 34, modifiers: Shortcut.command | Shortcut.option, key: "I").isValid)
-        #expect(!Shortcut(keyCode: 1, modifiers: Shortcut.option, key: "S").isValid)
         #expect(Shortcut(keyCode: 1, modifiers: Shortcut.control | Shortcut.shift, key: "S").isValid)
     }
 
-    @Test func theBrowsersOwnControlShortcutsAreRefused() {
-        #expect(!Shortcut(keyCode: 121, modifiers: Shortcut.control, key: "⇟").isValid) // next tab
-        #expect(!Shortcut(keyCode: 116, modifiers: Shortcut.control | Shortcut.shift, key: "⇞").isValid) // move tab
-        #expect(!Shortcut(keyCode: 13, modifiers: Shortcut.control | Shortcut.command, key: "W").isValid) // tab group
-        #expect(!Shortcut(keyCode: 48, modifiers: Shortcut.control, key: "⇥").isValid) // next tab, Chrome and Safari
-        #expect(!Shortcut(keyCode: 48, modifiers: Shortcut.control | Shortcut.shift, key: "⇥").isValid) // previous tab
-        #expect(!Shortcut(keyCode: 3, modifiers: Shortcut.control | Shortcut.command, key: "F").isValid) // full screen
-        #expect(Shortcut(keyCode: 13, modifiers: Shortcut.control | Shortcut.option, key: "W").isValid)
-        #expect(Shortcut.sidebarDefault.isValid)
+    /// Nick, 2026-12-16: "if that's what I want, then that's what I want".
+    /// Command shortcuts, the browser's and every app's too, can be picked.
+    @Test func commandShortcutsAndTheBrowsersOwnAreAllowed() {
+        #expect(Shortcut(keyCode: 40, modifiers: Shortcut.command, key: "K").isValid)
+        #expect(Shortcut(keyCode: 17, modifiers: Shortcut.command, key: "T").isValid)
+        #expect(Shortcut(keyCode: 34, modifiers: Shortcut.command | Shortcut.option, key: "I").isValid)
+        #expect(Shortcut(keyCode: 12, modifiers: Shortcut.command, key: "Q").isValid)
+        #expect(Shortcut(keyCode: 8, modifiers: Shortcut.command, key: "C").isValid)
+        #expect(Shortcut(keyCode: 6, modifiers: Shortcut.command | Shortcut.shift, key: "Z").isValid)
+        #expect(Shortcut(keyCode: 48, modifiers: Shortcut.control, key: "⇥").isValid)
+        #expect(Shortcut(keyCode: 3, modifiers: Shortcut.control | Shortcut.command, key: "F").isValid)
+    }
+
+    @Test func keysOthersUseGetANoteNamingWhatTheyReplace() {
+        let front = "While a browser window with a sidebar is in front"
+        #expect(Shortcut(keyCode: 8, modifiers: Shortcut.command, key: "C").takeover(does: "Copy Clean Link")
+                == "\(front), ⌘C is Copy Clean Link, not Copy.")
+        #expect(Shortcut(keyCode: 12, modifiers: Shortcut.command, key: "Q").usualUse == "Quit")
+        #expect(Shortcut(keyCode: 6, modifiers: Shortcut.command | Shortcut.shift, key: "Z").usualUse == "Redo")
+        #expect(Shortcut(keyCode: 19, modifiers: Shortcut.command, key: "2").usualUse == "the browser's tab 2")
+        #expect(Shortcut(keyCode: 25, modifiers: Shortcut.command, key: "9").usualUse == "the browser's last tab")
+        #expect(Shortcut(keyCode: 48, modifiers: Shortcut.control, key: "⇥").usualUse == "the browser's next tab")
+        #expect(Shortcut(keyCode: 3, modifiers: Shortcut.control | Shortcut.command, key: "F").usualUse == "Enter Full Screen")
+        // Any other Command key may be the browser's or a page's.
+        #expect(Shortcut(keyCode: 40, modifiers: Shortcut.command, key: "K").takeover(does: "Command Bar")
+                == "\(front), ⌘K is Command Bar, even where the browser or a page uses it.")
+        // Control keys nobody else uses get no note, the defaults included.
+        #expect(Shortcut.sidebarDefault.takeover(does: "x") == nil)
+        #expect(Shortcut.findTabDefault.takeover(does: "x") == nil)
+        #expect(PickedShortcut.undo.standard?.takeover(does: "x") == nil)
+        #expect(Shortcut(keyCode: 1, modifiers: Shortcut.control, key: "S").takeover(does: "x") == nil)
     }
 
     @Test func specialKeysGetReadableLabels() {
@@ -61,11 +81,13 @@ struct ShortcutTests {
         #expect(Shortcut.parse("⌃⌥S") == .sidebarDefault)
         #expect(Shortcut.parse("ctrl+shift+1")?.display == "⌃⇧1")
         #expect(Shortcut.parse("ctrl+space")?.display == "⌃Space")
+        #expect(Shortcut.parse("cmd+k")?.display == "⌘K")
+        #expect(Shortcut.parse("⇧⌘S")?.display == "⇧⌘S")
     }
 
     @Test func parseRefusesWhatCantBeAShortcut() {
-        #expect(Shortcut.parse("opt+f") == nil)          // no Control
-        #expect(Shortcut.parse("ctrl+cmd+f") == nil)     // the browser's full screen
+        #expect(Shortcut.parse("opt+f") == nil)          // no Command or Control
+        #expect(Shortcut.parse("shift+f") == nil)
         #expect(Shortcut.parse("ctrl+hyper+f") == nil)   // unknown modifier
         #expect(Shortcut.parse("ctrl+f13") == nil)       // unknown key
         #expect(Shortcut.parse("f") == nil)
