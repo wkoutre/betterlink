@@ -103,7 +103,7 @@ extension AgentCommand {
             for w in s.store.orderedWindows {
                 for t in w.tabs {
                     let id = s.socketPath + "|" + String(t.id)
-                    entries.append(.init(id: id, kind: .tab, title: t.title.isEmpty ? TabSearch.shown(t.url) : t.title, detail: TabSearch.shown(t.url)))
+                    entries.append(.init(id: id, kind: .tab, title: t.title.isEmpty ? TabSearch.shown(t.url) : t.title, detail: TabSearch.shown(t.url), url: t.url))
                     tabCLI[id] = "betterlink tabs activate --tab \(t.id)" + (sessions.count > 1 ? " --browser \(shellQuoted(s.browser))" : "")
                 }
             }
@@ -173,15 +173,7 @@ extension AgentCommand {
             browser == nil || s.browser.lowercased() == browser!.lowercased()
                 || Browser.known.first(where: { $0.name == s.browser })?.bundleId.lowercased() == browser!.lowercased()
         }
-        for s in pool {
-            if let w = s.store.orderedWindows.first(where: \.window.focused) {
-                return .init(session: s, windowId: w.window.id, tab: w.tabs.first(where: \.active))
-            }
-        }
-        return pool.first.map { s in
-            let w = s.store.orderedWindows.first
-            return .init(session: s, windowId: w?.window.id, tab: w?.tabs.first(where: \.active))
-        }
+        return CommandBarActions.front(pool, frontPid: NSWorkspace.shared.frontmostApplication.map { Int($0.processIdentifier) })
     }
 
     /// `bar run`: what picking a Command Bar action does, on the tab given or
@@ -230,9 +222,12 @@ extension AgentCommand {
             if !place.session.can(act: need) { return AgentResponseJSON.failure(update) }
         } else if !CommandBarActions.opensPage(id), !id.hasPrefix("do:"), !id.hasPrefix("group.to/"), id != "group.new",
                   !barOffers(barContext(place)).contains(id) {
-            let known = barOffers(barFullContext).contains(id)
-            return AgentResponseJSON.failure(known ? (place.tab == nil ? "No tab in front; give tab (tabs list)." : "\(id) can't run on this tab here. " + update)
-                                                   : "No Command Bar action \(id) (bar search lists them).")
+            guard barOffers(barFullContext).contains(id) else { return AgentResponseJSON.failure("No Command Bar action \(id) (bar search lists them).") }
+            if place.tab == nil { return AgentResponseJSON.failure("No tab in front; give tab (tabs list).") }
+            // Offered with every action the extension can run: only its version stands in the way.
+            var newer = barContext(place)
+            newer.acts = barFullContext.acts; newer.ops = barFullContext.ops
+            return AgentResponseJSON.failure(barOffers(newer).contains(id) ? update : "\(id) can't run on this tab.")
         }
         if id.hasPrefix("do:"), input["confirm"] as? Bool != true {
             return AgentResponseJSON.failure("\(id) deletes something or changes a setting. Add confirm to do it.")

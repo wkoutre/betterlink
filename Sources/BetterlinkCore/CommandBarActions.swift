@@ -43,6 +43,31 @@ public enum CommandBarActions {
         var window: TabStore.WindowEntry? { windowId.flatMap { session.store.entry($0) } }
     }
 
+    /// Where the bar acts when no sidebar says: the browser app in front
+    /// (`frontPid`) first, in the window its extension calls focused. When no
+    /// window is (Dia at times reports every window unfocused while it is in
+    /// front, MAC-MINI-16 2026-12-16), its one normal window, if that is the
+    /// only one it has. With several and none focused there is no window:
+    /// tab actions aren't offered rather than run on a guessed window.
+    public static func front(_ sessions: [BrowserSession], frontPid: Int?) -> Place? {
+        func at(_ s: BrowserSession, _ w: TabStore.WindowEntry) -> Place { Place(session: s, windowId: w.window.id, tab: w.tabs.first(where: \.active)) }
+        let inFront = sessions.filter { frontPid != nil && $0.browserPid == frontPid }
+        func focused(_ pool: [BrowserSession]) -> Place? {
+            for s in pool {
+                if let w = s.store.orderedWindows.first(where: \.window.focused) { return at(s, w) }
+            }
+            return nil
+        }
+        if let p = focused(inFront) { return p }
+        if !inFront.isEmpty {
+            let normal = inFront.map { s in (s, s.store.orderedWindows.filter(\.window.isNormal)) }.filter { !$0.1.isEmpty }
+            if normal.count == 1, normal[0].1.count == 1 { return at(normal[0].0, normal[0].1[0]) }
+            return Place(session: inFront[0])
+        }
+        if let p = focused(sessions) { return p }
+        return sessions.first.map { Place(session: $0) }
+    }
+
     /// What happens to the bar after an action.
     public enum Outcome: Equatable, Sendable {
         /// Done: the bar closes.

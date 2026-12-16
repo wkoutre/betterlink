@@ -432,12 +432,11 @@ final class SidebarController: ObservableObject {
                             tab: f.match.window?.tabs.first(where: \.active).map { i.current($0) },
                             profile: f.profile.isNoProfile ? nil : f.profile, match: f.match)
         }
-        for s in TabsModel.shared.sessions {
-            if let w = s.store.orderedWindows.first(where: \.window.focused) {
-                return BarPlace(session: s, windowId: w.window.id, tab: w.tabs.first(where: \.active))
-            }
+        // No sidebar to say: the browser app in front, its focused or only window.
+        let pid = NSWorkspace.shared.frontmostApplication.map { Int($0.processIdentifier) }
+        return CommandBarActions.front(TabsModel.shared.sessions, frontPid: pid).map {
+            BarPlace(session: $0.session, windowId: $0.windowId, tab: $0.tab)
         }
-        return TabsModel.shared.sessions.first.map { BarPlace(session: $0) }
     }
 
     /// Add Tab to Favorites from the Command Bar, as the shortcut does.

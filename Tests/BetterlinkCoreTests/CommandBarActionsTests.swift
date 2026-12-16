@@ -81,6 +81,32 @@ struct CommandBarActionsTests {
         #expect(CommandBarActions.requiredAct("tab.pin") == nil)
     }
 
+    /// The browser in front decides where the bar acts; with no focused
+    /// window, its only normal window does, and two leave no window.
+    @Test func whereTheBarActsWithoutASidebar() {
+        func session(_ path: String, pid: Int, windows: [(Int, Bool)]) -> BrowserSession {
+            var s = BrowserSession(socketPath: path)
+            s.browserPid = pid
+            var m = Inbound(type: "snapshot")
+            m.windows = windows.map { id, focused in
+                SnapshotWindow(id: id, focused: focused, tabs: [Tab(id: id * 10, windowId: id, url: "https://\(id).test/", active: true)]) }
+            _ = s.store.apply(m)
+            return s
+        }
+        let chrome = session("/chrome", pid: 1, windows: [(1, true)])
+        let dia = session("/dia", pid: 2, windows: [(5, false)])
+        // Dia in front, none of its windows focused: its only window, not Chrome's focused one.
+        let p = CommandBarActions.front([chrome, dia], frontPid: 2)
+        #expect(p?.session.socketPath == "/dia" && p?.windowId == 5 && p?.tab?.id == 50)
+        // Two Dia windows, neither focused: no guess.
+        let two = session("/dia", pid: 2, windows: [(5, false), (6, false)])
+        let q = CommandBarActions.front([chrome, two], frontPid: 2)
+        #expect(q?.session.socketPath == "/dia" && q?.windowId == nil && q?.tab == nil)
+        // Another app in front: a focused window anywhere.
+        #expect(CommandBarActions.front([dia, chrome], frontPid: 99)?.windowId == 1)
+        #expect(CommandBarActions.front([], frontPid: 2) == nil)
+    }
+
     @Test func tabActionsSendTheTab() async {
         let f = Fake(), p = Self.place(tabs: tabs, front: 2)
         #expect(await A.run("tab.pin", at: p, f.driver) == .close)
