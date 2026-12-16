@@ -121,31 +121,12 @@ let stdoutLock = NSLock()
     if !writeAll(STDOUT_FILENO, NativeFraming.encode(json)) { cleanupAndExit(0) }
 }
 
-let clientsLock = NSLock()
-var clients: [Int32] = []
-
-/// host -> every connected app.
-func toApps(_ line: Data) {
-    var framed = line; framed.append(0x0A)
-    clientsLock.lock()
-    let snapshot = clients
-    clientsLock.unlock()
-    for fd in snapshot where !writeAll(fd, framed) { drop(fd) }
-}
-
-@Sendable func drop(_ fd: Int32) {
-    clientsLock.lock()
-    let had = clients.contains(fd)
-    clients.removeAll { $0 == fd }
-    clientsLock.unlock()
-    if had { close(fd) }
-}
-
 @Sendable func json(_ obj: [String: Any]) -> Data { (try? JSONSerialization.data(withJSONObject: obj)) ?? Data() }
 
 let hostHello = json(["type": "host", "browser": browserName, "pid": myPid, "browserPid": Int(getppid()), "origin": origin])
-var lastHello: Data? // the extension's hello, replayed to apps that connect later
-let helloLock = NSLock()
+/// Every connected app, and the extension's hello replayed to apps that
+/// connect later (HostFanout: no app can miss it).
+let apps = HostFanout(hostHello: hostHello, write: { writeAll($0, $1) })
 
 // MARK: - App connections
 
@@ -157,10 +138,7 @@ Thread.detachNewThread {
         var one: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
         #endif
-        var greet = hostHello; greet.append(0x0A)
-        helloLock.lock(); if let h = lastHello { greet.append(h); greet.append(0x0A) }; helloLock.unlock()
-        guard writeAll(fd, greet) else { close(fd); continue }
-        clientsLock.lock(); clients.append(fd); clientsLock.unlock()
+        guard apps.add(fd) else { close(fd); continue }
         // A new app needs the full picture: ask the extension for a snapshot.
         toBrowser(json(["type": "cmd", "id": "host-\(fd)", "op": "snapshot", "t": Date().timeIntervalSince1970 * 1000]))
         Thread.detachNewThread {
@@ -178,7 +156,7 @@ Thread.detachNewThread {
                     }
                 }
             }
-            drop(fd)
+            apps.drop(fd)
         }
     }
 }
@@ -188,7 +166,6 @@ Thread.detachNewThread {
 toBrowser(hostHello) // tells the extension the host is really up (resets its backoff)
 log("listening on \(socketPath) for \(browserName)")
 
-let helloMark = Data("\"hello\"".utf8)
 var dec = NativeFraming.Decoder()
 var buf = [UInt8](repeating: 0, count: 256 * 1024)
 while true {
@@ -200,11 +177,7 @@ while true {
     pooled {
         for msg in dec.feed(Data(buf[0..<n])) {
             // Parsed only when it could be the hello; the rest pass straight through.
-            if msg.range(of: helloMark) != nil,
-               let obj = try? JSONSerialization.jsonObject(with: msg) as? [String: Any], obj["type"] as? String == "hello" {
-                helloLock.lock(); lastHello = msg; helloLock.unlock()
-            }
-            toApps(msg)
+            apps.fromBrowser(msg, isHello: HostFanout.isHello(msg))
         }
     }
 }

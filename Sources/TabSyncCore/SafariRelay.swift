@@ -157,8 +157,7 @@ public final class SafariRelay: @unchecked Sendable {
             for m in messages {
                 guard let m = m as? [String: Any], JSONSerialization.isValidJSONObject(m),
                       let line = try? JSONSerialization.data(withJSONObject: m) else { continue }
-                if m["type"] as? String == "hello" { host.lastHello = line }
-                host.toApps(line)
+                host.apps.fromBrowser(line, isHello: m["type"] as? String == "hello")
             }
             return ["ok": true]
         }
@@ -233,7 +232,7 @@ public final class SafariRelay: @unchecked Sendable {
 
     /// An app connected to `instance`'s host socket (on the queue).
     private func app(_ fd: Int32, joined h: Host, instance: String) {
-        guard h.add(fd) else { sysClose(fd); return }
+        guard h.apps.add(fd) else { sysClose(fd); return }
         // A new app needs the whole picture, as from betterlink-tabhost.
         let ask: [String: Any] = ["type": "cmd", "id": "host-\(fd)", "op": "snapshot", "t": nowMs()]
         if let cmd = try? JSONSerialization.data(withJSONObject: ask) { onCommand(instance, cmd) }
@@ -251,7 +250,7 @@ public final class SafariRelay: @unchecked Sendable {
                     self.q.async { self.onCommand(instance, line) }
                 }
             }
-            h.drop(fd)
+            h.apps.drop(fd)
         }
     }
 
@@ -263,52 +262,16 @@ public final class SafariRelay: @unchecked Sendable {
     /// One instance's host socket and the apps connected to it.
     private final class Host: @unchecked Sendable {
         let path: String
-        let hostHello: Data
+        let apps: HostFanout
         var source: DispatchSourceRead?
-        private let lock = NSLock()
-        private var clients: [Int32] = []
-        private var hello: Data?
-        private var closed = false
 
-        init(path: String, hostHello: Data) { self.path = path; self.hostHello = hostHello }
-
-        var lastHello: Data? {
-            get { lock.withLock { hello } }
-            set { lock.withLock { hello = newValue } }
-        }
-
-        /// Greets an app that connected: the host's hello, then the
-        /// extension's last. False when it went away at once or the host closed.
-        func add(_ client: Int32) -> Bool {
-            lock.lock(); defer { lock.unlock() }
-            guard !closed else { return false }
-            var greet = hostHello; greet.append(0x0A)
-            if let hello { greet.append(hello); greet.append(0x0A) }
-            guard writeAllBytes(client, greet) else { return false }
-            clients.append(client)
-            return true
-        }
-
-        func toApps(_ line: Data) {
-            var framed = line; framed.append(0x0A)
-            let now = lock.withLock { clients }
-            for c in now where !writeAllBytes(c, framed) { drop(c) }
-        }
-
-        func drop(_ client: Int32) {
-            let had = lock.withLock { () -> Bool in
-                let had = clients.contains(client)
-                clients.removeAll { $0 == client }
-                return had
-            }
-            if had { sysClose(client) }
+        init(path: String, hostHello: Data) {
+            self.path = path
+            apps = HostFanout(hostHello: hostHello, close: { sysClose($0) })
         }
 
         func close() {
-            let all = lock.withLock { () -> [Int32] in
-                closed = true
-                return clients
-            }
+            let all = apps.close()
             unlink(path)
             source?.cancel()
             source = nil
