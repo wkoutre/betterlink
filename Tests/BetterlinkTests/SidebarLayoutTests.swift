@@ -65,6 +65,11 @@ private nonisolated(unsafe) var made: String?
 
     private func show(_ profile: SidebarProfile) throws {
         let lib = SidebarLibraryModel.shared
+        // Chosen for the window's browser profile: nothing shows a Sidebar
+        // Profile until it is (Nick, 2026-12-16).
+        let ref = ProfileRef(browser: "com.google.Chrome", directory: "Default")
+        var profile = profile
+        profile.browserProfiles = [ref]
         lib.change { $0 = SidebarLibrary(profiles: [profile]) }
         try #require(lib.problem == nil && lib.library.profiles == [profile])
         var session = BrowserSession(socketPath: "/layout-test")
@@ -72,8 +77,10 @@ private nonisolated(unsafe) var made: String?
         snapshot.seq = 1
         snapshot.windows = [SnapshotWindow(id: 1, focused: true, tabs: tabs, left: 0, top: 0, width: 1000, height: 800)]
         session.store.apply(snapshot)
-        instance.show(.window(.init(session: session, window: session.store.entry(1))))
+        instance.show(.window(.init(session: session, window: session.store.entry(1),
+                                    profile: .init(ref: ref, name: "Default", color: nil))))
         try #require(instance.look.match?.window?.tabs.count == tabs.count)
+        try #require(instance.shelf.profile?.id == profile.id)
     }
 
     /// The sidebar as drawn while `key` is dragged (nil: nothing is).
