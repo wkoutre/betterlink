@@ -39,12 +39,40 @@ final class TrackedWindow {
     /// the next pairing (`readTitleIfChanged`).
     var titleReads = WindowTitleReads()
 
+    /// Its title as Accessibility gives it. Dia's can name a Space the window
+    /// no longer shows, so `target.title` puts the Space Dia says in front.
+    private var axTitle = ""
+    /// For a Dia window: its AppleScript id (`DiaWindows.windowID`), and what
+    /// Dia last said it shows.
+    private(set) lazy var diaWindowID: String? = BrowserWatcher.isDia(watcher?.bundleId ?? "")
+        ? DiaWindows.windowID(axIdentifier: AXWindow.copy(element, "AXIdentifier" as String)) : nil
+    private var diaShown: DiaWindows.Shown?
+
+    func updateTitle(_ title: String) {
+        axTitle = title
+        applyTitle()
+    }
+
+    private func applyTitle() {
+        target.title = diaShown.map { DiaWindows.title(axTitle, showing: $0.name, spaces: $0.names) } ?? axTitle
+        target.diaSpace = diaShown?.name
+    }
+
+    /// Dia said which Space each window shows. True when this one's changed.
+    func diaShown(_ all: [String: DiaWindows.Shown]) -> Bool {
+        guard let id = diaWindowID, let shown = all[id], shown != diaShown else { return false }
+        diaShown = shown
+        let was = target
+        applyTitle()
+        return target != was
+    }
+
     /// Reads the window again. False when it can't be read now.
     @discardableResult
     func read() -> Bool {
         guard let frame = AXWindow.frame(of: handle) else { return false }
         target.frame = frame
-        target.title = AXWindow.copy(element, kAXTitleAttribute) ?? ""
+        updateTitle(AXWindow.copy(element, kAXTitleAttribute) ?? "")
         titleReads.readWhole()
         target.fullScreen = handle.isFullScreen() ?? false
         target.minimized = AXWindow.copy(element, kAXMinimizedAttribute) ?? false
@@ -57,7 +85,7 @@ final class TrackedWindow {
     /// a pairing is about to (`WindowTitleReads`).
     func readTitleIfChanged() {
         guard titleReads.pairing(readable: watcher?.isStalled == false) else { return }
-        target.title = AXWindow.copy(element, kAXTitleAttribute) ?? ""
+        updateTitle(AXWindow.copy(element, kAXTitleAttribute) ?? "")
     }
 
     /// Whether it has its browser's focus now, for the pairing.
@@ -131,15 +159,9 @@ final class BrowserWatcher {
         }
         guard AXObserverCreate(pid, callback, &obs) == .success, let obs else { return }
         let refcon = Unmanaged.passUnretained(self).toOpaque()
-        for n in [kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification, kAXWindowCreatedNotification,
-                  kAXWindowMovedNotification, kAXWindowResizedNotification,
-                  kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
-                  kAXApplicationHiddenNotification, kAXApplicationShownNotification,
-                  // A window closed behind another moves no focus, and asked
-                  // for on the window alone, Chrome's destroyed notification
-                  // never came: asked for on the browser, it comes as the
-                  // window starts to close (PR 210, measured on a Mac mini).
-                  kAXUIElementDestroyedNotification] {
+        // Dia: also what took the focus, on which Dia is asked what each
+        // window shows (`DiaSpaceReader`).
+        for n in Self.isDia(bundleId) ? Self.notifications + [kAXFocusedUIElementChangedNotification] : Self.notifications {
             let answer = AXObserverAddNotification(obs, element, n as CFString, refcon)
             guard answer == .cannotComplete else { continue }
             if triesLeft > 0 {
@@ -151,6 +173,25 @@ final class BrowserWatcher {
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         observer = obs
         scan()
+        if Self.isDia(bundleId) { DiaSpaceReader.shared.register(self) }
+    }
+
+    private static let notifications = [kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification, kAXWindowCreatedNotification,
+                  kAXWindowMovedNotification, kAXWindowResizedNotification,
+                  kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
+                  kAXApplicationHiddenNotification, kAXApplicationShownNotification,
+                  // A window closed behind another moves no focus, and asked
+                  // for on the window alone, Chrome's destroyed notification
+                  // never came: asked for on the browser, it comes as the
+                  // window starts to close (PR 210, measured on a Mac mini).
+                  kAXUIElementDestroyedNotification]
+
+    static func isDia(_ bundleId: String) -> Bool { bundleId == "company.thebrowser.dia" }
+
+    /// Dia said which Space each of its windows shows: a window whose
+    /// changed is paired again (its title now names that Space).
+    func diaShown(_ all: [String: DiaWindows.Shown]) {
+        for w in windows where w.diaShown(all) { tracker.onChange?(w.target) }
     }
 
     private var stopped = false
@@ -158,6 +199,7 @@ final class BrowserWatcher {
 
     func stop() {
         stopped = true
+        DiaSpaceReader.shared.unregister(self)
         if let obs = observer {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         }
@@ -402,6 +444,11 @@ final class BrowserWatcher {
         let w = TrackedWindow(element: win, number: number, watcher: self)
         guard w.read() else { return }
         w.awaitsWord = awaitingWord
+        // A new Dia window: what Dia last said it shows, and ask again.
+        if Self.isDia(bundleId) {
+            _ = w.diaShown(DiaSpaceReader.shared.last)
+            DiaSpaceReader.shared.request()
+        }
         windows.append(w)
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         for n in Self.windowEvents {
@@ -599,9 +646,15 @@ final class BrowserWatcher {
             // Behind another app, read at the next pairing (`WindowTitleReads`).
             guard w.titleReads.titleChanged(browserInFront: tracker.frontPid == pid) else { return }
             let title: String = AXWindow.copy(el, kAXTitleAttribute) ?? ""
-            guard title != w.target.title else { return }
-            w.target.title = title
+            let was = w.target
+            w.updateTitle(title)
+            guard w.target != was else { return }
             tracker.onChange?(w.target)
+        case kAXFocusedUIElementChangedNotification:
+            // Dia: something took the focus, as on every switch of a
+            // window's Space (64 of 64, MAC-MINI-16), which its title often
+            // doesn't follow. Dia is asked which Space each window shows.
+            DiaSpaceReader.shared.request()
         default: // moved, resized, minimized, back from the Dock
             guard let w = tracked(el) else {
                 // A window judged not to be a browser window may show its tabs

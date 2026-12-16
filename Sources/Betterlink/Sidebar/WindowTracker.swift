@@ -32,6 +32,10 @@ final class WindowTracker: NSObject {
         var fullScreen: Bool
         var minimized: Bool
         var appHidden: Bool
+        /// The Space a Dia window shows, as Dia's AppleScript says
+        /// (`DiaSpaceReader`); `title` then starts with it. Nil elsewhere, or
+        /// before Dia has said.
+        var diaSpace: String? = nil
     }
 
     /// A window is followed: with a sidebar to come, or (`awaitsWord`) only
