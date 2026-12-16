@@ -741,7 +741,7 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
   })
   .command('open', {
     description: 'Open a page in a new tab',
-    args: z.object({ url: z.string() }),
+    args: z.object({ url: z.string().describe('An http or https address, or a browser page such as chrome://settings') }),
     options: z.object({
       window: z.number().int().optional().describe('Window id; default is the focused window'),
       browser: z.string().optional().describe('Only when two browsers have a window with this id'),
