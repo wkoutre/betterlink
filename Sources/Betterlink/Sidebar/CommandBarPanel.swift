@@ -780,12 +780,12 @@ private struct CommandBarView: View {
                 .focusable(false)
                 .accessibilityLabel("Back")
                 Text("/").font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary).accessibilityHidden(true)
-                Text(top.page.title).font(DS.TextStyle.captionStrong).foregroundStyle(DS.Palette.text).lineLimit(1)
+                Text(top.page.title).font(DS.TextStyle.caption.weight(.semibold)).foregroundStyle(DS.Palette.text).lineLimit(1)
             } else {
                 ForEach(CommandBar.Scope.allCases, id: \.self) { s in
                     Button { state.scope = s } label: {
                         Text(s.title)
-                            .font(state.scope == s ? DS.TextStyle.captionStrong : DS.TextStyle.caption)
+                            .font(state.scope == s ? DS.TextStyle.caption.weight(.semibold) : DS.TextStyle.caption)
                             .foregroundStyle(state.scope == s ? DS.Palette.text : DS.Palette.textSecondary)
                             .padding(.horizontal, DS.Space.space2)
                             .padding(.vertical, 2)
