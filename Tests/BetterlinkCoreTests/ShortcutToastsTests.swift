@@ -29,6 +29,9 @@ struct ShortcutToastsTests {
     @Test func everyPickedShortcutAndTheFavoritesHaveAKindByTheirCommandName() {
         #expect(ShortcutToasts.kinds.map(\.name) == ["favoriteShortcuts"] + PickedShortcut.all.map(\.name))
         #expect(Set(ShortcutToasts.kinds.map(\.name)).count == ShortcutToasts.kinds.count)
+        // Labelled as the Sidebar page's rows are.
+        #expect(ShortcutToasts.kinds.map(\.label) == ["Go to a Favorite", "Add tab to Favorites", "Previous tab", "Next tab",
+                                                     "Tab above", "Tab below", "Undo", "Redo", "Copy clean link"])
     }
 
     @Test func itRoundTripsAndDropsUnknownNames() throws {

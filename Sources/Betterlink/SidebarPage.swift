@@ -309,11 +309,14 @@ private struct ShortcutNotesSection: View {
                     .pickerStyle(.segmented)
                     .fixedSize()
                 }
-                DisclosureGroup("Which shortcuts show it", isExpanded: $each) {
+                DisclosureGroup(isExpanded: $each) {
                     ForEach(ShortcutToasts.kinds, id: \.self) { kind in
                         Toggle(kind.label, isOn: sidebar.toastShown(kind))
                             .font(DS.TextStyle.caption)
+                            .padding(.vertical, DS.Space.space1 / 2)
                     }
+                } label: {
+                    DisclosureLabel("Which shortcuts show it", isExpanded: $each)
                 }
                 .font(DS.TextStyle.caption)
             }
@@ -324,6 +327,19 @@ private struct ShortcutNotesSection: View {
                 .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// A disclosure group's title that opens and closes it when clicked, not
+/// only its arrow (a plain title takes no click on macOS).
+private struct DisclosureLabel: View {
+    let title: String
+    @Binding var isExpanded: Bool
+    init(_ title: String, isExpanded: Binding<Bool>) { self.title = title; _isExpanded = isExpanded }
+
+    var body: some View {
+        Button(title) { withAnimation(.easeOut(duration: 0.18)) { isExpanded.toggle() } }
+            .buttonStyle(.plain)
     }
 }
 
@@ -505,10 +521,12 @@ private struct FavoriteShortcutsRow: View {
                 .fixedSize()
                 .disabled(!pro.isPro)
             }
-            DisclosureGroup("A shortcut for each Favorite", isExpanded: $each) {
+            DisclosureGroup(isExpanded: $each) {
                 ForEach(0..<FavoriteShortcuts.count, id: \.self) { n in
                     slot(n)
                 }
+            } label: {
+                DisclosureLabel("A shortcut for each Favorite", isExpanded: $each)
             }
             .font(DS.TextStyle.caption)
         }

@@ -22,8 +22,15 @@ public struct ShortcutToasts: Equatable, Sendable {
 
     /// Any Favorite's shortcut, one switch for all nine.
     public static let favorites = Kind(name: "favoriteShortcuts", label: "Go to a Favorite")
-    /// Each picked shortcut, by its own name.
-    public static func kind(_ p: PickedShortcut) -> Kind { Kind(name: p.name, label: p.does) }
+    /// Each picked shortcut, by its own name, labelled as its row on the
+    /// Sidebar page is.
+    public static func kind(_ p: PickedShortcut) -> Kind {
+        let labels: [PickedShortcut: String] = [
+            .saveTab: "Add tab to Favorites", .recentBack: "Previous tab", .recentForward: "Next tab",
+            .tabAbove: "Tab above", .tabBelow: "Tab below", .undo: "Undo", .redo: "Redo", .copyCleanLink: "Copy clean link",
+        ]
+        return Kind(name: p.name, label: labels[p] ?? p.does)
+    }
     /// Every kind, in the Sidebar page's order.
     public static let kinds: [Kind] = [favorites] + PickedShortcut.all.map(kind)
 
