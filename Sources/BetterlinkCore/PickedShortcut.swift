@@ -4,10 +4,10 @@ import Foundation
 /// tab you are on to the Favorites (#30), step back and forward through
 /// recently used tabs (#46), go to the tab above or below in the order
 /// the sidebar shows them, and copy the tab's clean link. Like the Favorites' own shortcuts each takes
-/// Command or Control with a key and is registered only while a browser
+/// Command, Control or Option with a key and is registered only while a browser
 /// window with a sidebar is in front. Most are none until picked, so taking
-/// one of the browser's Command shortcuts (⌘D, ⌘↑) is a choice a person
-/// makes: Tab Above and Tab Below started as ⌘↑ and ⌘↓ and took those keys
+/// one of the browser's Command shortcuts (⌘D, ⌘↑, even ⌘C) is a choice a
+/// person makes (`Shortcut.takeover` notes it): Tab Above and Tab Below started as ⌘↑ and ⌘↓ and took those keys
 /// from every page (Nick, 2026-12-11: "intrusive"), so they are none until
 /// picked too, also for a Mac that never changed them. Undo and Redo start
 /// as ⌃⌥Z and ⌃⌥⇧Z, keys browsers leave free.
@@ -58,7 +58,7 @@ public struct PickedShortcut: Hashable, Sendable {
         guard let stored = defaults.object(forKey: defaultsKey) else { return standard }
         return (stored as? Data)
             .flatMap { try? JSONDecoder().decode(Shortcut.self, from: $0) }
-            .flatMap { $0.canVisitFavorite ? $0 : nil }
+            .flatMap { $0.isValid ? $0 : nil }
     }
 
     /// Saves `shortcut`; nil saves none, kept as none also where there is a
@@ -78,7 +78,7 @@ public struct PickedShortcut: Hashable, Sendable {
     public static func parse(_ text: String) -> Shortcut?? {
         let t = text.trimmingCharacters(in: .whitespaces)
         if ["none", "off"].contains(t.lowercased()) { return .some(nil) }
-        guard let s = Shortcut.parseAny(t), s.canVisitFavorite else { return nil }
+        guard let s = Shortcut.parseAny(t), s.isValid else { return nil }
         return .some(s)
     }
 

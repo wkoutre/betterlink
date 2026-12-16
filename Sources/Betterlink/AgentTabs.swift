@@ -991,7 +991,7 @@ extension AgentCommand {
             return .some(s)
         }
         guard let toggle = shortcut("shortcut"), let find = shortcut("findShortcut") else {
-            return AgentResponseJSON.failure("shortcut and findShortcut must be Control with a letter, digit or Space, and Option, Shift or Command if you like (\"ctrl+opt+f\" or \"⌃⌥F\"), and not one of the browser's own.")
+            return AgentResponseJSON.failure("shortcut and findShortcut must be Command, Control or Option with a letter, digit, Space or arrow, and Shift if you like (\"ctrl+opt+f\", \"cmd+k\" or \"⌃⌥F\").")
         }
         let finalToggle = toggle ?? Shortcut.load(d, key: "sidebar.shortcut") ?? .sidebarDefault
         let finalFind = find ?? Shortcut.load(d, key: "sidebar.findShortcut") ?? .findTabDefault
@@ -1001,7 +1001,7 @@ extension AgentCommand {
         var favorites: FavoriteShortcuts?
         if let v = input["favoriteShortcuts"] {
             guard let text = v as? String, let f = FavoriteShortcuts.parse(text) else {
-                return AgentResponseJSON.failure("favoriteShortcuts must be off, the keys to hold with the digits 1 to 9 (\"cmd\", \"ctrl+opt\"), or up to nine comma-separated shortcuts with Command or Control, each once (\"cmd+1,none,ctrl+opt+k\"). Quit, close, copy, paste and undo can't be used.")
+                return AgentResponseJSON.failure("favoriteShortcuts must be off, the keys to hold with the digits 1 to 9 (\"cmd\", \"ctrl+opt\"), or up to nine comma-separated shortcuts with Command, Control or Option, each once (\"cmd+1,none,ctrl+opt+k\").")
             }
             favorites = f
         }
@@ -1019,7 +1019,7 @@ extension AgentCommand {
         for p in PickedShortcut.all {
             guard let v = input[p.name] else { continue }
             guard let text = v as? String, let s = PickedShortcut.parse(text) else {
-                return AgentResponseJSON.failure("\(p.name) must be none, or Command or Control with a letter, digit, Space or arrow (\"cmd+d\", \"cmd+up\" or \"⌃⌥D\"). Quit, close, copy, paste and undo can't be used.")
+                return AgentResponseJSON.failure("\(p.name) must be none, or Command, Control or Option with a letter, digit, Space or arrow (\"cmd+d\", \"cmd+up\" or \"⌃⌥D\").")
             }
             picked[p] = s
             pickedGiven = true
@@ -1054,6 +1054,21 @@ extension AgentCommand {
         d.synchronize()  // the running app reads it as soon as it is notified
         var out = sidebarSettings()
         out["note"] = "This Mac only. Turning the sidebar on needs Accessibility for betterlink (the Sidebar page asks for it)."
+        // Keys just set that the browser or every app also uses: they work, and this says what they replace there.
+        var takes: [String: String] = [:]
+        if let toggle, let n = toggle.takeover(does: "Show or Hide the Sidebar") { takes["shortcut"] = n }
+        if let find, let n = find.takeover(does: "Command Bar") { takes["findShortcut"] = n }
+        if let favorites {
+            // The digits are the point of these keys, so only other keys get a note.
+            let notes = favorites.slots.enumerated().map { n, s in
+                s.flatMap { FavoriteShortcuts.digitCodes.contains($0.keyCode) ? nil : $0.takeover(does: "Favorite \(n + 1)") }
+            }
+            if notes.contains(where: { $0 != nil }) { takes["favoriteShortcuts"] = notes.map { $0 ?? "" }.joined(separator: " ").trimmingCharacters(in: .whitespaces) }
+        }
+        for p in PickedShortcut.all where input[p.name] != nil {
+            if let s = picked[p], let n = s.takeover(does: p.does) { takes[p.name] = n }
+        }
+        if !takes.isEmpty { out["takesOver"] = takes }
         return AgentResponseJSON.success(out)
     }
 }

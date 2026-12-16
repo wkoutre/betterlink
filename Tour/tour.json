@@ -513,9 +513,10 @@
         },
         {
           "id": "sidebar-picked-keys",
-          "revision": 1,
+          "revision": 2,
           "title": "Shortcuts you pick",
-          "body": "Some shortcuts on the Sidebar page are none until you pick one. Add tab to Favorites saves the tab you are on, and Previous tab and Next tab step through the tabs you had in front lately, like Back and Forward. They work while a browser window with a sidebar is in front.",
+          "body": "Some shortcuts on the Sidebar page are none until you pick one. Add tab to Favorites saves the tab you are on, and Previous tab and Next tab step through the tabs you had in front lately, like Back and Forward. Any shortcut there may use Command, even ⌘K, and with the browser in front it does the sidebar's job.",
+          "changed": "Every sidebar shortcut can now use Command, even keys the browser or every app uses, such as ⌘K or ⌘C. The Sidebar page notes what such a key replaces.",
           "cli": "betterlink sidebar settings set --saveTabShortcut cmd+d --recentBackShortcut ctrl+j"
         },
         {
