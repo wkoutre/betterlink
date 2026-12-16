@@ -49,10 +49,10 @@ struct AgentSidebarTests {
         #expect(!last.ok && last.error!.contains("only Sidebar Profile"))
     }
 
-    /// A second Sidebar Profile made with the command keeps the starter
-    /// showing for this Mac's browser profiles (those in rules.json), as the
-    /// sidebar's New Sidebar Profile does.
-    @Test func aSecondProfileKeepsTheFirstShowingWhereItDid() throws {
+    /// Nick (2026-12-16): nothing is linked automatically. The starter
+    /// shows nowhere until assigned, and a second Sidebar Profile made with
+    /// the command links nothing either.
+    @Test func noSidebarProfileIsLinkedUntilAssigned() throws {
         let f = try folder()
         let personal = ProfileRef(browser: "com.google.Chrome", directory: "Default")
         let job = ProfileRef(browser: "com.google.Chrome", directory: "Profile 1")
@@ -60,13 +60,34 @@ struct AgentSidebarTests {
             $0.profiles = [BrowserProfile(browser: personal.browser, directory: personal.directory, name: "Personal", color: nil),
                            BrowserProfile(browser: job.browser, directory: job.directory, name: "Job", color: nil)]
         }
-        #expect(try lib(f).profile(for: personal)?.name == "Primary", "the starter shows everywhere")
+        #expect(try lib(f).profile(for: personal) == nil, "the starter shows nowhere until chosen")
         #expect(call("sidebar.profiles.add", ["name": "Work"], in: f).ok)
-        #expect(try lib(f).profile(for: personal)?.name == "Primary")
-        #expect(try lib(f).profile(for: job)?.name == "Primary")
+        #expect(try lib(f).profiles.allSatisfy { $0.browserProfiles.isEmpty })
         #expect(call("sidebar.profiles.assign", ["profile": "Work", "browser": "Google Chrome", "browserProfile": "Profile 1"], in: f).ok)
         #expect(try lib(f).profile(for: job)?.name == "Work")
-        #expect(try lib(f).profile(for: personal)?.name == "Primary")
+        #expect(try lib(f).profile(for: personal) == nil)
+    }
+
+    /// `--space`: a Dia Space on a profile's data is assigned and unassigned
+    /// on its own, and only Dia has Spaces.
+    @Test func aDiaSpaceIsAssignedOnItsOwn() throws {
+        let f = try folder()
+        let dia = ProfileRef(browser: "company.thebrowser.dia", directory: "Default")
+        #expect(call("sidebar.profiles.add", ["name": "Pod"], in: f).ok)
+        #expect(call("sidebar.profiles.assign", ["profile": "Primary", "browser": "Dia", "browserProfile": "Default"], in: f).ok)
+        let r = call("sidebar.profiles.assign", ["profile": "Pod", "browser": "Dia", "browserProfile": "Default", "space": "Montclair Pod"], in: f)
+        #expect(r.ok)
+        #expect(try lib(f).profile(for: dia.space("Montclair Pod"))?.name == "Pod")
+        #expect(try lib(f).profile(for: dia)?.name == "Primary")
+        let listed = try #require((call("sidebar.list", in: f).data as? [[String: Any]])?.first { $0["name"] as? String == "Pod" })
+        let refs = try #require(listed["browserProfiles"] as? [[String: Any]])
+        #expect(refs.first?["profile"] as? String == "Default" && refs.first?["space"] as? String == "Montclair Pod")
+        let un = call("sidebar.profiles.unassign", ["browser": "Dia", "browserProfile": "Default", "space": "Montclair Pod"], in: f)
+        #expect(un.ok && (un.data as? [String: Any])?["space"] as? String == "Montclair Pod")
+        #expect(try lib(f).profile(for: dia.space("Montclair Pod")) == nil)
+        #expect(try lib(f).profile(for: dia)?.name == "Primary")
+        let chrome = call("sidebar.profiles.assign", ["profile": "Pod", "browser": "Google Chrome", "browserProfile": "Default", "space": "X"], in: f)
+        #expect(!chrome.ok && chrome.error!.contains("Only Dia"))
     }
 
     @Test func profileMustBeNamedWhenThereAreSeveral() throws {

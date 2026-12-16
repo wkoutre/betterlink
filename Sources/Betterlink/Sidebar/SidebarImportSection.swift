@@ -155,9 +155,6 @@ struct SidebarImportSection: View {
             .filter { p in model.browsers.contains { $0.bundleId == p.browser } }
             .map { p in (ref: p.ref, name: p.name) }
         // Asked once per Space: a refilled one was offered when it was new.
-        // Worked out with the import, before a Sidebar Profile that showed
-        // everywhere is linked to every browser profile (keepingShown), as
-        // that would leave none to suggest.
         var suggested: [(profile: UUID, ref: ProfileRef)] = []
         lib.change(allowingNewProfiles: true) {
             made = $0.addProfiles(spaces, replacing: replacing)

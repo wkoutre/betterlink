@@ -77,7 +77,11 @@ extension Agent {
         [
             "id": p.id.uuidString,
             "name": p.name,
-            "browserProfiles": p.browserProfiles.map { ["browser": $0.browser, "profile": $0.directory] },
+            "browserProfiles": p.browserProfiles.map { r -> [String: Any] in
+                var out: [String: Any] = ["browser": r.browser, "profile": r.profileDirectory]
+                if let space = r.spaceName { out["space"] = space }
+                return out
+            },
             "favorites": p.favorites.map(describeLink),
             "items": p.items.map(describeItem),
             "theme": describeTheme(p.look),
@@ -258,8 +262,6 @@ extension Agent {
             if let problem = lib.nameProblem(name) { throw fail(problem) }
             let before = lib
             made = lib.addProfile(named: name)
-            // The one that showed everywhere keeps showing where it did.
-            lib = lib.keepingShown(from: before, thisMac: try catalog(env).profiles.map(\.ref))
             try requirePro(before: before, after: lib, env)
         }
         return .success(made.map(describeProfile))
@@ -328,7 +330,18 @@ extension Agent {
         }
         let known = Browser.known.first { $0.bundleId.lowercased() == b.lowercased() || $0.name.lowercased() == b.lowercased() }
         guard let browser = known else { throw fail("No browser \"\(b)\" betterlink knows (browsers list).") }
-        return ProfileRef(browser: browser.bundleId, directory: dir)
+        let ref = ProfileRef(browser: browser.bundleId, directory: dir)
+        // A Dia Space on that profile's data: a target of its own (ProfileRef.space).
+        guard let space = try nonEmpty(input, "space") else { return ref }
+        guard browser.name == "Dia" else { throw fail("Only Dia has Spaces: leave out space for \(browser.name).") }
+        return ref.space(space)
+    }
+
+    /// How a reply names a browser profile, or a Dia Space on one.
+    static func describeRef(_ ref: ProfileRef) -> [String: Any] {
+        var out: [String: Any] = ["browser": ref.browser, "browserProfile": ref.profileDirectory]
+        if let space = ref.spaceName { out["space"] = space }
+        return out
     }
 
     static func assign(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
@@ -338,11 +351,11 @@ extension Agent {
 
     static func unassign(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
         let ref = try browserProfile(input, env)
-        let lib = try SidebarStore(folder: env.folder).update(recording: nil) { $0.unlink(ref) }
-        let shown = lib.profile(for: ref)
-        return .success(["browser": ref.browser, "browserProfile": ref.directory,
-                         "note": shown.map { "This Browser Profile shows \"\($0.name)\", the only Sidebar Profile." }
-                            ?? "This Browser Profile now shows no Sidebar Profile, only its tabs."])
+        _ = try SidebarStore(folder: env.folder).update(recording: nil) { $0.unlink(ref) }
+        var out = describeRef(ref)
+        out["note"] = ref.spaceName == nil ? "This Browser Profile now shows no Sidebar Profile, only its tabs."
+            : "This Dia Space now shows no Sidebar Profile, only its tabs."
+        return .success(out)
     }
 
     // MARK: Favorites, folders and saved links
@@ -590,9 +603,7 @@ extension Agent {
             var made: [UUID] = []
             var suggested: [(profile: UUID, ref: ProfileRef)] = []
             var before: [String] = []
-            let thisMac = try catalog(env).profiles.map(\.ref)
             let lib = try SidebarStore(folder: env.folder).update(recording: nil) { lib in
-                let start = lib
                 let earlier = lib.importedBefore(spaces)
                 before = earlier.map(\.name)
                 made = lib.addProfiles(spaces, replacing: replacing)
@@ -600,7 +611,6 @@ extension Agent {
                 let refilled = replacing ? Set(earlier.map(\.id)) : []
                 suggested = lib.suggestedLinks(for: made.filter { !refilled.contains($0) }, browserProfiles: named)
                 if linking { for s in suggested { lib.link(s.ref, to: s.profile) } }
-                lib = lib.keepingShown(from: start, thisMac: thisMac)
             }
             let notes = spaces.reduce(ImportNotes()) { $0 + $1.notes }
             return .success([

@@ -107,6 +107,18 @@ enum SidebarLook: Equatable {
         return titled == old
     }
 
+    /// What a window of browser profile `profile` shows: that profile, or a
+    /// Dia Space running on its data, as its title says
+    /// (`WindowPairing.spaceName`). A Space is a target of its own for a
+    /// Sidebar Profile (`ProfileRef.space`), with the profile's color.
+    static func shown(_ profile: Profile, title: String, app: String, entry: TabStore.WindowEntry?,
+                      browserProfiles: [String: Set<String>]) -> Profile {
+        let tab = entry?.tabs.first { $0.active }?.title ?? ""
+        guard let space = WindowPairing.spaceName(title, app: app, browserProfiles: browserProfiles[profile.ref.browser] ?? [], tab: tab)
+        else { return profile }
+        return Profile(ref: profile.ref.space(space), name: space, color: profile.color)
+    }
+
     /// The look for a window of process `pid` (of the browser named `app`)
     /// that `found` says is this browser window.
     @MainActor
@@ -116,7 +128,9 @@ enum SidebarLook: Equatable {
         switch found {
         case .window(let hit):
             guard let s = candidates.first(where: { $0.id == hit.session }) else { return .unseen }
-            return .window(Match(session: s, window: s.store.entry(hit.windowId), profile: s.instance.flatMap { profiles[$0] },
+            let entry = s.store.entry(hit.windowId)
+            return .window(Match(session: s, window: entry,
+                                 profile: s.instance.flatMap { profiles[$0] }.map { shown($0, title: title, app: app, entry: entry, browserProfiles: browserProfiles) },
                                  holds: ledger.holds(for: SidebarHoldsModel.key(s))))
         case .notConnected:
             return .notConnected
