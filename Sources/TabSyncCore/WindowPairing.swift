@@ -47,9 +47,13 @@ public struct WindowPairing: Sendable {
         public var title: String
         /// Whether it is its browser's focused window.
         public var focused: Bool
+        /// Dia: the address of the tab the window shows, as Dia's AppleScript
+        /// last said (`DiaWindows.Shown.tabURL`). Nil elsewhere, or before.
+        public var shownURL: String?
 
-        public init(id: Int, pid: Int, app: String, frame: WindowBounds?, title: String, focused: Bool = false) {
+        public init(id: Int, pid: Int, app: String, frame: WindowBounds?, title: String, focused: Bool = false, shownURL: String? = nil) {
             self.id = id; self.pid = pid; self.app = app; self.frame = frame; self.title = title; self.focused = focused
+            self.shownURL = shownURL
         }
     }
 
@@ -102,7 +106,61 @@ public struct WindowPairing: Sendable {
     /// meanwhile runs out: the caller looks again then.
     public private(set) var settlesAt: Double?
 
+    /// Dia Spaces that aren't profiles (`namesSpace`): which sessions hold
+    /// the Space's data, by process and Space name. Learned when Dia names a
+    /// new tab for a window showing the Space (`Window.shownURL`): the
+    /// sessions with a tab at that address. A Space runs on one profile's
+    /// data, and only that profile's copy reports its tabs; Dia doesn't say
+    /// which profile (MAC-MINI-16: Space "Closet AI" runs on "Profile 15",
+    /// whose name in Local State is "UTILITY"), and its window, at the one
+    /// frame Dia has, had stayed paired with Primary's window and listed
+    /// Primary's tabs. Learned only from a fresh word: a page can change
+    /// address after Dia last said, so the address isn't checked again.
+    private var spaceOwners: [String: Owners] = [:]
+    private struct Owners { var sessions: Set<String>; var from: String; var among: Set<String> }
+
     public init() {}
+
+    /// Whether the Dia Space `window` shows is one no connected copy holds:
+    /// its profile has no copy of the extension.
+    public func showsNobodysSpace(_ window: Window, browserProfiles: Set<String>) -> Bool {
+        guard let key = Self.spaceKey(window, browserProfiles: browserProfiles) else { return false }
+        return spaceOwners[key]?.sessions.isEmpty == true
+    }
+
+    /// The key a window showing a Dia Space that isn't a profile is learned
+    /// by: its process and the Space's name. Nil for anything else.
+    private static func spaceKey(_ w: Window, browserProfiles: Set<String>) -> String? {
+        guard let space = spaceName(w.title, app: w.app, browserProfiles: browserProfiles) else { return nil }
+        return "\(w.pid)\u{1F}\(space)"
+    }
+
+    /// An address a page has in both Dia's word and the extension's: web
+    /// pages and files. Dia's own pages are named otherwise on each side.
+    static func isPageAddress(_ url: String) -> Bool {
+        guard let colon = url.firstIndex(of: ":") else { return false }
+        return ["http", "https", "file"].contains(url[..<colon].lowercased())
+    }
+
+    /// Learns which of `mine` hold the Space each of `group` shows, and gives
+    /// each window showing such a Space its owners.
+    private mutating func learnSpaces(_ group: [Window], mine: [BrowserSession], browserProfiles: Set<String>) -> [Int: Set<String>] {
+        var owners: [Int: Set<String>] = [:]
+        let ids = Set(mine.map(\.id))
+        for w in group {
+            guard let key = Self.spaceKey(w, browserProfiles: browserProfiles) else { continue }
+            let url = w.shownURL ?? ""
+            let was = spaceOwners[key]
+            if Self.isPageAddress(url), was?.from != url || was?.among != ids {
+                let holding = Set(mine.filter { s in s.store.orderedWindows.contains { $0.tabs.contains { $0.url == url } } }.map(\.id))
+                // A copy that connected since keeps what it was learned to hold.
+                let kept = was.map { $0.from == url ? holding : holding.union($0.sessions.intersection(ids)) } ?? holding
+                spaceOwners[key] = Owners(sessions: kept, from: url, among: ids)
+            }
+            if let o = spaceOwners[key] { owners[w.id] = o.sessions }
+        }
+        return owners
+    }
 
     /// The sessions a window of process `pid` can belong to: each browser
     /// profile is its own. One whose browser process isn't known yet is matched
@@ -196,11 +254,13 @@ public struct WindowPairing: Sendable {
         for (pid, group) in groups {
             let mine = Self.candidates(pid: pid, app: group[0].app, in: sessions)
             let names = Set(mine.compactMap { profileNames[$0.id] })
+            let all = mine.reduce(into: Set<String>()) { $0.formUnion(browserProfiles[$1.id] ?? []) }
+            let owners = learnSpaces(group, mine: mine, browserProfiles: all)
             let entries = mine.flatMap { s in
                 s.store.orderedWindows.map {
                     Entry(hit: Hit(session: s.id, windowId: $0.id), window: $0.window, title: $0.tabs.first(where: \.active).map(Self.shownTitle) ?? "",
                           profile: profileNames[s.id], otherProfiles: names.subtracting([profileNames[s.id]].compactMap { $0 }),
-                          browserProfiles: browserProfiles[s.id] ?? [])
+                          browserProfiles: browserProfiles[s.id] ?? [], spaceOwners: owners)
                 }
             }
             let waiting = pair(group, others: others[pid] ?? [], with: entries, pid: pid, now: now)
@@ -222,11 +282,16 @@ public struct WindowPairing: Sendable {
         var otherProfiles: Set<String> = []
         /// Every profile name its browser has, when known.
         var browserProfiles: Set<String> = []
+        /// By window: the sessions that hold the Dia Space it shows, where
+        /// learned (`WindowPairing.learnSpaces`).
+        var spaceOwners: [Int: Set<String>] = [:]
 
         /// The window's title names another browser profile than this one's
         /// (`WindowPairing.namesOtherProfile`): it is not this window,
         /// whatever else matches.
         func otherProfile(_ w: Window) -> Bool {
+            // A Dia Space whose data this session doesn't hold.
+            if let owners = spaceOwners[w.id], !owners.contains(hit.session) { return true }
             guard let profile else { return false }
             return WindowPairing.namesOtherProfile(w.title, app: w.app, profile: profile, others: otherProfiles, tab: title,
                                                    browserProfiles: browserProfiles)

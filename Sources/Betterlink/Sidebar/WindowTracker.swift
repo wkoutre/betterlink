@@ -36,6 +36,10 @@ final class WindowTracker: NSObject {
         /// (`DiaSpaceReader`); `title` then starts with it. Nil elsewhere, or
         /// before Dia has said.
         var diaSpace: String? = nil
+        /// The address of the tab a Dia window shows, as Dia's AppleScript
+        /// last said: which profile's copy holds a Space's tabs
+        /// (`WindowPairing.Window.shownURL`). Nil elsewhere, or before.
+        var diaTabURL: String? = nil
     }
 
     /// A window is followed: with a sidebar to come, or (`awaitsWord`) only
