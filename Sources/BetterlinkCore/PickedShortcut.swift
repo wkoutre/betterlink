@@ -4,7 +4,7 @@ import Foundation
 /// tab you are on to the Favorites (#30), step back and forward through
 /// recently used tabs (#46), go to the tab above or below in the order
 /// the sidebar shows them, and copy the tab's clean link. Like the Favorites' own shortcuts each takes
-/// Command or Control with a key and is registered only while a browser
+/// Command, Control or Option with a key and is registered only while a browser
 /// window with a sidebar is in front. Most are none until picked, so taking
 /// one of the browser's Command shortcuts (⌘D, ⌘↑, even ⌘C) is a choice a
 /// person makes (`Shortcut.takeover` notes it): Tab Above and Tab Below started as ⌘↑ and ⌘↓ and took those keys

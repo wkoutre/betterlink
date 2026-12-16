@@ -478,8 +478,8 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         'a link from another app whose page is already open in the profile it goes to switches to that tab (needs the Tabs extension there; off by default)',
       ).optional(),
       browsers: z.string().optional().describe('Browsers it attaches to, comma separated names or bundle ids'),
-      shortcut: z.string().optional().describe('The show/hide shortcut, Command or Control with a key: "ctrl+opt+s", "cmd+shift+s" or "⌃⌥S"'),
-      findShortcut: z.string().optional().describe('The Command Bar shortcut, Command or Control with a key: "ctrl+opt+f", "cmd+k" or "⌃⌥F"'),
+      shortcut: z.string().optional().describe('The show/hide shortcut, Command, Control or Option with a key: "ctrl+opt+s", "cmd+shift+s" or "⌃⌥S"'),
+      findShortcut: z.string().optional().describe('The Command Bar shortcut, Command, Control or Option with a key: "ctrl+opt+f", "cmd+k" or "⌃⌥F"'),
       favoriteShortcuts: z
         .string()
         .optional()
@@ -490,45 +490,45 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         .string()
         .optional()
         .describe(
-          'Adds the tab you are on to the Favorites while a browser window with a sidebar is in front: Command or Control with a key ("cmd+d"), or "none" (the default)',
+          'Adds the tab you are on to the Favorites while a browser window with a sidebar is in front: Command, Control or Option with a key ("cmd+d"), or "none" (the default)',
         ),
       recentBackShortcut: z
         .string()
         .optional()
         .describe(
-          'Previous Tab: back to the tab the browser profile in front had before. Command or Control with a key ("ctrl+j"), or "none" (the default)',
+          'Previous Tab: back to the tab the browser profile in front had before. Command, Control or Option with a key ("ctrl+j"), or "none" (the default)',
         ),
       recentForwardShortcut: z
         .string()
         .optional()
-        .describe('Next Tab: forward again after Previous Tab. Command or Control with a key, or "none" (the default)'),
+        .describe('Next Tab: forward again after Previous Tab. Command, Control or Option with a key, or "none" (the default)'),
       tabAboveShortcut: z
         .string()
         .optional()
         .describe(
-          'Tab Above: the open tab above the one you are on, in the order the sidebar shows them, wrapping at the top. Command or Control with a key ("cmd+up"), or "none" (the default)',
+          'Tab Above: the open tab above the one you are on, in the order the sidebar shows them, wrapping at the top. Command, Control or Option with a key ("cmd+up"), or "none" (the default)',
         ),
       tabBelowShortcut: z
         .string()
         .optional()
         .describe(
-          'Tab Below: the open tab below, in the sidebar\'s order, wrapping at the bottom. Command or Control with a key ("cmd+down"), or "none" (the default)',
+          'Tab Below: the open tab below, in the sidebar\'s order, wrapping at the bottom. Command, Control or Option with a key ("cmd+down"), or "none" (the default)',
         ),
       undoShortcut: z
         .string()
         .optional()
         .describe(
-          'Undo in the sidebar while a browser window with a sidebar is in front (⌘Z works while the sidebar has the keyboard). Command or Control with a key ("ctrl+opt+z", the default), or "none"',
+          'Undo in the sidebar while a browser window with a sidebar is in front (⌘Z works while the sidebar has the keyboard). Command, Control or Option with a key ("ctrl+opt+z", the default), or "none"',
         ),
       redoShortcut: z
         .string()
         .optional()
-        .describe('Redo in the sidebar, as undoShortcut. Command or Control with a key ("ctrl+opt+shift+z", the default), or "none"'),
+        .describe('Redo in the sidebar, as undoShortcut. Command, Control or Option with a key ("ctrl+opt+shift+z", the default), or "none"'),
       copyCleanLinkShortcut: z
         .string()
         .optional()
         .describe(
-          'Copy Clean Link: copies the address of the tab you are on without trackers (utm_source, fbclid and the like). Command or Control with a key ("cmd+shift+c"), or "none" (the default)',
+          'Copy Clean Link: copies the address of the tab you are on without trackers (utm_source, fbclid and the like). Command, Control or Option with a key ("cmd+shift+c"), or "none" (the default)',
         ),
     }),
     run: (c) => {

@@ -18,10 +18,11 @@ struct FavoriteShortcutsTests {
         var s = FavoriteShortcuts.off
         let quit = s.set(0, Shortcut(keyCode: 12, modifiers: Shortcut.command, key: "Q"))
         let nextTab = s.set(1, Shortcut(keyCode: 48, modifiers: Shortcut.control, key: "⇥"))
-        let option = s.set(2, Shortcut(keyCode: 18, modifiers: Shortcut.option, key: "1"))
         let shift = s.set(2, Shortcut(keyCode: 18, modifiers: Shortcut.shift, key: "1"))
-        #expect(quit && nextTab && !option && !shift)
-        #expect(s.displays.prefix(3) == ["⌘Q", "⌃⇥", "none"])
+        let bare = s.set(2, Shortcut(keyCode: 18, modifiers: 0, key: "1"))
+        let option = s.set(2, Shortcut(keyCode: 18, modifiers: Shortcut.option, key: "1"))
+        #expect(quit && nextTab && !shift && !bare && option)
+        #expect(s.displays.prefix(3) == ["⌘Q", "⌃⇥", "⌥1"])
     }
 
     @Test func onlyFavoritesThatExistInTheWindowInFrontAreRegistered() {
@@ -39,7 +40,7 @@ struct FavoriteShortcutsTests {
         var s = FavoriteShortcuts.standard
         let set1 = s.set(0, FavoriteShortcuts.standard[1])
         #expect(!set1)
-        let set2 = s.set(0, Shortcut(keyCode: 18, modifiers: Shortcut.option, key: "1"))
+        let set2 = s.set(0, Shortcut(keyCode: 18, modifiers: Shortcut.shift, key: "1"))
         #expect(!set2)
         let set3 = s.set(9, nil)
         #expect(!set3)
@@ -59,8 +60,8 @@ struct FavoriteShortcutsTests {
         #expect(FavoriteShortcuts.parse("⌃⌥")?.displays.first == "⌃⌥1")
         let list = FavoriteShortcuts.parse("cmd+1, none, ctrl+opt+k")
         #expect(list?.displays == ["⌘1", "none", "⌃⌥K"] + Array(repeating: "none", count: 6))
-        // Option alone types characters; a key twice; ten of them. ⌘Q is allowed.
-        #expect(FavoriteShortcuts.parse("opt") == nil)
+        // Shift alone types capitals; a key twice; ten of them. ⌘Q is allowed.
+        #expect(FavoriteShortcuts.parse("shift") == nil)
         #expect(FavoriteShortcuts.parse("cmd+q")?.displays.first == "⌘Q")
         #expect(FavoriteShortcuts.parse("cmd+1,cmd+1") == nil)
         #expect(FavoriteShortcuts.parse(Array(repeating: "none", count: 10).joined(separator: ",")) == nil)
@@ -84,8 +85,8 @@ struct FavoriteShortcutsTests {
         #expect(FavoriteShortcuts.load(d) == s)
         FavoriteShortcuts.off.save(d)
         #expect(FavoriteShortcuts.load(d).isOff)
-        // Stored by an older or edited file: too short, Option alone, a duplicate.
-        let q = Shortcut(keyCode: 12, modifiers: Shortcut.option, key: "Q")
+        // Stored by an older or edited file: too short, Shift alone, a duplicate.
+        let q = Shortcut(keyCode: 12, modifiers: Shortcut.shift, key: "Q")
         let one = FavoriteShortcuts.standard[0]
         let raw = try JSONEncoder().encode(["slots": [one, q, one]])
         d.set(raw, forKey: FavoriteShortcuts.defaultsKey)

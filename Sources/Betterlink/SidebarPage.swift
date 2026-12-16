@@ -407,7 +407,7 @@ private struct SafariBrowserRow: View {
 /// The shortcuts that visit the first nine Favorites: ⌘1 to ⌘9, the digits
 /// with other keys, off, or one picked for each Favorite.
 /// A shortcut a person picks (`PickedShortcut`), none or its standard one
-/// until then: Command or Control with a key, working while a browser window
+/// until then: Command, Control or Option with a key, working while a browser window
 /// with a sidebar is in front.
 private struct PickedShortcutRow: View {
     @ObservedObject var sidebar: SidebarController
@@ -418,7 +418,7 @@ private struct PickedShortcutRow: View {
     var body: some View {
         ShortcutRow(label: label, note: note, problem: sidebar.pickedProblems[which],
                     notice: sidebar.picked[which]?.takeover(does: which.does)) {
-            KeyRecorder(current: sidebar.picked[which], prompt: "Use Command or Control with a key. Esc cancels.",
+            KeyRecorder(current: sidebar.picked[which], prompt: "Use Command, Control or Option with a key. Esc cancels.",
                         check: check) { sidebar.picked[which] = $0 }
             if sidebar.picked[which] != nil {
                 Button("Clear") { sidebar.picked[which] = nil }
@@ -496,7 +496,7 @@ private struct FavoriteShortcutsRow: View {
     @ViewBuilder private func slotControls(_ n: Int, _ current: Shortcut?) -> some View {
         Text(Self.ordinal(n)).font(DS.TextStyle.caption)
         Spacer()
-        KeyRecorder(current: current, prompt: "Use Command or Control with a key. Esc cancels.", check: { check($0, slot: n) }) {
+        KeyRecorder(current: current, prompt: "Use Command, Control or Option with a key. Esc cancels.", check: { check($0, slot: n) }) {
             var s = sidebar.favoriteShortcuts
             s.set(n, $0)
             sidebar.favoriteShortcuts = s
@@ -536,13 +536,13 @@ extension FavoriteShortcuts {
     }
 }
 
-/// Click, then press the new shortcut. Escape cancels. It needs Command or
-/// Control (Shortcut.isValid).
+/// Click, then press the new shortcut. Escape cancels. It needs Command,
+/// Control or Option (Shortcut.isValid).
 private struct ShortcutRecorder: View {
     @Binding var shortcut: Shortcut
 
     var body: some View {
-        KeyRecorder(current: shortcut, prompt: "Use Command or Control with a key. Esc cancels.",
+        KeyRecorder(current: shortcut, prompt: "Use Command, Control or Option with a key. Esc cancels.",
                     check: { $0.refusal }) { shortcut = $0 }
     }
 }
@@ -552,7 +552,7 @@ extension Shortcut {
     var refusal: String? {
         if isValid { return nil }
         return key.isEmpty ? "That key can't be a shortcut. Pick another."
-            : "Add Command or Control: macOS refuses a shortcut with only Option or Shift, and a key alone would type a character."
+            : "Add Command, Control or Option: a key alone or with only Shift would take that letter from everything you type in the browser."
     }
 }
 

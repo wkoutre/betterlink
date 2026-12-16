@@ -13,14 +13,15 @@ struct ShortcutTests {
         #expect(s.display == "⌃⌥⇧⌘A")
     }
 
-    /// Only what can't work is refused: Option or Shift alone (macOS 15 and
-    /// later refuse such a hot key) and a key alone (it would type).
-    @Test func onlyOptionOrShiftAloneAKeyAloneOrNoKeyAreRefused() {
+    /// Only a key alone or with only Shift is refused: it would take that
+    /// letter from typing in the browser. macOS registers every one of these
+    /// (measured on macOS 27.2.1), so Option alone is a person's choice.
+    @Test func onlyAKeyAloneOrWithShiftOrNoKeyAreRefused() {
         #expect(!Shortcut(keyCode: 0, modifiers: Shortcut.shift, key: "A").isValid)
-        #expect(!Shortcut(keyCode: 1, modifiers: Shortcut.option, key: "S").isValid)
-        #expect(!Shortcut(keyCode: 1, modifiers: Shortcut.option | Shortcut.shift, key: "S").isValid)
         #expect(!Shortcut(keyCode: 0, modifiers: 0, key: "A").isValid)
         #expect(!Shortcut(keyCode: 0, modifiers: Shortcut.control, key: "").isValid)
+        #expect(Shortcut(keyCode: 1, modifiers: Shortcut.option, key: "S").isValid)
+        #expect(Shortcut(keyCode: 1, modifiers: Shortcut.option | Shortcut.shift, key: "S").isValid)
         #expect(Shortcut(keyCode: 1, modifiers: Shortcut.control | Shortcut.shift, key: "S").isValid)
     }
 
@@ -55,6 +56,9 @@ struct ShortcutTests {
         #expect(Shortcut.findTabDefault.takeover(does: "x") == nil)
         #expect(PickedShortcut.undo.standard?.takeover(does: "x") == nil)
         #expect(Shortcut(keyCode: 1, modifiers: Shortcut.control, key: "S").takeover(does: "x") == nil)
+        // Option alone types a character.
+        #expect(Shortcut(keyCode: 1, modifiers: Shortcut.option, key: "S").takeover(does: "Command Bar")
+                == "\(front), ⌥S is Command Bar, so it no longer types a character or moves the text cursor there.")
     }
 
     @Test func specialKeysGetReadableLabels() {
@@ -83,11 +87,11 @@ struct ShortcutTests {
         #expect(Shortcut.parse("ctrl+space")?.display == "⌃Space")
         #expect(Shortcut.parse("cmd+k")?.display == "⌘K")
         #expect(Shortcut.parse("⇧⌘S")?.display == "⇧⌘S")
+        #expect(Shortcut.parse("opt+f")?.display == "⌥F")
     }
 
     @Test func parseRefusesWhatCantBeAShortcut() {
-        #expect(Shortcut.parse("opt+f") == nil)          // no Command or Control
-        #expect(Shortcut.parse("shift+f") == nil)
+        #expect(Shortcut.parse("shift+f") == nil)        // no Command, Control or Option
         #expect(Shortcut.parse("ctrl+hyper+f") == nil)   // unknown modifier
         #expect(Shortcut.parse("ctrl+f13") == nil)       // unknown key
         #expect(Shortcut.parse("f") == nil)

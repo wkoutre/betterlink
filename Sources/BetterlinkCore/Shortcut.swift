@@ -1,7 +1,7 @@
 import Foundation
 
-/// A keyboard shortcut the user picked: a key with Command or Control (see
-/// `isValid`). Stored per Mac, like the menu bar icon.
+/// A keyboard shortcut the user picked: a key with Command, Control or
+/// Option (see `isValid`). Stored per Mac, like the menu bar icon.
 public struct Shortcut: Codable, Equatable, Sendable {
     /// The macOS virtual key code (kVK_*).
     public var keyCode: UInt32
@@ -21,17 +21,18 @@ public struct Shortcut: Codable, Equatable, Sendable {
     /// Control-Option-F (kVK_ANSI_F is 3): the Find Tab panel.
     public static let findTabDefault = Shortcut(keyCode: 3, modifiers: control | option, key: "F")
 
-    /// Usable as a sidebar shortcut: a key with Command or Control. Every
-    /// sidebar shortcut is registered only while an attached browser window is
-    /// in front (`SidebarController.updateHotKey`), so one that is also the
-    /// browser's or every app's (⌘K, ⌘C, ⌃⇥) is a choice a person may make:
-    /// it does betterlink's thing there instead, and `takeover(does:)` says so
-    /// (Nick, 2026-12-16: "if that's what I want, then that's what I want").
-    /// What can't work stays refused: macOS 15 and later refuse a hot key held
-    /// with only Option or Shift (`RegisterEventHotKey` fails), and a bare key
-    /// would take a letter from every text field in the browser.
+    /// Usable as a sidebar shortcut: a key with Command, Control or Option.
+    /// Every sidebar shortcut is registered only while an attached browser
+    /// window is in front (`SidebarController.updateHotKey`), so one that is
+    /// also the browser's or every app's (⌘K, ⌘C, ⌃⇥, ⌥S for ß) is a choice a
+    /// person may make: it does betterlink's thing there instead, and
+    /// `takeover(does:)` says so (Nick, 2026-12-16: "if that's what I want,
+    /// then that's what I want"). Only a key alone or with only Shift is
+    /// refused: macOS registers it (measured on macOS 27.2.1, every one fired),
+    /// but it would take that letter, or its capital, from every text field
+    /// in the browser, so nothing typed there could contain it.
     public var isValid: Bool {
-        !key.isEmpty && modifiers & (Self.command | Self.control) != 0
+        !key.isEmpty && modifiers & (Self.command | Self.control | Self.option) != 0
     }
 
     /// What the keys do in every app or in the browser when betterlink
@@ -67,8 +68,11 @@ public struct Shortcut: Codable, Equatable, Sendable {
     public func takeover(does: String) -> String? {
         let front = "While a browser window with a sidebar is in front"
         if let use = usualUse { return "\(front), \(display) is \(does), not \(use)." }
-        guard modifiers & Self.command != 0 else { return nil }
-        return "\(front), \(display) is \(does), even where the browser or a page uses it."
+        if modifiers & Self.command != 0 { return "\(front), \(display) is \(does), even where the browser or a page uses it." }
+        guard modifiers & Self.control == 0 else { return nil }
+        // Option without Command or Control types a character (⌥S is ß) or
+        // moves the text cursor (⌥←).
+        return "\(front), \(display) is \(does), so it no longer types a character or moves the text cursor there."
     }
 
     /// The Control shortcuts browsers define themselves. Chromium spreads them
