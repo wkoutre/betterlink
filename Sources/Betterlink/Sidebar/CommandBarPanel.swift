@@ -1,5 +1,6 @@
 import AppKit
 import BetterlinkCore
+import Combine
 import SwiftUI
 import TabSyncCore
 
@@ -20,6 +21,9 @@ final class CommandBarPanel {
     /// Where it was opened, read once as it opens: what its actions act on.
     private var place: SidebarController.BarPlace?
     private var keys: Any?
+    /// Follows browsers connecting while it is open (`connected`).
+    private var watch: AnyCancellable?
+    private var connectedKey = ""
 
     var isShown: Bool { panel?.isVisible == true }
 
@@ -67,6 +71,30 @@ final class CommandBarPanel {
         panel.makeKeyAndOrderFront(nil)
         watchKeys(true)
         loadRecent()
+        // Opened right after betterlink starts, no browser has connected yet
+        // (`start()` only begins connecting), so the place, its actions and the
+        // browser's pages were read from nothing: "Extensions" found nothing on
+        // every first open (MAC-MINI-16, 5 of 5 launches). Read them again as
+        // browsers connect, keeping what is typed.
+        connectedKey = Self.connectedKey(TabsModel.shared.sessions)
+        watch = TabsModel.shared.$sessions.receive(on: RunLoop.main).sink { [weak self] list in self?.connected(list) }
+    }
+
+    /// What decides the bar's actions and pages: which browser profiles are
+    /// connected and what their extensions run. Tabs changing don't change it.
+    nonisolated static func connectedKey(_ sessions: [BrowserSession]) -> String {
+        sessions.map { s in [s.socketPath, s.ops.sorted().joined(separator: ","), s.acts.sorted().joined(separator: ",")].joined(separator: "|") }
+            .sorted().joined(separator: ";")
+    }
+
+    private func connected(_ sessions: [BrowserSession]) {
+        let key = Self.connectedKey(sessions)
+        guard isShown, key != connectedKey else { return }
+        connectedKey = key
+        place = SidebarController.shared.barPlace()
+        state.reread(place: place, fixed: fixedEntries(place), pages: pagesSession(place))
+        loadRecent()
+        if state.stack.isEmpty, !state.query.isEmpty { find(state.query) }
     }
 
     /// The browser's recently closed tabs and reading list, read as it opens.
@@ -227,6 +255,7 @@ final class CommandBarPanel {
 
     func close() {
         watchKeys(false)
+        watch = nil
         panel?.orderOut(nil)
         state.stack = []
         state.forward = []
@@ -627,6 +656,15 @@ final class CommandBarState: ObservableObject {
         pagesBrowser = pages.map { CommandBar.shortName($0.browser) }
         canSearch = place != nil
         learned = CommandBarLearning.clean(MenuBarIcon.defaults().data(forKey: Self.learnedKey))
+    }
+
+    /// The same, read again as a browser connects, keeping what is typed and shown.
+    func reread(place: SidebarController.BarPlace?, fixed: [CommandBar.Entry], pages: BrowserSession?) {
+        self.fixed = fixed
+        pagesBrowser = pages.map { CommandBar.shortName($0.browser) }
+        canSearch = place != nil
+        // A redraw: the view ranks from `fixed`, which isn't published.
+        objectWillChange.send()
     }
 
     func push(_ s: Shown, fromForward: Bool) {

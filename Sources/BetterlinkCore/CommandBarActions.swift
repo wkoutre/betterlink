@@ -137,17 +137,22 @@ public enum CommandBarActions {
         window.filter { $0.index > tab.index }.map(\.id)
     }
 
-    /// Every tab with the address of one before it, in all windows, but
-    /// never one in front or pinned.
+    /// Every copy of an address open more than once, in all windows, so one
+    /// tab per address stays: the one in front, else a pinned one, else the first.
     public static func duplicates(in windows: [[Tab]]) -> [Int] {
-        var seen = Set<String>(), out: [Int] = []
-        for w in windows {
-            for t in w {
-                if seen.contains(t.url), !t.active, !t.pinned { out.append(t.id) }
-                seen.insert(t.url)
-            }
+        // One tab stays per address: the one in front when it is a copy,
+        // else a pinned one, else the first. Pinned copies are never closed.
+        var order: [String] = [], copies: [String: [Tab]] = [:]
+        for t in windows.joined() {
+            if copies[t.url] == nil { order.append(t.url) }
+            copies[t.url, default: []].append(t)
         }
-        return out
+        return order.flatMap { url -> [Int] in
+            let list = copies[url]!
+            guard list.count > 1 else { return [] }
+            let keep = (list.first(where: \.active) ?? list.first(where: \.pinned) ?? list[0]).id
+            return list.filter { $0.id != keep && !$0.pinned }.map(\.id)
+        }
     }
 
     /// Tabs to group by site: each site with two or more ungrouped, unpinned
@@ -166,6 +171,16 @@ public enum CommandBarActions {
     /// The pages `page` opens, by id: a pick of one of these shows choices
     /// instead of acting (the bar's nested pages, `betterlink bar run` without `--confirm`).
     public static let pages = guarded + ["group.add"]
+
+    /// The extension action (`act`) a page or a choice on it needs, so a
+    /// browser whose extension lacks it is told so before anything is asked.
+    public static func requiredAct(_ id: String) -> String? {
+        let base = id.hasPrefix("do:") ? String(id.dropFirst(3)) : id
+        let table = [("data.clear", "deleteData"), ("ext.set", "setExtension"), ("ext", "extensions"),
+                     ("privacy.flip", "flipPrivacy"), ("privacy", "privacy"), ("site.set", "setSite"),
+                     ("site.reset", "resetSite"), ("site", "site"), ("dl.", "downloads"), ("win.close", "closeWindow")]
+        return table.first { base.hasPrefix($0.0) }?.1
+    }
 
     /// Whether `id` opens a page of choices rather than doing something.
     public static func opensPage(_ id: String) -> Bool {

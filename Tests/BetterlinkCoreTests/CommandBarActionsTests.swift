@@ -53,6 +53,34 @@ struct CommandBarActionsTests {
         for id in opening { #expect(CommandBarActions.opensPage(id), "\(id)") }
     }
 
+    /// Twelve copies of one page leave exactly one: the one in front, not
+    /// the first as well (MAC-MINI-16, 2026-12-16: "Close 10" for 12 copies).
+    @Test func duplicatesLeaveOneTabPerAddress() {
+        let copies = (0..<12).map { i in Tab(id: 10 + i, windowId: 1, index: i, url: "https://dup.test/", active: i == 4) }
+        let closing = CommandBarActions.duplicates(in: [copies])
+        #expect(closing.count == 11 && !closing.contains(14))
+        // Without one in front, a pinned copy stays, and pinned copies never close.
+        let pinned = [Tab(id: 1, windowId: 1, index: 0, url: "https://p.test/"),
+                      Tab(id: 2, windowId: 1, index: 1, url: "https://p.test/", pinned: true),
+                      Tab(id: 3, windowId: 2, index: 0, url: "https://p.test/", pinned: true)]
+        #expect(CommandBarActions.duplicates(in: [Array(pinned[0...1]), [pinned[2]]]) == [1])
+        #expect(CommandBarActions.duplicates(in: [[Tab(id: 9, windowId: 1, index: 0, url: "https://one.test/")]]).isEmpty)
+    }
+
+    @Test func pagesNameTheActTheyNeed() {
+        #expect(CommandBarActions.requiredAct("data.clear") == "deleteData")
+        #expect(CommandBarActions.requiredAct("do:data.clear/cache/3600") == "deleteData")
+        #expect(CommandBarActions.requiredAct("ext:abc") == "extensions")
+        #expect(CommandBarActions.requiredAct("do:ext.set/abc/0") == "setExtension")
+        #expect(CommandBarActions.requiredAct("do:privacy.flip/network/x") == "flipPrivacy")
+        #expect(CommandBarActions.requiredAct("site.permissions") == "site")
+        #expect(CommandBarActions.requiredAct("do:site.reset/camera") == "resetSite")
+        #expect(CommandBarActions.requiredAct("dl.clear") == "downloads")
+        #expect(CommandBarActions.requiredAct("do:win.close") == "closeWindow")
+        #expect(CommandBarActions.requiredAct("tabs.closeDuplicates") == nil)
+        #expect(CommandBarActions.requiredAct("tab.pin") == nil)
+    }
+
     @Test func tabActionsSendTheTab() async {
         let f = Fake(), p = Self.place(tabs: tabs, front: 2)
         #expect(await A.run("tab.pin", at: p, f.driver) == .close)

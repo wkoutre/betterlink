@@ -52,6 +52,20 @@ struct CommandBarPanelTests {
         #expect(more.map(\.kind) == [.bookmark, .history])
     }
 
+    /// The bar reads its actions and pages again when a browser connects or
+    /// its extension changes, not when tabs change (first open after launch).
+    @Test func readsAgainWhenABrowserConnects() {
+        let none = CommandBarPanel.connectedKey([])
+        var a = BrowserSession(socketPath: "/a")
+        let one = CommandBarPanel.connectedKey([a])
+        #expect(one != none)
+        a.store = TabStore()
+        #expect(CommandBarPanel.connectedKey([a]) == one)
+        a.acts = ["find"]
+        #expect(CommandBarPanel.connectedKey([a]) != one)
+        #expect(CommandBarPanel.connectedKey([a, BrowserSession(socketPath: "/b")]) == CommandBarPanel.connectedKey([BrowserSession(socketPath: "/b"), a]))
+    }
+
     /// Every betterlink page the bar offers goes to a page, and a tab's entry id finds the tab again.
     @MainActor @Test func pagesAndTabEntries() {
         for e in BetterlinkPages.entries { #expect(BetterlinkPages.page(e.id) != nil, "\(e.id)") }
