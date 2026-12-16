@@ -46,7 +46,7 @@ struct PickedShortcutTests {
         #expect(PickedShortcut.parse("ctrl+opt+z") == .some(PickedShortcut.undo.standard))
         #expect(PickedShortcut.parse("ctrl+opt+shift+z") == .some(PickedShortcut.redo.standard))
         for p in [PickedShortcut.undo, .redo] {
-            #expect(p.standard?.canVisitFavorite == true)
+            #expect(p.standard?.isValid == true)
             #expect(p.problem(p.standard, toggle: .sidebarDefault, find: .findTabDefault, favorites: .standard,
                               picked: PickedShortcut.loadAll(d)) == nil)
         }
@@ -66,11 +66,12 @@ struct PickedShortcutTests {
         #expect(PickedShortcut.parse("off") == .some(nil))
         #expect(PickedShortcut.parse("cmd+d")??.keyCode == 2)
         #expect(PickedShortcut.parse("⌃⌥S")??.key == "S")
-        // A key alone types; quit and copy every app needs.
+        // A key alone types, and macOS refuses Shift alone. Quit and copy
+        // are a person's choice (Nick, 2026-12-16).
         #expect(PickedShortcut.parse("d") == nil)
         #expect(PickedShortcut.parse("shift+d") == nil)
-        #expect(PickedShortcut.parse("cmd+q") == nil)
-        #expect(PickedShortcut.parse("cmd+c") == nil)
+        #expect(PickedShortcut.parse("cmd+q")??.display == "⌘Q")
+        #expect(PickedShortcut.parse("cmd+c")??.display == "⌘C")
         #expect(PickedShortcut.parse("nonsense") == nil)
     }
 

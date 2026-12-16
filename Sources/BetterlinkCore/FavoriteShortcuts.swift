@@ -1,21 +1,5 @@
 import Foundation
 
-extension Shortcut {
-    /// Usable to visit a Favorite: a key with Command or Control. These are
-    /// registered only while a browser window with a sidebar is in front, and
-    /// only for Favorites that exist (`FavoriteShortcuts.registered`), so
-    /// taking one of the browser's own Command shortcuts is the point (⌘1
-    /// goes to the first Favorite instead of the first tab). A few are never
-    /// taken: those every Mac app needs (quit, close, copy, paste, undo) and
-    /// the browser's Control shortcuts `isBrowserShortcut` lists.
-    public var canVisitFavorite: Bool {
-        guard !key.isEmpty, modifiers & (Self.command | Self.control) != 0, !isBrowserShortcut else { return false }
-        // Q W H M C V X A Z , with Command alone, or with Shift (⇧⌘Z redo).
-        let essential: Set<UInt32> = [12, 13, 4, 46, 8, 9, 7, 0, 6, 43]
-        return !(essential.contains(keyCode) && modifiers & ~Self.shift == Self.command)
-    }
-}
-
 /// The shortcuts that visit the sidebar's Favorites: one for each of the
 /// first nine, ⌘1 to ⌘9 unless changed, or none for a Favorite. Pressed while
 /// a browser window with a sidebar is in front, the Nth one opens that
@@ -24,7 +8,7 @@ extension Shortcut {
 public struct FavoriteShortcuts: Codable, Equatable, Sendable {
     public static let count = 9
     /// The key codes of 1 to 9 (kVK_ANSI_1 … kVK_ANSI_9).
-    static let digitCodes: [UInt32] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
+    public static let digitCodes: [UInt32] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
 
     /// One for each of the first nine Favorites, nil for none.
     public private(set) var slots: [Shortcut?]
@@ -33,7 +17,7 @@ public struct FavoriteShortcuts: Codable, Equatable, Sendable {
         var kept: [Shortcut?] = []
         for s in slots.prefix(Self.count) {
             // One no Favorite can use, or one an earlier Favorite has, is none.
-            kept.append(s.flatMap { $0.canVisitFavorite && !kept.contains($0) ? $0 : nil })
+            kept.append(s.flatMap { $0.isValid && !kept.contains($0) ? $0 : nil })
         }
         self.slots = kept + Array(repeating: nil, count: Self.count - kept.count)
     }
@@ -72,7 +56,7 @@ public struct FavoriteShortcuts: Codable, Equatable, Sendable {
     public mutating func set(_ index: Int, _ shortcut: Shortcut?) -> Bool {
         guard slots.indices.contains(index) else { return false }
         if let shortcut {
-            guard shortcut.canVisitFavorite else { return false }
+            guard shortcut.isValid else { return false }
             if slots.enumerated().contains(where: { $0.offset != index && $0.element == shortcut }) { return false }
         }
         slots[index] = shortcut
