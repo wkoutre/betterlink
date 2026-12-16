@@ -31,9 +31,7 @@ final class CommandBarPanel {
     func show(over window: CGRect?) {
         TabsModel.shared.start()
         place = SidebarController.shared.barPlace()
-        state.query = ""
-        state.selected = 0
-        state.fixed = fixedEntries(place)
+        state.open(place: place, fixed: fixedEntries(place), pages: pagesSession(place))
         let panel = self.panel ?? makePanel()
         self.panel = panel
         // Made each time it opens and dropped when it closes, so tab changes
@@ -68,6 +66,61 @@ final class CommandBarPanel {
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.makeKeyAndOrderFront(nil)
         watchKeys(true)
+        loadRecent()
+    }
+
+    /// The browser's recently closed tabs and reading list, read as it opens.
+    private func loadRecent() {
+        guard let p = place, p.session.can(act: "recent") else { return }
+        let s = p.session
+        Task { @MainActor in
+            let a = await TabsModel.shared.ask(.act("recent"), to: s)
+            guard a.ok, let r = a.result, self.isShown else { return }
+            self.state.recent = Self.recentEntries(r)
+        }
+    }
+
+    /// Recently closed tabs and the reading list as rows.
+    nonisolated static func recentEntries(_ r: JSONValue) -> [CommandBar.Entry] {
+        let closed = (r["closed"]?.array ?? []).compactMap { c -> CommandBar.Entry? in
+            guard let id = c["sessionId"]?.string, let url = c["url"]?.string else { return nil }
+            let title = c["title"]?.string ?? ""
+            return .init(id: "closed:" + id, kind: .closed, title: title.isEmpty ? TabSearch.shown(url) : title, detail: TabSearch.shown(url), url: url)
+        }
+        let reading = (r["reading"]?.array ?? []).compactMap { e -> CommandBar.Entry? in
+            guard let url = e["url"]?.string else { return nil }
+            let title = e["title"]?.string ?? ""
+            return .init(id: "reading:" + url, kind: .reading, title: title.isEmpty ? TabSearch.shown(url) : title, detail: TabSearch.shown(url), url: url)
+        }
+        return closed + reading
+    }
+
+    /// Bookmarks and history for what is typed, from the browser's own
+    /// indexes. Asked a beat after typing stops; an answer for words since
+    /// changed is dropped.
+    fileprivate func find(_ query: String) {
+        guard let s = place?.session, s.can(act: "find") else { return }
+        let text = query.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { state.remote = []; return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard self.state.query.trimmingCharacters(in: .whitespaces) == text, self.state.stack.isEmpty else { return }
+            let a = await TabsModel.shared.ask(.act("find", ["text": .string(text)]), to: s)
+            guard a.ok, let r = a.result, self.state.query.trimmingCharacters(in: .whitespaces) == text else { return }
+            self.state.remote = Self.foundEntries(r)
+        }
+    }
+
+    nonisolated static func foundEntries(_ r: JSONValue) -> [CommandBar.Entry] {
+        func rows(_ key: String, _ kind: CommandBar.Kind) -> [CommandBar.Entry] {
+            (r[key]?.array ?? []).enumerated().compactMap { i, e in
+                guard let url = e["url"]?.string else { return nil }
+                let title = e["title"]?.string ?? ""
+                return .init(id: "\(kind.rawValue):\(e["id"]?.string ?? String(i)):\(url)", kind: kind,
+                             title: title.isEmpty ? TabSearch.shown(url) : title, detail: TabSearch.shown(url), url: url)
+            }
+        }
+        return rows("bookmarks", .bookmark) + rows("history", .history)
     }
 
     /// Where it opened: its top stays put while it grows and shrinks with
@@ -125,6 +178,8 @@ final class CommandBarPanel {
         var width: CGFloat
         /// The search field and the space around it.
         var header: CGFloat
+        /// The line under the field: the scopes on the first page, the page's name on the others.
+        var bar: CGFloat
         /// One result: two lines of text beside the site's icon.
         var row: CGFloat
         /// The space above and below the list of results.
@@ -137,8 +192,9 @@ final class CommandBarPanel {
         var visibleRows = 8
 
         @MainActor static var current: Metrics {
-            Metrics(width: DS.scaled(560),
+            Metrics(width: DS.scaled(600),
                     header: DS.Size.sizeControlLg + DS.Space.space3 * 2,
+                    bar: DS.scaled(30),
                     row: DS.scaled(44),
                     listInset: DS.Space.space2,
                     // As tall as one result, so the first match doesn't jump the panel.
@@ -147,12 +203,13 @@ final class CommandBarPanel {
         }
     }
 
-    /// The panel's height: the field, then the results (or a one-line message
-    /// when there are none), then the keys. Never taller than `limit`.
+    /// The panel's height: the field, the scopes or page line, then the
+    /// results (or a one-line message when there are none), then the keys.
+    /// Never taller than `limit`.
     nonisolated static func height(rows: Int, metrics m: Metrics, limit: CGFloat) -> CGFloat {
         let body = rows > 0 ? CGFloat(min(rows, m.visibleRows)) * m.row + m.listInset * 2 : m.message
         // One point for the line between each part.
-        return min(m.header + 1 + body + 1 + m.footer, limit)
+        return min(m.header + m.bar + 1 + body + 1 + m.footer, limit)
     }
 
     /// What the panel says while it shows no results.
@@ -165,12 +222,14 @@ final class CommandBarPanel {
         }
         let what = tabs == 1 ? "your 1 open tab" : "your \(tabs) open tabs"
         let place = browsers == 1 ? "1 browser profile" : "\(browsers) browser profiles"
-        return ("Type to find a tab, a page or an action", "Searches \(what) in \(place), saved links and settings.")
+        return ("Type to find a tab, a page or an action", "Searches \(what) in \(place), saved links, bookmarks, history and settings.")
     }
 
     func close() {
         watchKeys(false)
         panel?.orderOut(nil)
+        state.stack = []
+        state.forward = []
         // After whatever closed it (a click on a row) has finished with the view.
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.isShown else { return }
@@ -180,32 +239,61 @@ final class CommandBarPanel {
 
     // MARK: - What it holds, and doing it
 
+    /// The browser profile whose own pages it lists: the place's, when that
+    /// is a Chromium browser, else the first connected Chromium one, so
+    /// "Extensions" finds Chrome's page even over Safari or Firefox.
+    private func pagesSession(_ p: SidebarController.BarPlace?) -> BrowserSession? {
+        func chromium(_ s: BrowserSession) -> Bool { Browser.known.first { $0.name == s.browser }?.family == .chromium }
+        if let s = p?.session, chromium(s) { return s }
+        return TabsModel.shared.sessions.first(where: chromium)
+    }
+
     /// The entries that don't change while it is open: saved links, actions,
-    /// the browser's pages and betterlink's pages. Tabs are read live.
+    /// betterlink's pages, the browser's pages and the ones it has had open.
+    /// Tabs are read live; recently closed tabs and bookmarks come from the browser.
     private func fixedEntries(_ p: SidebarController.BarPlace?) -> [CommandBar.Entry] {
         var out: [CommandBar.Entry] = []
         if let profile = p?.profile {
             for l in profile.allLinks {
-                out.append(.init(id: "saved:" + l.id.uuidString, kind: .saved, title: l.title, detail: TabSearch.shown(l.url)))
+                out.append(.init(id: "saved:" + l.id.uuidString, kind: .saved, title: l.title, detail: TabSearch.shown(l.url), url: l.url))
             }
         }
-        if let p { out += CommandBar.actions(context(p)) }
+        out += CommandBar.actions(p.map(context) ?? CommandBar.Context())
         out += BetterlinkPages.entries
-        if let p, let family = Browser.known.first(where: { $0.name == p.session.browser })?.family {
-            out += CommandBar.browserPages(family)
+        if pagesSession(p) != nil {
+            let pages = CommandBar.browserPages(.chromium)
+            out += pages
+            out += CommandBar.visitedEntries(Self.rememberVisited(), listed: pages.map(\.detail))
         }
         return out
+    }
+
+    /// Remembers the browser's own pages open now (brave://rewards…) and
+    /// hands back what is remembered (on this Mac only, never private windows).
+    private static func rememberVisited() -> [String: CommandBar.Visited] {
+        let d = MenuBarIcon.defaults()
+        let saved = (d.data(forKey: "bar.visited")).flatMap { try? JSONDecoder().decode([String: CommandBar.Visited].self, from: $0) } ?? [:]
+        let seen = TabsModel.shared.sessions.flatMap { s in
+            s.store.orderedWindows.flatMap { w in w.tabs.map { (url: $0.url, title: $0.title, incognito: w.window.incognito) } }
+        }
+        let next = CommandBar.remember(saved, seen: seen, now: Date().timeIntervalSince1970 * 1000)
+        if next != saved, let data = try? JSONEncoder().encode(next) { d.set(data, forKey: "bar.visited") }
+        return next
     }
 
     private func context(_ p: SidebarController.BarPlace) -> CommandBar.Context {
         var c = CommandBar.Context()
         c.ops = p.session.ops
+        c.acts = p.session.acts
+        c.hasWindow = p.windowId != nil
         let chromium = Browser.known.first { $0.name == p.session.browser }?.family == .chromium
         if chromium { c.newTabPage = "chrome://newtab/" }
         if let tab = p.tab {
             c.hasTab = !tab.url.isEmpty
             c.muted = tab.muted
             c.audible = tab.audible
+            c.pinned = tab.pinned
+            c.grouped = tab.groupId != TabGroup.none
             if let profile = p.profile, let m = p.match {
                 c.canSave = !profile.isNoProfile && !profile.favoritesFull && !m.links.claimed.contains(tab.id)
             }
@@ -221,12 +309,148 @@ final class CommandBarPanel {
         p.session.can(.open) ? TabsModel.shared.sendTargets(for: tab, from: p.session, incognito: p.match?.incognito ?? false) : []
     }
 
-    private func pick(_ r: CommandBar.Result) {
-        close()
-        run(r.entry)
+    /// How the actions reach the place's browser.
+    private func driver(_ s: BrowserSession) -> CommandBarActions.Driver {
+        CommandBarActions.Driver(send: { cmd in await TabsModel.shared.ask(cmd, to: s) },
+                                 copy: { text in DispatchQueue.main.async { TabsModel.copy(text) } })
     }
 
-    /// Does what an entry stands for, in the window the bar opened over.
+    private func corePlace(_ p: SidebarController.BarPlace) -> CommandBarActions.Place {
+        // The session as it is now, so counts (Close Other Tabs) are current.
+        let s = TabsModel.shared.sessions.first { $0.socketPath == p.session.socketPath } ?? p.session
+        return CommandBarActions.Place(session: s, windowId: p.windowId, tab: p.tab)
+    }
+
+    private func pick(_ r: CommandBar.Result) {
+        let e = r.entry
+        if e.kind == .action, e.opens { return open(e, learn: true) }
+        state.learn(e)
+        if e.kind == .action { return runAction(e) }
+        close()
+        run(e)
+    }
+
+    /// Opens the page of choices `e` stands for.
+    private func open(_ e: CommandBar.Entry, learn: Bool, fromForward: Bool = false) {
+        guard let p = place else { return NSSound.beep() }
+        Task { @MainActor in
+            do {
+                let page = try await CommandBarActions.page(e.id, at: corePlace(p), driver(p.session))
+                if learn { self.state.learn(e) }
+                self.state.push(.init(source: e, page: page), fromForward: fromForward)
+            } catch {
+                self.state.say("Couldn't open it: \(error)")
+            }
+        }
+    }
+
+    /// Back one page (Escape, Delete in an empty field, ⌘[, the mouse's back
+    /// button). False when on the first page.
+    @discardableResult
+    func goBack() -> Bool {
+        guard let page = state.stack.popLast() else { return false }
+        state.forward.append(page.source)
+        state.query = ""
+        refreshTop()
+        return true
+    }
+
+    /// Forward to the page Back left (⌘], the mouse's forward button).
+    func goForward() {
+        guard let source = state.forward.popLast() else { return }
+        open(source, learn: false, fromForward: true)
+    }
+
+    /// The page now on top shows what the choice just made changed.
+    private func refreshTop() {
+        guard let p = place, let top = state.stack.last else { return }
+        Task { @MainActor in
+            if let page = try? await CommandBarActions.page(top.source.id, at: corePlace(p), driver(p.session)),
+               self.state.stack.last?.source == top.source {
+                self.state.stack[self.state.stack.count - 1].page = page
+            }
+        }
+    }
+
+    /// An action, or a choice on a page.
+    private func runAction(_ e: CommandBar.Entry) {
+        let id = e.id
+        if id == "cancel" { goBack(); return }
+        // The app's own.
+        switch id {
+        case "do:bar.clearLearned":
+            state.clearLearned()
+            state.stack = []; state.forward = []; state.query = ""
+            state.say("Learned ranking cleared")
+            return
+        case "bar.shortcut":
+            close()
+            BetterlinkWindow.open(.sidebar)
+            return
+        default: break
+        }
+        guard let p = place else { return NSSound.beep() }
+        if id.hasPrefix("ext.options/") || id.hasPrefix("ext.details/") {
+            Task { @MainActor in
+                guard let url = await CommandBarActions.extensionPage(id, self.driver(p.session)) else { return self.state.say("No such page") }
+                self.close()
+                TabsModel.shared.open(url, in: p.session, windowId: p.windowId)
+                NSRunningApplication(processIdentifier: pid_t(p.session.browserPid))?.activate()
+            }
+            return
+        }
+        let s = p.session
+        switch id {
+        case "tab.copyCleanLink":
+            close()
+            if let tab = p.tab { TabsModel.copyClean(tab.url) }
+            return
+        case "tab.copyLink":
+            close()
+            if let tab = p.tab { TabsModel.copy(tab.url) }
+            return
+        case "tab.favorite":
+            close()
+            if let tab = p.tab { SidebarController.shared.saveTab(tab, in: p) }
+            return
+        case "sidebar.show", "sidebar.hide":
+            close()
+            if let i = p.instance { SidebarController.shared.toggle(i) }
+            return
+        default:
+            if id.hasPrefix("tab.send."), let n = Int(id.dropFirst("tab.send.".count)), let tab = p.tab {
+                close()
+                let targets = sendTargets(p, tab)
+                if targets.indices.contains(n) { TabsModel.shared.send(tab, from: s, to: targets[n]) }
+                return
+            }
+        }
+        let where_ = corePlace(p)
+        Task { @MainActor in
+            let outcome = await CommandBarActions.run(id, at: where_, self.driver(s))
+            switch outcome {
+            case .close:
+                self.close()
+                NSRunningApplication(processIdentifier: pid_t(s.browserPid))?.activate()
+            case .keep(let message):
+                self.state.say(message)
+            case .pop(let message):
+                self.goBack()
+                self.state.forward = []
+                if let message { self.state.say(message) }
+            case .reset(let message):
+                self.state.stack = []; self.state.forward = []; self.state.query = ""
+                if let message { self.state.say(message) }
+            case .failed(let why):
+                self.state.say(why)
+                NSSound.beep()
+            case .notHere:
+                NSSound.beep()
+            }
+        }
+    }
+
+    /// Does what a found entry stands for, in the window the bar opened over.
     private func run(_ e: CommandBar.Entry) {
         let model = TabsModel.shared
         let p = place
@@ -245,49 +469,42 @@ final class CommandBarPanel {
             guard let p, let profile = p.profile, let link = profile.allLinks.first(where: { "saved:" + $0.id.uuidString == e.id }) else { return }
             if let i = p.instance, let m = p.match { i.openOrSwitch(link, m) } else { model.open(link, in: p.session, windowId: p.windowId) }
             bringBrowserForward(p.session)
-        case .open, .search:
-            // As the sidebar's New Tab field: an address opens, words are searched for.
+        case .open, .bookmark, .reading, .history:
             guard let p else { return NSSound.beep() }
-            model.open(e.detail, in: p.session, windowId: p.windowId)
+            model.open(e.kind == .open ? e.detail : e.url, in: p.session, windowId: p.windowId)
+            bringBrowserForward(p.session)
+        case .search:
+            // The browser's own search engine where its extension can ask for
+            // it (Traveler's search); else as the sidebar's New Tab field does.
+            guard let p else { return NSSound.beep() }
+            if p.session.can(act: "search") {
+                var args: [String: JSONValue] = ["text": .string(e.detail)]
+                if let w = p.windowId { args["windowId"] = .number(Double(w)) }
+                model.send(.act("search", args), to: p.session)
+            } else {
+                model.open(e.detail, in: p.session, windowId: p.windowId)
+            }
+            bringBrowserForward(p.session)
+        case .closed:
+            guard let p else { return }
+            model.send(.act("restoreClosed", ["sessionId": .string(String(e.id.dropFirst("closed:".count)))]), to: p.session)
             bringBrowserForward(p.session)
         case .browserPage:
-            guard let p else { return }
-            model.open(e.detail, in: p.session, windowId: p.windowId)
-            bringBrowserForward(p.session)
+            // In the place's browser when it is a Chromium one, else in the
+            // Chromium browser whose pages are listed.
+            guard let s = pagesSession(p) else { return }
+            let url = CommandBar.isInternalPage(e.detail) ? CommandBar.chromeSpelling(e.detail) : e.detail
+            model.open(url, in: s, windowId: s.socketPath == p?.session.socketPath ? p?.windowId : nil)
+            bringBrowserForward(s)
         case .setting:
             if let page = BetterlinkPages.page(e.id) { BetterlinkWindow.open(page) }
         case .action:
-            guard let p else { return }
-            runAction(e.id, p)
-        }
-    }
-
-    private func runAction(_ id: String, _ p: SidebarController.BarPlace) {
-        let model = TabsModel.shared
-        let s = p.session
-        if id == "tab.new" { model.open("chrome://newtab/", in: s, windowId: p.windowId); return }
-        if id == "sidebar.show" || id == "sidebar.hide" { if let i = p.instance { SidebarController.shared.toggle(i) }; return }
-        guard let tab = p.tab else { return }
-        switch id {
-        case "tab.copyCleanLink": TabsModel.copyClean(tab.url)
-        case "tab.copyLink": TabsModel.copy(tab.url)
-        case "tab.favorite": SidebarController.shared.saveTab(tab, in: p)
-        case "tab.reload": model.reload(tab, in: s)
-        case "tab.duplicate": model.duplicate(tab, in: s)
-        case "tab.mute": model.setMuted(true, tab, in: s)
-        case "tab.unmute": model.setMuted(false, tab, in: s)
-        case "tab.newWindow": model.moveToNewWindow(tab, in: s)
-        case "tab.close": model.close([tab], in: s)
-        default:
-            if id.hasPrefix("tab.send."), let n = Int(id.dropFirst("tab.send.".count)) {
-                let targets = sendTargets(p, tab)
-                if targets.indices.contains(n) { model.send(tab, from: s, to: targets[n]) }
-            }
+            break
         }
     }
 
     private func makePanel() -> Panel {
-        let p = Panel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 420),
+        let p = Panel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 420),
                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         p.level = .floating
         p.isOpaque = false
@@ -300,22 +517,50 @@ final class CommandBarPanel {
         return p
     }
 
-    /// The arrows, Return and Escape, before the text field's editor takes them.
+    /// The keys before the text field's editor takes them: the arrows (and
+    /// ⌃N ⌃P), Return, Escape (back a page, then close), Tab (the next
+    /// scope), Delete in an empty field (back), ⌘[ ⌘] and the mouse's side
+    /// buttons (back and forward through pages), ⌘⌫ (close the tab chosen).
     private func watchKeys(_ on: Bool) {
         if let keys { NSEvent.removeMonitor(keys); self.keys = nil }
         guard on else { return }
-        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+        keys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .otherMouseUp]) { [weak self] e in
             guard let self, let panel = self.panel, e.window === panel else { return e }
-            switch e.keyCode {
-            case 125: self.state.move(1); return nil // ↓
-            case 126: self.state.move(-1); return nil // ↑
-            case 53: self.close(); return nil // ⎋
-            case 36, 76: // ↩, enter
+            if e.type == .otherMouseUp {
+                if e.buttonNumber == 3 { self.goBack(); return nil }
+                if e.buttonNumber == 4 { self.goForward(); return nil }
+                return e
+            }
+            let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
+            switch (e.keyCode, mods) {
+            case (125, []), (45, [.control]): self.state.move(1); return nil // ↓, ⌃N
+            case (126, []), (35, [.control]): self.state.move(-1); return nil // ↑, ⌃P
+            case (53, _): if !self.goBack() { self.close() }; return nil // ⎋
+            case (36, _), (76, _): // ↩, enter
                 if let item = self.state.current { self.pick(item) }
                 return nil
+            case (48, []), (48, [.shift]): // ⇥, ⇧⇥
+                if self.state.stack.isEmpty { self.state.scope = self.state.scope.next(mods.contains(.shift) ? -1 : 1) }
+                return nil
+            case (33, [.command]): self.goBack(); return nil // ⌘[
+            case (30, [.command]): self.goForward(); return nil // ⌘]
+            case (51, [.command]): // ⌘⌫ closes the tab chosen
+                if let r = self.state.current, r.entry.kind == .tab { self.closeTab(r.entry) }
+                return nil
+            case (51, []) where self.state.query.isEmpty && !self.state.stack.isEmpty:
+                self.goBack(); return nil
             default: return e
             }
         }
+    }
+
+    private func closeTab(_ e: CommandBar.Entry) {
+        let parts = e.id.split(separator: "|", maxSplits: 1).map(String.init)
+        let model = TabsModel.shared
+        guard parts.count == 2, let id = Int(parts[1]), let s = model.sessions.first(where: { $0.socketPath == parts[0] }),
+              let tab = s.store.orderedWindows.lazy.flatMap(\.tabs).first(where: { $0.id == id }) else { return }
+        model.close([tab], in: s)
+        state.say("Tab closed")
     }
 
     /// A borderless panel that can take the keyboard, and says when it lost it.
@@ -329,17 +574,81 @@ final class CommandBarPanel {
     }
 }
 
-/// What is typed and which result is chosen.
+/// What is typed, which page and scope it shows, and which result is chosen.
 @MainActor
 final class CommandBarState: ObservableObject {
-    @Published var query = "" { didSet { if query != oldValue { selected = 0 } } }
+    @Published var query = "" {
+        didSet {
+            guard query != oldValue else { return }
+            selected = 0
+            if stack.isEmpty { CommandBarPanel.shared.find(query) }
+        }
+    }
     @Published var selected = 0
+    @Published var scope: CommandBar.Scope = .all { didSet { if scope != oldValue { selected = 0 } } }
+    /// A page of choices on top of the first page.
+    struct Shown: Equatable {
+        var source: CommandBar.Entry
+        var page: CommandBarActions.Page
+    }
+    @Published var stack: [Shown] = [] { didSet { selected = 0 } }
+    /// The pages Back left, for Forward; any new page clears them.
+    var forward: [CommandBar.Entry] = []
     /// Everything but the tabs, read as it opened.
     var fixed: [CommandBar.Entry] = []
+    /// Recently closed tabs and the reading list, as the browser told.
+    @Published var recent: [CommandBar.Entry] = []
+    /// Bookmarks and history for what is typed.
+    @Published var remote: [CommandBar.Entry] = []
+    /// A word on what just happened ("Zoom 110%"), in the bottom line.
+    @Published var note: String?
+    /// The browser whose own pages are listed, for the rows' label.
+    var pagesBrowser: String?
+    /// The place's browser runs `find` and `search`, so bookmarks, history and the web are in reach.
+    var canSearch = false
+    /// Learned ranking (`CommandBarLearning`), on this Mac only.
+    private(set) var learned = CommandBarLearning.Store()
     /// The results as last drawn, for the keys.
     private(set) var results: [CommandBar.Result] = []
     /// Called with the number of results when it changes, to size the panel.
     var resized: ((Int) -> Void)?
+    private static let learnedKey = "bar.learned"
+
+    func open(place: SidebarController.BarPlace?, fixed: [CommandBar.Entry], pages: BrowserSession?) {
+        query = ""
+        selected = 0
+        scope = .all
+        stack = []
+        forward = []
+        recent = []
+        remote = []
+        note = nil
+        self.fixed = fixed
+        pagesBrowser = pages.map { CommandBar.shortName($0.browser) }
+        canSearch = place != nil
+        learned = CommandBarLearning.clean(MenuBarIcon.defaults().data(forKey: Self.learnedKey))
+    }
+
+    func push(_ s: Shown, fromForward: Bool) {
+        if !fromForward { forward = [] }
+        query = ""
+        note = nil
+        stack.append(s)
+    }
+
+    func say(_ text: String) { note = text }
+
+    /// Remembers a pick for the words typed.
+    func learn(_ e: CommandBar.Entry) {
+        guard stack.isEmpty else { return }
+        learned = CommandBarLearning.record(learned, query: query, key: e.learnKey)
+        if let data = try? JSONEncoder().encode(learned) { MenuBarIcon.defaults().set(data, forKey: Self.learnedKey) }
+    }
+
+    func clearLearned() {
+        learned = CommandBarLearning.Store()
+        MenuBarIcon.defaults().removeObject(forKey: Self.learnedKey)
+    }
 
     func show(_ new: [CommandBar.Result]) {
         let count = results.count
@@ -366,21 +675,49 @@ private struct CommandBarView: View {
         items.map { item in
             let t = item.tab
             return CommandBar.Entry(id: item.socketPath + "|" + String(t.id), kind: .tab,
-                                    title: t.title.isEmpty ? TabSearch.shown(t.url) : t.title, detail: TabSearch.shown(t.url))
+                                    title: t.title.isEmpty ? TabSearch.shown(t.url) : t.title, detail: TabSearch.shown(t.url), url: t.url)
         }
+    }
+
+    /// The rows for what is typed, on the page shown.
+    private func ranked(_ all: [TabSearch.Item]) -> [CommandBar.Result] {
+        if let top = state.stack.last {
+            let q = state.query.trimmingCharacters(in: .whitespaces)
+            if q.isEmpty { return top.page.entries.map { CommandBar.Result(entry: $0, positions: []) } }
+            return CommandBar.rank(q, top.page.entries, canSearch: false, limit: 60)
+        }
+        var entries = Self.tabEntries(all) + state.fixed + state.recent + state.remote
+        if let browser = state.pagesBrowser, let s = CommandBar.settingsSearch(state.query, browser: browser),
+           state.scope == .all || state.scope == .settings {
+            // Last among the pages: the browser's own settings search.
+            entries.append(s)
+        }
+        if state.query.trimmingCharacters(in: .whitespaces).isEmpty, state.scope == .all {
+            return emptyRows(all)
+        }
+        return CommandBar.rank(state.query, entries, canSearch: state.canSearch, limit: 60, scope: state.scope, learned: state.learned)
+    }
+
+    /// With nothing typed: the tabs you were on lately, then Traveler's suggested actions.
+    private func emptyRows(_ all: [TabSearch.Item]) -> [CommandBar.Result] {
+        let recentTabs = Self.tabEntries(all.filter { !$0.tab.active }.prefix(6).map { $0 })
+        let actions = state.fixed.filter { $0.kind == .action }
+        let suggested = CommandBar.suggested.compactMap { id in actions.first { $0.id == id } }
+        let rest = actions.filter { a in !CommandBar.suggested.contains(a.id) }
+        return (recentTabs + suggested + rest).map { CommandBar.Result(entry: $0, positions: []) }
     }
 
     var body: some View {
         let m = CommandBarPanel.Metrics.current
         let all = TabSearch.items(tabs.sessions)
         let byId = Dictionary(all.map { ($0.socketPath + "|" + String($0.tab.id), $0) }, uniquingKeysWith: { a, _ in a })
-        let entries = Self.tabEntries(all) + state.fixed
-        let results = CommandBar.rank(state.query, entries, canSearch: !tabs.sessions.isEmpty, limit: 40)
+        let results = ranked(all)
         let labels = Dictionary(tabs.sessions.map { ($0.socketPath, tabs.label(of: $0)) }, uniquingKeysWith: { a, _ in a })
         VStack(spacing: 0) {
-            DSSearchField(label: "Command Bar", text: $state.query, prompt: "Find a tab, page or action, or type an address")
-                .padding(DS.Space.space3)
+            DSSearchField(label: "Command Bar", text: $state.query, prompt: state.stack.last.map { "Search \($0.page.title)" } ?? "Find a tab, page or action, or type an address")
+                .padding([.horizontal, .top], DS.Space.space3)
                 .frame(height: m.header)
+            subline.frame(height: m.bar)
             rule
             if results.isEmpty {
                 let says = CommandBarPanel.message(query: state.query, tabs: all.count, browsers: tabs.sessions.count)
@@ -401,7 +738,7 @@ private struct CommandBarView: View {
                             ForEach(Array(results.enumerated()), id: \.offset) { i, r in
                                 let tab = byId[r.entry.id]
                                 CommandBarRow(result: r, tab: tab?.tab, icon: icon(for: r.entry),
-                                              label: tab.map { labels[$0.socketPath] ?? "" } ?? r.entry.kind.label,
+                                              label: tab.map { labels[$0.socketPath] ?? "" } ?? label(for: r.entry),
                                               chosen: i == state.selected, height: m.row) { pick(r) }
                                     .id(i)
                             }
@@ -425,10 +762,57 @@ private struct CommandBarView: View {
         .onChange(of: results.map(\.entry.id)) { _, _ in state.show(results) }
     }
 
+    /// Under the field: the scopes Tab cycles on the first page; on a page
+    /// of choices, the way back and the page's name.
+    @ViewBuilder private var subline: some View {
+        HStack(spacing: DS.Space.space1) {
+            if let top = state.stack.last {
+                Button { CommandBarPanel.shared.goBack() } label: {
+                    HStack(spacing: DS.Space.space1) {
+                        Image(systemName: "chevron.left").font(DS.TextStyle.caption)
+                        Text(state.stack.count > 1 ? state.stack[state.stack.count - 2].page.title : "All")
+                            .font(DS.TextStyle.caption)
+                    }
+                    .foregroundStyle(DS.Palette.textSecondary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .accessibilityLabel("Back")
+                Text("/").font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary).accessibilityHidden(true)
+                Text(top.page.title).font(DS.TextStyle.captionStrong).foregroundStyle(DS.Palette.text).lineLimit(1)
+            } else {
+                ForEach(CommandBar.Scope.allCases, id: \.self) { s in
+                    Button { state.scope = s } label: {
+                        Text(s.title)
+                            .font(state.scope == s ? DS.TextStyle.captionStrong : DS.TextStyle.caption)
+                            .foregroundStyle(state.scope == s ? DS.Palette.text : DS.Palette.textSecondary)
+                            .padding(.horizontal, DS.Space.space2)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(state.scope == s ? DS.Palette.selected : .clear))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                    .accessibilityAddTraits(state.scope == s ? [.isButton, .isSelected] : .isButton)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, DS.Space.space3)
+    }
+
+    /// What a row says it is: a browser page says its browser's name.
+    private func label(for e: CommandBar.Entry) -> String {
+        if state.stack.isEmpty == false { return "" }
+        if e.kind == .browserPage { return state.pagesBrowser ?? e.kind.label }
+        return e.kind.label
+    }
+
     /// A saved link's own icon, a symbol for the rest. Tabs draw their site's.
     private func icon(for e: CommandBar.Entry) -> CommandBarRow.Icon {
         switch e.kind {
-        case .tab: return .site([])
+        case .tab, .closed, .bookmark, .reading, .history: return .site([])
         case .saved:
             let link = SidebarLibraryModel.shared.library.profiles.lazy.flatMap(\.allLinks)
                 .first { "saved:" + $0.id.uuidString == e.id }
@@ -443,13 +827,27 @@ private struct CommandBarView: View {
 
     private var rule: some View { Rectangle().fill(DS.Palette.borderSubtle).frame(height: 1) }
 
-    /// The keys that work here, at the bottom like a menu's shortcuts.
+    /// The keys that work here, at the bottom like a menu's shortcuts, and
+    /// on the right a word on what just happened.
     private var keys: some View {
         HStack(spacing: DS.Space.space4) {
             BarKeyHint(keys: ["↑", "↓"], says: "Move")
-            BarKeyHint(keys: ["↩"], says: "Go")
-            BarKeyHint(keys: ["esc"], says: "Close")
+            BarKeyHint(keys: ["↩"], says: state.current?.entry.opens == true ? "Open" : "Go")
+            if state.stack.isEmpty {
+                BarKeyHint(keys: ["⇥"], says: "Scope")
+                BarKeyHint(keys: ["esc"], says: "Close")
+            } else {
+                BarKeyHint(keys: ["esc"], says: "Back")
+            }
             Spacer(minLength: 0)
+            if let note = state.note {
+                Text(note)
+                    .font(DS.TextStyle.caption)
+                    .foregroundStyle(DS.Palette.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
         }
         .padding(.horizontal, DS.Space.space4)
         .frame(maxWidth: .infinity)
@@ -461,18 +859,38 @@ private struct CommandBarView: View {
 enum BarSymbols {
     static func action(_ id: String) -> String {
         if id.hasPrefix("tab.send.") { return "arrow.right.square" }
+        if id.hasPrefix("ext:") || id.hasPrefix("ext.") { return "puzzlepiece.extension" }
+        if id.hasPrefix("privacy") { return "hand.raised" }
+        if id.hasPrefix("site") || id.hasPrefix("do:site") { return "lock.shield" }
+        if id.hasPrefix("data.") || id.hasPrefix("do:data") { return "trash" }
+        if id.hasPrefix("group.") { return "square.stack" }
+        if id.hasPrefix("dl.") { return "arrow.down.circle" }
+        if id.hasPrefix("win.") { return "macwindow" }
+        if id.hasPrefix("do:") { return "checkmark" }
         switch id {
         case "tab.new": return "plus"
+        case "tab.reopen": return "arrow.uturn.backward"
         case "tab.copyCleanLink": return "link.badge.plus"
-        case "tab.copyLink": return "link"
+        case "tab.copyLink", "tab.copyMarkdown": return "link"
         case "tab.favorite": return "star"
-        case "tab.reload": return "arrow.clockwise"
+        case "tab.pin", "tab.unpin": return "pin"
+        case "tab.reload", "tab.hardReload": return "arrow.clockwise"
+        case "tab.back": return "chevron.backward"
+        case "tab.forward": return "chevron.forward"
         case "tab.duplicate": return "plus.square.on.square"
         case "tab.mute": return "speaker.slash"
         case "tab.unmute": return "speaker.wave.2"
+        case "tab.bookmark": return "bookmark"
+        case "tab.readLater": return "eyeglasses"
         case "tab.newWindow": return "macwindow.badge.plus"
-        case "tab.close": return "xmark"
+        case "tab.zoomIn": return "plus.magnifyingglass"
+        case "tab.zoomOut": return "minus.magnifyingglass"
+        case "tab.zoomReset": return "1.magnifyingglass"
+        case "tab.close", "tabs.closeOthers", "tabs.closeRight", "tabs.closeDuplicates", "cancel": return "xmark"
+        case "tabs.discard": return "moon.zzz"
         case "sidebar.show", "sidebar.hide": return "sidebar.left"
+        case "bar.clearLearned": return "arrow.counterclockwise"
+        case "bar.shortcut": return "keyboard"
         default: return "bolt"
         }
     }

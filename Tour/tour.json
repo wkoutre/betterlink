@@ -318,10 +318,10 @@
         },
         {
           "id": "sidebar-extension",
-          "revision": 4,
-          "changed": "A Dia profile without the extension now says so in its sidebar, with a button that opens the Extensions page and the folder, and the steps beside it.",
+          "revision": 5,
+          "changed": "The extension now also runs the Command Bar's actions on bookmarks, history, downloads and site settings. Firefox asks to allow this when it updates.",
           "title": "Add the Tabs extension",
-          "body": "The extension tells betterlink about tabs and tab groups the moment they change. Open Extensions Page opens chrome://extensions in the browser and the extension's folder in Finder. Turn on Developer mode, then drag the folder onto the page. Do this once per browser profile, and leave Developer mode on.",
+          "body": "The extension tells betterlink about tabs the moment they change and runs the Command Bar's actions. Open Extensions Page opens chrome://extensions and the extension's folder in Finder. Turn on Developer mode and drag the folder onto the page, once per browser profile, and leave Developer mode on.",
           "status": "tabsExtension",
           "control": "showExtension",
           "cli": "betterlink tabs extension --open \"Google Chrome\"",
@@ -411,10 +411,10 @@
       "steps": [
         {
           "id": "sidebar-find",
-          "revision": 2,
+          "revision": 3,
           "title": "One bar for tabs, pages and actions",
-          "changed": "Find a Tab is now the Command Bar: it also finds saved links, browser pages and betterlink settings, opens a typed address, and acts on the tab in front.",
-          "body": "Press ⌃⌥F with an attached browser in front, or click the magnifying glass atop the sidebar, then type. It finds open tabs in every attached browser, saved links, browser pages, betterlink settings and actions on the tab in front. Return runs the one picked, and a typed address opens. Change the shortcut on the Sidebar page.",
+          "changed": "The Command Bar now also finds bookmarks, history, closed tabs and every browser page, runs Traveler's actions, and Tab picks a scope.",
+          "body": "Press ⌃⌥F with an attached browser in front, or click the magnifying glass atop the sidebar, then type. It finds open tabs, saved links, bookmarks, history, browser pages such as Extensions, settings and actions. Return runs the one picked, Tab picks a scope, and Esc goes back. Change the shortcut on the Sidebar page.",
           "cli": "betterlink bar search mail",
           "covers": {
             "commands": ["bar"],

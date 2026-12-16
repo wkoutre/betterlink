@@ -177,6 +177,10 @@ public struct Inbound: Codable, Sendable {
     public var ops: [String]?
     public var userAgent: String?
     public var brands: [String]?
+    /// hello: the Command Bar's browser actions this copy runs (0.6 and later, `Command.act`).
+    public var acts: [String]?
+    /// ack of `act`: what the action read (its shape is the action's).
+    public var result: JSONValue?
     // ack (`tabId`: the tab an open or duplicate made)
     public var id: String?
     public var ok: Bool?
@@ -189,7 +193,7 @@ public struct Inbound: Codable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case type, kind, seq, t, tab, tabId, removedTabId, windowId, fromIndex, toIndex,
-             isWindowClosing, focused, incognito, windowType, windows, groups, group, groupId, left, top, width, height, instance, changes, favicon, ops, userAgent, brands, id, ok, error, browser, pid, browserPid
+             isWindowClosing, focused, incognito, windowType, windows, groups, group, groupId, left, top, width, height, instance, changes, favicon, ops, userAgent, brands, acts, result, id, ok, error, browser, pid, browserPid
         case protocolVersion = "protocol"
         case extensionVersion = "extension"
     }
@@ -229,6 +233,9 @@ public struct Command: Codable, Equatable, Sendable {
     public var top: Double?
     public var width: Double?
     public var height: Double?
+    /// act: which of the Command Bar's browser actions (acts.js), and what it takes.
+    public var action: String?
+    public var args: JSONValue?
     public var t: Double
 
     /// Every command. The first four are the ones every extension runs; the
@@ -241,6 +248,8 @@ public struct Command: Codable, Equatable, Sendable {
         case reloadSelf
         case group, ungroup, updateGroup
         case setBounds
+        /// The Command Bar's browser actions (0.6): pin, zoom, bookmarks, history…
+        case act
 
         /// What an extension that sends no list (0.1) runs.
         public static let original: Set<String> = [Op.snapshot, .open, .close, .activate].reduce(into: []) { $0.insert($1.rawValue) }
@@ -272,6 +281,13 @@ public struct Command: Codable, Equatable, Sendable {
     public static func refresh() -> Command {
         var c = Command(.snapshot)
         c.icons = false
+        return c
+    }
+    /// One of the Command Bar's browser actions (`BrowserSession.acts`).
+    public static func act(_ action: String, _ args: [String: JSONValue] = [:]) -> Command {
+        var c = Command(.act)
+        c.action = action
+        c.args = .object(args)
         return c
     }
     /// Moves a tab to `index` in its window, or in `windowId` when given.

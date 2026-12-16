@@ -869,10 +869,24 @@ const bar = Cli.create('bar', {
   description: 'The Command Bar: one place to find open tabs, saved links, browser pages and betterlink settings, or act on the tab in front',
 })
   .command('search', {
-    description: 'What the Command Bar finds for these words: open tabs, saved links, browser pages and betterlink pages, each with the command that does the same',
+    description: 'What the Command Bar finds for these words: open tabs, saved links, browser pages, betterlink pages and actions on the tab in front, each with the command that does the same',
     args: z.object({ query: z.string().describe('Words to look for, or an address') }),
-    options: z.object({ limit: z.number().int().min(1).max(100).optional().describe('Most results to list (20 when left out)') }),
+    options: z.object({
+      limit: z.number().int().min(1).max(100).optional().describe('Most results to list (20 when left out)'),
+      browser: z.string().optional().describe('Whose actions to list when several browsers are open: a name or bundle id (tabs list)'),
+    }),
     run: (c) => core('bar.search', { query: c.args.query, ...c.options }),
+  })
+  .command('run', {
+    description:
+      "Do a Command Bar action on the tab in front (or --tab), by the id bar search lists. One that opens a page of choices (Clear Browsing Data, Manage Extensions, Site Permissions) lists them with their ids; a choice that deletes or changes a setting needs --confirm",
+    args: z.object({ id: z.string().describe('An action or choice id, such as tab.pin, tabs.closeDuplicates or data.clear') }),
+    options: z.object({
+      tab: z.number().int().optional().describe('Tab id (tabs list); the tab in front of the focused window when left out'),
+      browser: z.string().optional().describe('Browser name or bundle id, when more than one is open'),
+      confirm: z.boolean().optional().describe('Do a choice that deletes something or changes a setting'),
+    }),
+    run: (c) => core('bar.run', { id: c.args.id, ...c.options }),
   })
   .command('show', {
     description: 'Open the Command Bar over the browser window in front, as its shortcut does',

@@ -3,6 +3,7 @@
 // `chrome` namespace takes callbacks in Manifest V2, so the bridge gets
 // `browser`, whose calls return promises. bridge.js and reconnect.js are the
 // Chromium extension's own files, copied in when the add-on is packed.
+import { actsFor } from "../acts.js";
 import { createBridge, opsFor, PROTOCOL } from "../bridge.js";
 import { createReconnector } from "../reconnect.js";
 
@@ -58,6 +59,7 @@ function connect() {
     protocol: PROTOCOL,
     extension: browser.runtime.getManifest().version,
     ops: opsFor(browser),
+    acts: actsFor(browser),
     userAgent: navigator.userAgent,
     brands: [],
     instance,

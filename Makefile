@@ -173,7 +173,7 @@ build: fetch icon cli
 	# load it from (ExtensionCopy). The same files the store zip holds, plus
 	# the manifest's key, so an unpacked copy has the store item's id.
 	mkdir -p $(CONTENTS)/Resources/browser-extension/icons
-	cp browser-extension/manifest.json browser-extension/background.js browser-extension/bridge.js browser-extension/reconnect.js $(CONTENTS)/Resources/browser-extension/
+	cp browser-extension/manifest.json browser-extension/background.js browser-extension/bridge.js browser-extension/acts.js browser-extension/reconnect.js $(CONTENTS)/Resources/browser-extension/
 	cp browser-extension/icons/*.png $(CONTENTS)/Resources/browser-extension/icons/
 	# Firefox and Zen install an add-on file instead. Release Firefox keeps
 	# only one Mozilla signed: browser-extension/firefox/signed/ holds the
@@ -196,7 +196,7 @@ build: fetch icon cli
 	V=$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist) && \
 	  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $$V" -c "Set :CFBundleVersion $$V" $(APPEX)/Contents/Info.plist
 	cp browser-extension/safari/manifest.json browser-extension/safari/background.html browser-extension/safari/safari-background.js \
-	  browser-extension/bridge.js browser-extension/reconnect.js $(APPEX)/Contents/Resources/
+	  browser-extension/bridge.js browser-extension/acts.js browser-extension/reconnect.js $(APPEX)/Contents/Resources/
 	cp browser-extension/safari/link.js browser-extension/safari/placeholder.html $(APPEX)/Contents/Resources/safari/
 	cp browser-extension/icons/*.png $(APPEX)/Contents/Resources/icons/
 	# Sign the nested parts first, then the app around them.

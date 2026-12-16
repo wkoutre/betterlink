@@ -3,6 +3,7 @@
 // stream for as long as the browser runs. Nothing here polls: the only timer is
 // the reconnect backoff after the host goes away, and a browser event while
 // no host is connected tries again at once (reconnect.js).
+import { actsFor } from "./acts.js";
 import { createBridge, opsFor, PROTOCOL } from "./bridge.js";
 import { createReconnector } from "./reconnect.js";
 
@@ -82,6 +83,7 @@ function connect() {
       protocol: PROTOCOL,
       extension: chrome.runtime.getManifest().version,
       ops: opsFor(chrome),
+      acts: actsFor(chrome),
       userAgent: navigator.userAgent,
       brands: (navigator.userAgentData && navigator.userAgentData.brands || []).map((b) => b.brand),
       instance: id,

@@ -13,7 +13,8 @@ struct CommandBarTests {
         c.ops = ["reload", "duplicate"]
         let entries = [E(id: "t1", kind: .tab, title: "Inbox")] + CommandBar.actions(c)
         let shown = CommandBar.rank("  ", entries, canSearch: true).map(\.entry.id)
-        #expect(shown == ["tab.copyCleanLink", "tab.copyLink", "tab.reload", "tab.duplicate", "tab.close"])
+        #expect(shown == ["tab.copyCleanLink", "tab.copyLink", "tab.copyMarkdown", "tab.reload", "tab.duplicate", "tab.close",
+                          "bar.clearLearned", "bar.shortcut"])
     }
 
     @Test func aTabBeatsAPageOnTheSameMatch() {
@@ -64,7 +65,7 @@ struct CommandBarTests {
     }
 
     @Test func actionsFollowWhatTheTabAndBrowserCanDo() {
-        #expect(CommandBar.actions(CommandBar.Context()).isEmpty)
+        #expect(CommandBar.actions(CommandBar.Context()).map(\.id) == ["bar.clearLearned", "bar.shortcut"])
         var c = CommandBar.Context()
         c.hasTab = true
         c.ops = ["mute", "newWindow"]
@@ -74,13 +75,16 @@ struct CommandBarTests {
         c.sidebarOn = true
         c.sidebarShown = true
         c.sendTo = ["Work (Google Chrome)"]
-        #expect(CommandBar.actions(c).map(\.id) == ["tab.new", "tab.copyCleanLink", "tab.copyLink", "tab.favorite", "tab.mute",
-                                                    "tab.newWindow", "tab.send.0", "tab.close", "sidebar.hide"])
+        #expect(CommandBar.actions(c).map(\.id) == ["tab.copyCleanLink", "tab.copyLink", "tab.copyMarkdown", "tab.favorite", "tab.mute",
+                                                    "tab.newWindow", "tab.send.0", "tab.close", "sidebar.hide",
+                                                    "bar.clearLearned", "bar.shortcut"])
         c.muted = true
         #expect(CommandBar.actions(c).contains { $0.id == "tab.unmute" && $0.title == "Unmute Tab" })
-        // A silent tab offers no mute.
+        // New Tab needs the open command; Traveler mutes a silent tab too.
+        c.ops.insert("open")
         c.muted = false; c.audible = false
-        #expect(!CommandBar.actions(c).contains { $0.id.hasPrefix("tab.mute") || $0.id == "tab.unmute" })
+        #expect(CommandBar.actions(c).first?.id == "tab.new")
+        #expect(CommandBar.actions(c).contains { $0.id == "tab.mute" })
     }
 
     @Test func browserPagesOnlyForChromium() {
@@ -88,6 +92,8 @@ struct CommandBarTests {
         #expect(pages.count == CommandBar.chromiumRows.count)
         #expect(Set(pages.map(\.id)).count == pages.count)
         #expect(pages.allSatisfy { $0.detail.hasPrefix("chrome://") && $0.kind == .browserPage })
+        // Traveler's whole list: its settings, browser and diagnostics pages.
+        #expect(pages.count == 83)
         #expect(CommandBar.browserPages(.firefox).isEmpty)
     }
 
@@ -105,5 +111,80 @@ struct CommandBarTests {
         let entries = (0..<10).map { E(id: "\($0)", kind: .tab, title: "Tab \($0)") }
         let r = CommandBar.rank("tab", entries, canSearch: true, limit: 4)
         #expect(r.count == 4 && r.last?.entry.kind == .search)
+    }
+
+    /// Every action Traveler has, given a browser that runs everything.
+    @Test func everyTravelerActionWhenTheBrowserCan() {
+        var c = CommandBar.Context()
+        c.hasTab = true; c.hasWindow = true; c.grouped = true
+        c.ops = Set(Command.Op.allCases.map(\.rawValue))
+        c.acts = ["pin", "hardReload", "back", "forward", "zoom", "discardBackground", "bookmark", "readLater", "restoreClosed",
+                  "newWindow", "windowState", "closeWindow", "downloads", "deleteData", "extensions", "privacy", "site"]
+        c.newTabPage = "chrome://newtab/"
+        let ids = Set(CommandBar.actions(c).map(\.id))
+        // Traveler's catalog.js ids, mapped to ours where it has one toggle and we name the state.
+        let traveler = ["tab.new", "tab.close", "tab.reopen", "tab.duplicate", "tab.pin", "tab.mute", "tab.reload", "tab.hardReload",
+                        "tab.back", "tab.forward", "tab.copyLink", "tab.copyMarkdown", "tab.bookmark", "tab.readLater", "tab.newWindow",
+                        "tab.zoomIn", "tab.zoomOut", "tab.zoomReset", "tabs.closeOthers", "tabs.closeRight", "tabs.closeDuplicates",
+                        "tabs.discard", "group.add", "group.remove", "group.collapseAll", "group.expandAll", "group.byDomain",
+                        "win.new", "win.incognito", "win.merge", "win.fullscreen", "win.minimize", "win.close",
+                        "dl.showLast", "dl.folder", "dl.clear", "data.clear", "ext.manage", "privacy.toggles", "site.permissions",
+                        "bar.clearLearned", "bar.shortcut"]
+        for id in traveler { #expect(ids.contains(id), "\(id)") }
+        c.pinned = true
+        #expect(CommandBar.actions(c).contains { $0.id == "tab.unpin" && $0.title == "Unpin Tab" })
+    }
+
+    /// What deletes or weakens opens a page that ends in a choice (Traveler's GUARDED).
+    @Test func guardedActionsOpenAPage() {
+        var c = CommandBar.Context()
+        c.hasTab = true; c.hasWindow = true
+        c.ops = Set(Command.Op.allCases.map(\.rawValue))
+        c.acts = ["closeWindow", "downloads", "deleteData", "extensions", "privacy", "site"]
+        let byId = Dictionary(uniqueKeysWithValues: CommandBar.actions(c).map { ($0.id, $0) })
+        for id in CommandBarActions.guarded { #expect(byId[id]?.opens == true, "\(id)") }
+    }
+
+    @Test func scopesShowOnlyTheirKinds() {
+        let entries = [E(id: "t", kind: .tab, title: "Docs", url: "https://d/"), E(id: "b", kind: .bookmark, title: "Docs mark", url: "https://b/"),
+                       E(id: "h", kind: .history, title: "Docs old", url: "https://h/"), E(id: "a", kind: .action, title: "Docs action")]
+        #expect(CommandBar.rank("docs", entries, canSearch: true, scope: .bookmarks).map(\.entry.id) == ["b"])
+        #expect(CommandBar.rank("docs", entries, canSearch: true, scope: .history).map(\.entry.id) == ["h"])
+        // Nothing typed in a scope lists everything it holds.
+        #expect(CommandBar.rank("", entries, canSearch: true, scope: .tabs).map(\.entry.id) == ["t"])
+        #expect(CommandBar.Scope.all.next() == .tabs && CommandBar.Scope.all.next(-1) == .history && CommandBar.Scope.history.next() == .all)
+    }
+
+    @Test func anOpenTabHidesItsBookmarkAndHistoryTwins() {
+        let entries = [E(id: "t", kind: .tab, title: "Docs", url: "https://d/"), E(id: "b", kind: .bookmark, title: "Docs", url: "https://d/"),
+                       E(id: "h1", kind: .history, title: "Other docs", url: "https://o/"), E(id: "h2", kind: .history, title: "Other docs", url: "https://o/")]
+        #expect(CommandBar.rank("docs", entries, canSearch: false).map(\.entry.id) == ["t", "h1"])
+    }
+
+    @Test func settingsSearchUsesTheBrowsersOwnSearch() {
+        let e = CommandBar.settingsSearch("cookies & site", browser: "Brave")
+        #expect(e?.title == "Search Brave settings for \u{201C}cookies & site\u{201D}")
+        #expect(e?.detail == "chrome://settings/?search=cookies%20%26%20site")
+        #expect(CommandBar.settingsSearch("  ", browser: "Dia") == nil)
+    }
+
+    @Test func remembersTheBrowsersOwnPagesButNotPrivateOnes() {
+        var store = CommandBar.remember([:], seen: [("brave://rewards/", "Rewards", false), ("brave://wallet/", "Wallet", true),
+                                                    ("https://x.com/", "X", false), ("chrome://newtab/", "New Tab", false)], now: 1000)
+        #expect(Array(store.keys) == ["chrome://rewards"])
+        // A title that is only the address keeps the one known.
+        store = CommandBar.remember(store, seen: [("brave://rewards/", "brave://rewards/", false)], now: 5_000_000)
+        #expect(store["chrome://rewards"]?.title == "Rewards")
+        let listed = CommandBar.visitedEntries(store, listed: [])
+        #expect(listed.map(\.detail) == ["brave://rewards/"] && listed[0].kind == .browserPage)
+        #expect(CommandBar.visitedEntries(store, listed: ["chrome://rewards"]).isEmpty)
+        #expect(CommandBar.chromeSpelling("brave://rewards/") == "chrome://rewards/")
+        #expect(CommandBar.isInternalPage("edge://settings/privacy") && !CommandBar.isInternalPage("chrome-extension://abc/x.html"))
+    }
+
+    @Test func browserNamesAsRowsSayThem() {
+        #expect(CommandBar.shortName("Google Chrome") == "Chrome")
+        #expect(CommandBar.shortName("Google Chrome Beta") == "Chrome Beta")
+        #expect(CommandBar.shortName("Dia") == "Dia")
     }
 }

@@ -46,7 +46,7 @@ Don't guess commands or options. The command describes itself, and is always cur
 | --- | --- |
 | `status` · `test` | See the setup at a glance; show where any link would open, and why, without opening it. |
 | `sidebar` | Sidebar Profiles, Favorites, folders, saved links and folder icons, imports from bookmarks or Arc, and the sidebar's settings. |
-| `bar` | The Command Bar: search open tabs, saved links, browser pages and betterlink settings at once, or open it on screen. |
+| `bar` | The Command Bar: search open tabs, saved links, browser pages and betterlink settings at once, run its actions on the tab in front (pin, zoom, bookmark, clear browsing data, extensions, site permissions), or open it on screen. |
 | `tabs` | Open tabs in browsers with the Tabs extension: list, switch, move, close and save them in the sidebar, copy a tab's link without trackers; set up a browser's tab helper. |
 | `rules` · `keys` · `fallback` | Link Rules, modifier keys held while clicking, and where links that match no rule open. |
 | `profiles` · `browsers` | The browser profiles links can open in, and the browsers installed. |

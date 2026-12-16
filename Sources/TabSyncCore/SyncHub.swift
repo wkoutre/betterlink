@@ -20,6 +20,8 @@ public struct BrowserSession: Identifiable, Sendable {
     public var extensionVersion: String?
     /// The commands this browser's copy of the extension runs.
     public var ops: Set<String> = Command.Op.original
+    /// The Command Bar's browser actions its copy runs (0.6 and later; none before).
+    public var acts: Set<String> = []
     public var store = TabStore()
     /// Browser event -> app, measured on the shared machine clock.
     public var lastEventLatencyMs: Double?
@@ -32,6 +34,8 @@ public struct BrowserSession: Identifiable, Sendable {
     /// Whether the installed extension runs `op`. An older copy keeps working
     /// with what it has; the sidebar offers only what will happen.
     public func can(_ op: Command.Op) -> Bool { ops.contains(op.rawValue) }
+    /// Whether its copy runs the Command Bar's browser action `name`.
+    public func can(act name: String) -> Bool { acts.contains(name) }
 
     /// Takes in the extension's hello.
     public mutating func greet(_ m: Inbound) {
@@ -39,6 +43,7 @@ public struct BrowserSession: Identifiable, Sendable {
         instance = m.instance
         extensionVersion = m.extensionVersion
         ops = m.ops.map(Set.init) ?? Command.Op.original
+        acts = m.ops?.contains(Command.Op.act.rawValue) == true ? Set(m.acts ?? []) : []
     }
 }
 
