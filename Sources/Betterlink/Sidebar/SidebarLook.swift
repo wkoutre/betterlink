@@ -111,7 +111,7 @@ enum SidebarLook: Equatable {
     /// that `found` says is this browser window.
     @MainActor
     static func make(_ found: WindowPairing.Found, pid: Int, app: String, title: String = "", sessions: [BrowserSession],
-                     profiles: [String: Profile], ledger: HoldLedger) -> SidebarLook {
+                     profiles: [String: Profile], browserProfiles: [String: Set<String>] = [:], ledger: HoldLedger) -> SidebarLook {
         let candidates = WindowPairing.candidates(pid: pid, app: app, in: sessions)
         switch found {
         case .window(let hit):
@@ -124,7 +124,9 @@ enum SidebarLook: Equatable {
             return .connecting
         case .unseen:
             let named = candidates.map { s in s.instance.flatMap { profiles[$0]?.name } }
-            if let p = WindowPairing.profileWithoutExtension(title: title, app: app, sessionProfiles: named) {
+            // Every profile the browser has, to tell a Dia Space from a profile.
+            let all = candidates.compactMap { s in s.instance.flatMap { profiles[$0] }.flatMap { browserProfiles[$0.ref.browser] } }.first ?? []
+            if let p = WindowPairing.profileWithoutExtension(title: title, app: app, sessionProfiles: named, browserProfiles: all) {
                 return .missingExtension(profile: p)
             }
             // A copy still sending its first tabs could be this window's,

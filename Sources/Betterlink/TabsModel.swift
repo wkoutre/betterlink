@@ -19,6 +19,11 @@ final class TabsModel: ObservableObject {
     /// which one, its name ("Claude", "Work"), and the color the browser
     /// paints its window frame, when it has one.
     @Published private(set) var profiles: [String: (ref: ProfileRef, name: String, color: UInt32?)] = [:]
+    /// Every profile name in each Chromium browser's Local State, by bundle
+    /// id, read with the profiles above. A Dia window titled with a name not
+    /// in it shows a Dia Space that runs on another profile's data, not a
+    /// profile of its own (WindowPairing.namesOtherProfile).
+    @Published private(set) var browserProfileNames: [String: Set<String>] = [:]
     private var profileLookups: [String: Date] = [:]
     /// When each instance's profile was first looked for.
     private var profileFirstLookups: [String: Date] = [:]
@@ -212,6 +217,16 @@ final class TabsModel: ObservableObject {
         let prefs = FileManager.default.contents(atPath: root.appendingPathComponent(dir).appendingPathComponent("Preferences").path)
         let color = ProfileCatalog.profileColor(browser, preferencesJSON: prefs, localStateJSON: state, directory: dir)
         return (ref, name, color)
+    }
+
+    /// Every profile name in a Chromium browser's Local State, or nil when
+    /// it can't be read (or the browser keeps no such file). Reads a file:
+    /// off the main thread.
+    nonisolated static func profileNames(_ browser: Browser, _ root: URL) -> Set<String>? {
+        guard browser.family == .chromium,
+              let state = FileManager.default.contents(atPath: root.appendingPathComponent("Local State").path) else { return nil }
+        let names = Set(ProfileCatalog.parse(localStateJSON: state, browser: browser.bundleId).profiles.map(\.name))
+        return names.isEmpty ? nil : names
     }
 
     /// The paths of the files process `pid` has open (one of the user's own
@@ -412,8 +427,10 @@ final class TabsModel: ObservableObject {
             profileLookups[instance] = Date()
             if profileFirstLookups[instance] == nil { profileFirstLookups[instance] = Date() }
             DispatchQueue.global(qos: .utility).async {
+                let all = Self.profileNames(place.browser, place.root)
                 guard let (ref, name, color) = Self.readProfile(instance: instance, browserPid: s.browserPid, place.browser, place.root) else { return }
                 DispatchQueue.main.async {
+                    if let all, self.browserProfileNames[place.browser.bundleId] != all { self.browserProfileNames[place.browser.bundleId] = all }
                     // Publish only a change: a re-read that finds the same
                     // profile must not redraw everything watching it.
                     if let old = self.profiles[instance], old.ref == ref, old.name == name, old.color == color { return }

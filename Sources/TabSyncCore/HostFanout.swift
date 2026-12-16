@@ -31,17 +31,17 @@ public final class HostFanout: @unchecked Sendable {
     private var hello: Data?
     private var closed = false
 
-    /// `write` and `close` are the system's; tests pass their own.
-    public init(hostHello: Data, write: @escaping Writer = { writeAllBytes($0, $1) }, close: @escaping Closer = { fd in
-        #if canImport(Darwin)
-        _ = Darwin.close(fd)
-        #else
-        _ = Glibc.close(fd)
-        #endif
-    }) {
+    /// `write` and `close` are the system's unless given (tests pass their own).
+    public init(hostHello: Data, write: Writer? = nil, close: Closer? = nil) {
         self.hostHello = hostHello
-        self.write = write
-        self.closeFd = close
+        self.write = write ?? { writeAllBytes($0, $1) }
+        self.closeFd = close ?? { fd in
+            #if canImport(Darwin)
+            _ = Darwin.close(fd)
+            #else
+            _ = Glibc.close(fd)
+            #endif
+        }
     }
 
     /// The extension's hello, as kept for apps that connect later.

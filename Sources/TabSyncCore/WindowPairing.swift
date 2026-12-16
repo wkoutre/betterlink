@@ -182,8 +182,12 @@ public struct WindowPairing: Sendable {
     /// `profileNames`: each session's browser profile name (by session id),
     /// where known. A window whose title names its profile (`namedProfile`)
     /// is never any other profile's window, whatever its frame says.
+    ///
+    /// `browserProfiles`: every profile name the session's browser has (by
+    /// session id), where known. A Dia title naming none of them shows a Dia
+    /// Space that runs on one profile's data (`namesOtherProfile`).
     public mutating func update(_ windows: [Window], others: [Int: [WindowBounds]], in sessions: [BrowserSession], now: Double,
-                                profileNames: [String: String] = [:]) -> [Int: Found] {
+                                profileNames: [String: String] = [:], browserProfiles: [String: Set<String>] = [:]) -> [Int: Found] {
         let groups = Dictionary(grouping: windows, by: \.pid)
         pairs = pairs.filter { p in windows.contains { $0.id == p.key } }
         focus = focus.filter { groups[$0.key] != nil }
@@ -195,7 +199,8 @@ public struct WindowPairing: Sendable {
             let entries = mine.flatMap { s in
                 s.store.orderedWindows.map {
                     Entry(hit: Hit(session: s.id, windowId: $0.id), window: $0.window, title: $0.tabs.first(where: \.active).map(Self.shownTitle) ?? "",
-                          profile: profileNames[s.id], otherProfiles: names.subtracting([profileNames[s.id]].compactMap { $0 }))
+                          profile: profileNames[s.id], otherProfiles: names.subtracting([profileNames[s.id]].compactMap { $0 }),
+                          browserProfiles: browserProfiles[s.id] ?? [])
                 }
             }
             let waiting = pair(group, others: others[pid] ?? [], with: entries, pid: pid, now: now)
@@ -215,13 +220,16 @@ public struct WindowPairing: Sendable {
         var profile: String?
         /// The names of the browser's other profiles that have a session.
         var otherProfiles: Set<String> = []
+        /// Every profile name its browser has, when known.
+        var browserProfiles: Set<String> = []
 
         /// The window's title names another browser profile than this one's
         /// (`WindowPairing.namesOtherProfile`): it is not this window,
         /// whatever else matches.
         func otherProfile(_ w: Window) -> Bool {
             guard let profile else { return false }
-            return WindowPairing.namesOtherProfile(w.title, app: w.app, profile: profile, others: otherProfiles, tab: title)
+            return WindowPairing.namesOtherProfile(w.title, app: w.app, profile: profile, others: otherProfiles, tab: title,
+                                                   browserProfiles: browserProfiles)
         }
         /// Nil when there is no title to compare (a page still loading).
         func titles(_ w: Window) -> Bool? {
@@ -269,11 +277,33 @@ public struct WindowPairing: Sendable {
     /// has a session (`others`) and ": " says so, and not when the active
     /// tab's own title (`tab`) starts the window's.
     /// An empty title says nothing.
-    public static func namesOtherProfile(_ window: String, app: String, profile: String, others: Set<String>, tab: String) -> Bool {
+    ///
+    /// Dia's Spaces: several Spaces can run on one profile's data (Dia 1.61,
+    /// "Montclair Pod" on Primary's `Default`, MAC-MINI-24, 2026-12-16). Dia
+    /// lists them with its profiles and titles the window "<Space>: <tab>",
+    /// but the profile's copy of the extension reports their tabs in its own
+    /// window. So when every profile name the browser has is known
+    /// (`browserProfiles`, from its Local State) and the title names none of
+    /// them, the title names no other profile: the tab's title decides, as
+    /// in any browser.
+    public static func namesOtherProfile(_ window: String, app: String, profile: String, others: Set<String>, tab: String,
+                                         browserProfiles: Set<String> = []) -> Bool {
         guard !window.isEmpty, !profile.isEmpty, !window.hasPrefix(profile + ": ") else { return false }
-        if namesProfileFirst(app) { return true }
+        if namesProfileFirst(app) {
+            guard !browserProfiles.isEmpty else { return true }
+            return !namesSpace(window, app: app, browserProfiles: browserProfiles.union(others).union([profile]))
+        }
         if !tab.isEmpty, window.hasPrefix(tab) { return false }
         return others.contains { !$0.isEmpty && window.hasPrefix($0 + ": ") }
+    }
+
+    /// Whether a window titled `window` shows a Dia Space that runs on
+    /// another profile's data: its title names something before ": " that
+    /// none of `browserProfiles` (every profile the browser has) is. False
+    /// when the title names no one, or there are no names to go by.
+    public static func namesSpace(_ window: String, app: String, browserProfiles: Set<String>) -> Bool {
+        guard !browserProfiles.isEmpty, let shown = titleProfile(window, app: app, names: Array(browserProfiles)) else { return false }
+        return !browserProfiles.contains(shown)
     }
 
     /// Browsers whose window title always starts with the profile's name and ": ".
@@ -298,10 +328,14 @@ public struct WindowPairing: Sendable {
     /// coll…"), every connected copy's profile is known (`sessionProfiles`,
     /// one per candidate session, nil where not yet read), and none of them
     /// is that profile. Nil when any of that isn't so.
-    public static func profileWithoutExtension(title: String, app: String, sessionProfiles: [String?]) -> String? {
+    /// A Dia Space (a name none of `browserProfiles` is, when those are
+    /// known) is no profile: its profile's copy may well be connected.
+    public static func profileWithoutExtension(title: String, app: String, sessionProfiles: [String?],
+                                               browserProfiles: Set<String> = []) -> String? {
         guard !sessionProfiles.isEmpty, !sessionProfiles.contains(nil) else { return nil }
         let names = sessionProfiles.compactMap { $0 }
         guard let shown = titleProfile(title, app: app, names: names), !names.contains(shown) else { return nil }
+        if !browserProfiles.isEmpty, !browserProfiles.contains(shown) { return nil }
         return shown
     }
 
