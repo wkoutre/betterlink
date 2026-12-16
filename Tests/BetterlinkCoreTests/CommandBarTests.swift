@@ -91,6 +91,16 @@ struct CommandBarTests {
         #expect(CommandBar.browserPages(.firefox).isEmpty)
     }
 
+    /// "sett" on MAC-MINI-16 listed 20 browser pages before any betterlink
+    /// page: every chrome://settings/… address matched. Pages match by name.
+    @Test func browserPagesMatchByNameNotAddress() {
+        let mine = CommandBar.Entry(id: "setting:tabs", kind: .setting, title: "Sidebar", detail: "betterlink", keywords: "settings sidebar")
+        let out = CommandBar.rank("sett", CommandBar.browserPages(.chromium) + [mine], canSearch: false, limit: 20)
+        #expect(out.contains { $0.entry.id == mine.id })
+        #expect(out.first?.entry.title == "Settings")
+        #expect(!out.contains { $0.entry.title == "Privacy and security" })
+    }
+
     @Test func atMostTheLimitWithSearchKept() {
         let entries = (0..<10).map { E(id: "\($0)", kind: .tab, title: "Tab \($0)") }
         let r = CommandBar.rank("tab", entries, canSearch: true, limit: 4)

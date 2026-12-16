@@ -60,6 +60,12 @@ final class CommandBarPanel {
         state.show([])
         state.resized = { [weak self] rows in self?.fit(rows: rows) }
         fit(rows: 0)
+        // Laid out before it is on screen and key. Its first layout resizes
+        // the panel to its rows and asks for the field's focus; run inside the
+        // key panel with the pointer over the rows, SwiftUI dropped that focus
+        // request and typing went nowhere (traced on MAC-MINI-16: no
+        // makeFirstResponder call at all; 4 of 8 opens without this, 78 of 78 with it).
+        panel.contentView?.layoutSubtreeIfNeeded()
         panel.makeKeyAndOrderFront(nil)
         watchKeys(true)
     }

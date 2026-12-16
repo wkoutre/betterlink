@@ -88,7 +88,10 @@ public enum CommandBar {
         }
         var scored: [(score: Double, at: Int, result: Result)] = []
         for (i, e) in entries.enumerated() {
-            guard let hit = FuzzyMatch.match(words, title: e.title, detail: e.detail, keywords: e.keywords) else { continue }
+            // A browser page is found by its name, not its address: every
+            // chrome://settings/… page would otherwise match "settings".
+            let detail = e.kind == .browserPage ? "" : e.detail
+            guard let hit = FuzzyMatch.match(words, title: e.title, detail: detail, keywords: e.keywords) else { continue }
             scored.append((hit.score + e.kind.bias, i, Result(entry: e, positions: hit.positions)))
         }
         var out = scored.sorted { $0.score != $1.score ? $0.score > $1.score : $0.at < $1.at }.map(\.result)
