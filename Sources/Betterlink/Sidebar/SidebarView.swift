@@ -160,15 +160,27 @@ struct SidebarView: View {
                     .onChange(of: look.match?.profile?.ref) { creatingProfileFor = nil }
                     .onChange(of: profile?.id) { renamingProfile = nil; profileNameProblem = nil }
             }
-            if !compact, profile?.isNoProfile == true, match?.profile != nil, creatingProfileFor == nil {
-                // This browser profile shows no Sidebar Profile: say where one is chosen.
-                Text("Choose a Sidebar Profile from \(Image(systemName: "gearshape")) for Favorites and folders.")
-                    .font(DS.TextStyle.caption)
-                    .foregroundStyle(pal.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, DS.Space.space4)
-                    .padding(.bottom, DS.Space.space2)
-                    .accessibilityIdentifier("sidebar.noProfileHint")
+            if !compact, profile?.isNoProfile == true, let known = match?.profile, creatingProfileFor == nil {
+                // This browser profile (or Dia Space) shows no Sidebar Profile:
+                // nothing is linked until the person chooses (Nick,
+                // 2026-12-16), so say where, and with only one to choose
+                // from, offer it here.
+                VStack(alignment: .leading, spacing: DS.Space.space2) {
+                    Text("Choose a Sidebar Profile from \(Image(systemName: "gearshape")) for Favorites and folders.")
+                        .font(DS.TextStyle.caption)
+                        .foregroundStyle(pal.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if sidebar.shelf.names.count == 1, let only = sidebar.shelf.names.first {
+                        Button("Show \u{201C}\(only.name)\u{201D} Here") {
+                            animate { lib.change(undoable: true) { $0.link(known.ref, to: only.id) } }
+                        }
+                        .controlSize(.small)
+                        .accessibilityIdentifier("sidebar.showOnlyProfile")
+                    }
+                }
+                .padding(.horizontal, DS.Space.space4)
+                .padding(.bottom, DS.Space.space2)
+                .accessibilityIdentifier("sidebar.noProfileHint")
             }
             if compact, let m = match, let profile {
                 compactList(profile, m, windowTabs)
@@ -645,12 +657,9 @@ struct SidebarView: View {
                         if sp.id == profile?.id { Label(sp.name, systemImage: "checkmark") } else { Text(sp.name) }
                     }
                 }
-                // Only its tabs (`betterlink sidebar profiles unassign`). With
-                // one Sidebar Profile there is no None: it shows everywhere.
-                if sidebar.shelf.names.count > 1 {
-                    Button { animate { lib.change(undoable: true) { $0.unlink(known.ref) } } } label: {
-                        if profile?.isNoProfile == true { Label("None", systemImage: "checkmark") } else { Text("None") }
-                    }
+                // Only its tabs (`betterlink sidebar profiles unassign`).
+                Button { animate { lib.change(undoable: true) { $0.unlink(known.ref) } } } label: {
+                    if profile?.isNoProfile == true { Label("None", systemImage: "checkmark") } else { Text("None") }
                 }
             }
             Button("New Sidebar Profile…") {

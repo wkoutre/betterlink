@@ -207,6 +207,36 @@ public struct ProfileRef: Codable, Equatable, Hashable, Sendable {
         }
     }
     public var stored: String { browser + "|" + directory }
+
+    /// A Dia Space that runs on this profile's data, as a target of its own
+    /// for a Sidebar Profile. Dia (1.61) can run several Spaces on one
+    /// profile's folder ("Montclair Pod" on Primary's `Default`, MAC-MINI-24,
+    /// 2026-12-16): the extension reports their tabs as that profile's, and
+    /// only the window's title, "<Space>: <tab>", tells them apart. Kept as
+    /// "Default#Montclair Pod" in `directory`, so a build from before Spaces
+    /// sees a folder it doesn't have and shows nothing for it, never the
+    /// profile's own Sidebar Profile. A Chromium folder never holds "#".
+    public func space(_ name: String) -> ProfileRef {
+        ProfileRef(browser: browser, directory: profileDirectory + Self.spaceMark + name)
+    }
+
+    /// The Dia Space this names (`space(_:)`), or nil for a profile. Only
+    /// Dia has Spaces: another browser's folder or profile name with a "#"
+    /// in it (a Firefox profile's name) is just a profile.
+    public var spaceName: String? {
+        guard browser == Self.dia, let mark = directory.range(of: Self.spaceMark) else { return nil }
+        let name = String(directory[mark.upperBound...])
+        return name.isEmpty ? nil : name
+    }
+
+    /// The profile folder: the profile whose data a Space runs on, or this one.
+    public var profileDirectory: String {
+        guard browser == Self.dia else { return directory }
+        return directory.range(of: Self.spaceMark).map { String(directory[..<$0.lowerBound]) } ?? directory
+    }
+
+    static let spaceMark = "#"
+    static let dia = "company.thebrowser.dia"
 }
 
 public struct ProfileCatalog: Equatable, Sendable {

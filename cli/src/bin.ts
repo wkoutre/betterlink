@@ -405,6 +405,10 @@ const tabList = (text: string) => {
 const browserProfileOptions = {
   browser: z.string().describe('Browser name ("Google Chrome") or bundle id'),
   browserProfile: z.string().describe('The browser profile\'s folder: "Default", "Profile 1" (profiles list)'),
+  space: z
+    .string()
+    .optional()
+    .describe('Dia only: a Space that runs on that profile\'s data, by the name its window title starts with ("Montclair Pod"). A target of its own'),
 }
 
 const sidebarProfiles = Cli.create('profiles', {
@@ -426,7 +430,7 @@ const sidebarProfiles = Cli.create('profiles', {
     run: (c) => core('sidebar.profiles.remove', c.options),
   })
   .command('assign', {
-    description: 'Show this Sidebar Profile for a browser profile (this Mac only; never synced)',
+    description: 'Show this Sidebar Profile for a browser profile or Dia Space (this Mac only; never synced). Nothing shows a Sidebar Profile until it is assigned',
     options: z.object({ profile: z.string().describe('Sidebar Profile name or id'), ...browserProfileOptions }),
     run: (c) => core('sidebar.profiles.assign', c.options),
   })
@@ -451,7 +455,7 @@ const sidebarProfiles = Cli.create('profiles', {
     },
   })
   .command('unassign', {
-    description: 'Show no Sidebar Profile for a browser profile, only its tabs (with one Sidebar Profile, that one shows everywhere)',
+    description: 'Show no Sidebar Profile for a browser profile or Dia Space, only its tabs',
     options: z.object(browserProfileOptions),
     run: (c) => core('sidebar.profiles.unassign', c.options),
   })

@@ -306,6 +306,16 @@ public struct WindowPairing: Sendable {
         return !browserProfiles.contains(shown)
     }
 
+    /// The Dia Space a window titled `window` shows, when it is one that runs
+    /// on another profile's data (`namesSpace`): what its title starts with
+    /// before ": ". `tab`: the window's active tab's title, when known; a
+    /// window title that starts with it names no Space. Nil otherwise.
+    public static func spaceName(_ window: String, app: String, browserProfiles: Set<String>, tab: String = "") -> String? {
+        guard namesSpace(window, app: app, browserProfiles: browserProfiles) else { return nil }
+        if !tab.isEmpty, window.hasPrefix(tab) { return nil }
+        return titleProfile(window, app: app, names: Array(browserProfiles))
+    }
+
     /// Browsers whose window title always starts with the profile's name and ": ".
     public static func namesProfileFirst(_ app: String) -> Bool { app == "Dia" }
 

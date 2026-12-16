@@ -710,6 +710,18 @@ struct WindowPairingTests {
                          profileNames: diaNames, browserProfiles: ["/primary": diaProfiles]) == [100: .unseen])
     }
 
+    /// Which Space a Dia window shows, for its sidebar to show the Sidebar
+    /// Profile chosen for that Space, not its profile's (Nick, 2026-12-16).
+    @Test func theSpaceADiaWindowShows() {
+        #expect(WindowPairing.spaceName("Montclair Pod: Gmail", app: "Dia", browserProfiles: diaProfiles, tab: "Gmail") == "Montclair Pod")
+        #expect(WindowPairing.spaceName("Montclair Pod: Figma: The coll", app: "Dia", browserProfiles: diaProfiles) == "Montclair Pod")
+        #expect(WindowPairing.spaceName("Primary: Gmail", app: "Dia", browserProfiles: diaProfiles) == nil, "a profile, not a Space")
+        #expect(WindowPairing.spaceName("Montclair Pod: Gmail", app: "Dia", browserProfiles: []) == nil, "no names to go by")
+        #expect(WindowPairing.spaceName("Montclair Pod: Gmail", app: "Google Chrome", browserProfiles: diaProfiles) == nil)
+        // A title that is only the tab's ("Re: lunch") names no Space.
+        #expect(WindowPairing.spaceName("Re: lunch", app: "Dia", browserProfiles: diaProfiles, tab: "Re: lunch") == nil)
+    }
+
     @Test func whichDiaTitlesNameASpace() {
         #expect(WindowPairing.namesSpace("Montclair Pod: Gmail", app: "Dia", browserProfiles: diaProfiles))
         #expect(!WindowPairing.namesSpace("Simply Automated: Gmail", app: "Dia", browserProfiles: diaProfiles))

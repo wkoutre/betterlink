@@ -20,14 +20,33 @@ struct SidebarLibraryTests {
         #expect(SidebarLibrary(profiles: [work]).profile(for: chromeDefault) == nil, "linked elsewhere: not this one")
     }
 
-    /// How a library starts: one Sidebar Profile linked to nothing shows for
-    /// every browser profile, and for a window whose isn't known yet.
-    @Test func theOnlySidebarProfileLinkedToNothingShowsEverywhere() {
-        let lib = SidebarLibrary.starter
+    /// Nick (2026-12-16): a Sidebar Profile is never linked to a browser
+    /// profile automatically. Even the library's only one, linked to
+    /// nothing, as a new install's "Primary" is, shows nowhere until it is
+    /// chosen; and a window whose browser profile isn't known shows none.
+    @Test func theOnlySidebarProfileShowsNowhereUntilChosen() {
+        var lib = SidebarLibrary.starter
+        #expect(lib.profile(for: chromeDefault) == nil)
+        #expect(lib.profile(for: nil) == nil)
+        lib.link(chromeDefault, to: lib.profiles[0].id)
         #expect(lib.profile(for: chromeDefault)?.name == "Primary")
-        #expect(lib.profile(for: nil)?.name == "Primary")
-        #expect(lib.soleUnlinked?.name == "Primary")
-        #expect(SidebarLibrary(profiles: [SidebarProfile(name: "A"), SidebarProfile(name: "B")]).soleUnlinked == nil)
+        #expect(lib.profile(for: chromeClaude) == nil, "chosen for one browser profile: not for the others")
+        #expect(lib.profile(for: nil) == nil)
+    }
+
+    /// Adding a Sidebar Profile (made, synced in, imported) links nothing:
+    /// before, the one that showed everywhere was linked to every browser
+    /// profile on this Mac when a second arrived (keepingShown, removed).
+    @Test func aSecondSidebarProfileLinksNothing() {
+        var lib = SidebarLibrary.starter
+        lib.addProfile(named: "Work")
+        #expect(lib.profiles.allSatisfy { $0.browserProfiles.isEmpty })
+        #expect(lib.profile(for: chromeDefault) == nil)
+        // Made from a window's cog: shown for that window's browser profile, which the person chose.
+        lib.addProfile(named: "Job", showingFor: chromeClaude)
+        #expect(lib.profile(for: chromeClaude)?.name == "Job")
+        #expect(lib.profile(for: chromeDefault) == nil)
+        #expect(lib.profiles.filter { !$0.browserProfiles.isEmpty }.map(\.name) == ["Job"])
     }
 
     /// `tabs save` with no profile named: the one the tabs' sidebar shows;
@@ -41,34 +60,33 @@ struct SidebarLibraryTests {
         #expect(lib.shownProfile(for: [chromeClaude, chromeClaude]) == work.id)
         #expect(lib.shownProfile(for: [chromeClaude, chromeDefault]) == nil, "one shows Work, one none: ask")
         #expect(lib.shownProfile(for: []) == nil)
-        #expect(SidebarLibrary.starter.shownProfile(for: [nil, chromeDefault]) == SidebarLibrary.starter.profiles[0].id)
+        #expect(SidebarLibrary.starter.shownProfile(for: [nil, chromeDefault]) == nil, "the starter, chosen nowhere, shows nowhere")
     }
 
-    /// Adding a second Sidebar Profile (made in the sidebar, synced in,
-    /// imported) keeps every browser profile showing the first: it is linked
-    /// to this Mac's browser profiles not linked to the new one.
-    @Test func aSecondSidebarProfileKeepsWhatTheFirstShowed() {
-        let safari = ProfileRef(browser: "com.apple.Safari", directory: "")
-        let before = SidebarLibrary.starter
-        var after = before
-        after.addProfile(named: "Work", showingFor: chromeClaude)
-        let kept = after.keepingShown(from: before, thisMac: [chromeDefault, chromeClaude, safari, chromeDefault])
-        #expect(kept.profile(for: chromeDefault)?.name == "Primary")
-        #expect(kept.profile(for: safari)?.name == "Primary")
-        #expect(kept.profile(for: chromeClaude)?.name == "Work")
-        #expect(kept.profiles[0].browserProfiles == [chromeDefault, safari])
-        // Synced in, linked to nothing: Primary still shows everywhere, the new one nowhere.
-        var synced = before
-        synced.profiles.append(SidebarProfile(name: "Synced"))
-        let s = synced.keepingShown(from: before, thisMac: [chromeDefault, chromeClaude])
-        #expect(s.profile(for: chromeClaude)?.name == "Primary")
-        #expect(!s.profiles.contains { $0.name == "Synced" && !$0.browserProfiles.isEmpty })
-        // Nothing to keep: not one unlinked before, or nothing added.
-        #expect(after.keepingShown(from: after, thisMac: [chromeDefault]) == after)
-        #expect(before.keepingShown(from: before, thisMac: [chromeDefault]) == before)
-        let two = SidebarLibrary(profiles: [SidebarProfile(name: "A"), SidebarProfile(name: "B")])
-        var three = two; three.profiles.append(SidebarProfile(name: "C"))
-        #expect(three.keepingShown(from: two, thisMac: [chromeDefault]) == three)
+    /// A Dia Space on a profile's data is a target of its own: linking it
+    /// leaves the profile alone, and the other way round.
+    @Test func aDiaSpaceIsATargetOfItsOwn() {
+        let dia = ProfileRef(browser: "company.thebrowser.dia", directory: "Default")
+        let pod = dia.space("Montclair Pod")
+        #expect(pod.directory == "Default#Montclair Pod")
+        #expect(pod.spaceName == "Montclair Pod" && pod.profileDirectory == "Default")
+        #expect(dia.spaceName == nil && dia.profileDirectory == "Default")
+        #expect(pod.space("Other") == dia.space("Other"), "a Space of a Space is a Space of the profile")
+        let primary = SidebarProfile(name: "Primary"), work = SidebarProfile(name: "Pod")
+        var lib = SidebarLibrary(profiles: [primary, work])
+        lib.link(dia, to: primary.id)
+        #expect(lib.profile(for: dia)?.name == "Primary")
+        #expect(lib.profile(for: pod) == nil, "the Space shows nothing until it is chosen for it")
+        lib.link(pod, to: work.id)
+        #expect(lib.profile(for: pod)?.name == "Pod")
+        #expect(lib.profile(for: dia)?.name == "Primary")
+        lib.unlink(pod)
+        #expect(lib.profile(for: pod) == nil && lib.profile(for: dia)?.name == "Primary")
+        // Only Dia has Spaces: a "#" in another browser's profile is just its name.
+        let firefox = ProfileRef(browser: "org.mozilla.firefox", directory: "Work#2")
+        #expect(firefox.spaceName == nil && firefox.profileDirectory == "Work#2")
+        // Round trip through the stored form (rules and UserDefaults).
+        #expect(ProfileRef(stored: pod.stored) == pod)
     }
 
     /// What a sidebar shows for a browser profile linked to none is in no
