@@ -70,9 +70,10 @@ import Testing
         p.lock.withLock { p.held = 5 }
         let greeted = DispatchSemaphore(value: 0)
         let sent = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async { _ = f.add(5); greeted.signal() }
+        // Threads of their own: the shared pool can be busy with other tests.
+        Thread.detachNewThread { _ = f.add(5); greeted.signal() }
         #expect(p.writing.wait(timeout: .now() + 5) == .success, "the greeting never started")
-        DispatchQueue.global().async { f.fromBrowser(Self.hello, isHello: true); sent.signal() }
+        Thread.detachNewThread { f.fromBrowser(Self.hello, isHello: true); sent.signal() }
         // Give the hello every chance to slip past the greeting.
         Thread.sleep(forTimeInterval: 0.2)
         p.release.signal()
