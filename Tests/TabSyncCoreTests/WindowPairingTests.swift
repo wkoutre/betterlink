@@ -672,4 +672,67 @@ struct WindowPairingTests {
         #expect(WindowPairing.profileWithoutExtension(title: "", app: "Dia", sessionProfiles: ["Primary"]) == nil)
         #expect(WindowPairing.profileWithoutExtension(title: "Personal: x", app: "Google Chrome", sessionProfiles: ["Work"]) == nil)
     }
+    // MARK: - Dia Spaces: several Spaces on one profile's data
+
+    /// MAC-MINI-24, Dia 1.61, 2026-12-16: "Montclair Pod" is a Dia Space on
+    /// Primary's profile (`Default`); Local State lists no profile by that
+    /// name. Dia titles the window "Montclair Pod: <tab>", and Primary's copy
+    /// reports the Space's tabs in its own window. Its sidebar said it
+    /// couldn't see the window's tabs; the tab's title says whose it is.
+    private let diaProfiles: Set<String> = ["Primary", "Uniswap", "UTILITY", "Simply Automated"]
+
+    @Test func aDiaSpaceOnAProfilesDataIsThatProfilesWindow() {
+        let primary = dia("/primary", [theirs(1, "So lovely to see you")]), utility = dia("/utility", [theirs(2, "Docs")])
+        let all = ["/primary": diaProfiles, "/utility": diaProfiles]
+        var p = WindowPairing()
+        #expect(p.update([diaWindow("Montclair Pod: So lovely to se…")], others: [:], in: [primary, utility], now: 0,
+                         profileNames: diaNames, browserProfiles: all) == [100: hit("/primary", 1)])
+        // Without the browser's profile names, as before: nobody's.
+        var q = WindowPairing()
+        #expect(q.update([diaWindow("Montclair Pod: So lovely to se…")], others: [:], in: [primary, utility], now: 0,
+                         profileNames: diaNames) == [100: .unseen])
+    }
+
+    /// A Space whose tab title matches no profile's window is nobody's.
+    @Test func aDiaSpaceWhoseTabNoCopyReportsIsNobodys() {
+        let primary = dia("/primary", [theirs(1, "Inbox")])
+        var p = WindowPairing()
+        #expect(p.update([diaWindow("Montclair Pod: Ask the Pod")], others: [:], in: [primary], now: 0,
+                         profileNames: diaNames, browserProfiles: ["/primary": diaProfiles]) == [100: .unseen])
+    }
+
+    /// A real profile without the extension is still nobody's, even when its
+    /// active tab's title is the same as another profile's.
+    @Test func aDiaProfileWithoutTheExtensionStaysNobodysWithAllNamesKnown() {
+        let primary = dia("/primary", [theirs(1, "Inbox")])
+        var p = WindowPairing()
+        #expect(p.update([diaWindow("Simply Automated: Inbox")], others: [:], in: [primary], now: 0,
+                         profileNames: diaNames, browserProfiles: ["/primary": diaProfiles]) == [100: .unseen])
+    }
+
+    @Test func whichDiaTitlesNameASpace() {
+        #expect(WindowPairing.namesSpace("Montclair Pod: Gmail", app: "Dia", browserProfiles: diaProfiles))
+        #expect(!WindowPairing.namesSpace("Simply Automated: Gmail", app: "Dia", browserProfiles: diaProfiles))
+        #expect(!WindowPairing.namesSpace("Montclair Pod: Gmail", app: "Dia", browserProfiles: []))
+        #expect(!WindowPairing.namesSpace("Gmail", app: "Dia", browserProfiles: diaProfiles))
+        #expect(!WindowPairing.namesSpace("Montclair Pod: Gmail", app: "Google Chrome", browserProfiles: diaProfiles))
+        // A profile whose name holds ": " is a profile, not a Space named its first part.
+        #expect(!WindowPairing.namesSpace("Work: Home: Inbox", app: "Dia", browserProfiles: ["Work: Home"]))
+
+        #expect(!WindowPairing.namesOtherProfile("Montclair Pod: Gmail", app: "Dia", profile: "Primary", others: ["UTILITY"], tab: "Gmail",
+                                                 browserProfiles: diaProfiles))
+        #expect(WindowPairing.namesOtherProfile("UTILITY: Gmail", app: "Dia", profile: "Primary", others: ["UTILITY"], tab: "Gmail",
+                                                browserProfiles: diaProfiles))
+        #expect(WindowPairing.namesOtherProfile("Simply Automated: Gmail", app: "Dia", profile: "Primary", others: [], tab: "Gmail",
+                                                browserProfiles: diaProfiles))
+    }
+
+    /// A Space isn't a profile missing the extension: its profile's copy may
+    /// be the one connected.
+    @Test func aDiaSpaceIsNotAProfileWithoutTheExtension() {
+        #expect(WindowPairing.profileWithoutExtension(title: "Montclair Pod: Gmail", app: "Dia", sessionProfiles: ["Primary", "UTILITY"],
+                                                      browserProfiles: diaProfiles) == nil)
+        #expect(WindowPairing.profileWithoutExtension(title: "Simply Automated: Gmail", app: "Dia", sessionProfiles: ["Primary", "UTILITY"],
+                                                      browserProfiles: diaProfiles) == "Simply Automated")
+    }
 }

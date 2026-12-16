@@ -547,6 +547,8 @@ final class SidebarController: ObservableObject {
     /// The browser windows the extension reported last (`WindowPairing.reported`).
     private var reported: Set<WindowPairing.Hit> = []
     private var profiles: [String: SidebarLook.Profile] = [:]
+    /// Every profile name of each browser, by bundle id (TabsModel.browserProfileNames).
+    private var browserProfileNames: [String: Set<String>] = [:]
     private var ledger = HoldLedger()
 
     private func start() {
@@ -577,6 +579,10 @@ final class SidebarController: ObservableObject {
                     self?.profiles = p.mapValues { SidebarLook.Profile(ref: $0.ref, name: $0.name, color: $0.color) }
                     // The pairing reads the profiles' names (a Dia window's
                     // title names its profile), and looks again with them.
+                    self?.pair()
+                },
+                TabsModel.shared.$browserProfileNames.sink { [weak self] n in
+                    self?.browserProfileNames = n
                     self?.pair()
                 },
                 SidebarHoldsModel.shared.$ledger.sink { [weak self] l in
@@ -888,7 +894,11 @@ final class SidebarController: ObservableObject {
         // profile it shows, and Dia shows every profile in one window.
         let names = Dictionary(sessions.compactMap { s in s.instance.flatMap { profiles[$0] }.map { (s.id, $0.name) } },
                                uniquingKeysWith: { a, _ in a })
-        found = pairing.update(windows, others: others, in: sessions, now: CACurrentMediaTime(), profileNames: names)
+        // And every profile its browser has: a Dia title naming none of
+        // them shows a Space on some profile's data, told by its tab's title.
+        let all = Dictionary(sessions.compactMap { s in s.instance.flatMap { profiles[$0] }.flatMap { p in browserProfileNames[p.ref.browser].map { (s.id, $0) } } },
+                             uniquingKeysWith: { a, _ in a })
+        found = pairing.update(windows, others: others, in: sessions, now: CACurrentMediaTime(), profileNames: names, browserProfiles: all)
         reportLost(windows, was: was, others: others, now: CACurrentMediaTime())
         checkUnseen(windows, others: others, now: CACurrentMediaTime())
         if DragTrace.enabled {
@@ -1000,7 +1010,8 @@ final class SidebarController: ObservableObject {
     /// What a window's sidebar shows, from the tab sync as it is now.
     private func look(for i: SidebarInstance) -> SidebarLook {
         let t = i.window.target
-        return .make(found[t.id] ?? .unseen, pid: Int(t.pid), app: t.appName, title: t.title, sessions: sessions, profiles: profiles, ledger: ledger)
+        return .make(found[t.id] ?? .unseen, pid: Int(t.pid), app: t.appName, title: t.title, sessions: sessions, profiles: profiles,
+                     browserProfiles: browserProfileNames, ledger: ledger)
     }
 
     // MARK: - On screen
