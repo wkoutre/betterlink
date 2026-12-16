@@ -7,6 +7,8 @@
 // answers {type:"ack", id, ok}. The resulting change reaches the app through the
 // normal event path, so the app has one source of truth.
 
+import { actsFor, createActs } from "./acts.js";
+
 export const PROTOCOL = 1;
 
 // Every command this copy runs. Sent in the hello, so the app only offers what
@@ -16,7 +18,13 @@ export const OPS = ["snapshot", "open", "close", "activate", "move", "mute", "du
 // chrome.tabGroups: a browser without it is told nothing of groups.
 export const GROUP_OPS = ["group", "ungroup", "updateGroup"];
 // Every command this copy runs in this browser, for the hello.
-export const opsFor = (chrome) => (chrome.tabGroups ? [...OPS, ...GROUP_OPS] : OPS);
+// `act` (0.6) runs the Command Bar's browser actions (acts.js), where the
+// browser has any.
+export const opsFor = (chrome) => [
+  ...OPS,
+  ...(chrome.tabGroups ? GROUP_OPS : []),
+  ...(actsFor(chrome).length ? ["act"] : []),
+];
 
 // Chrome's id for "in no group" (chrome.tabGroups.TAB_GROUP_ID_NONE).
 export const NO_GROUP = -1;
@@ -35,7 +43,7 @@ export const WINDOW_TYPES = ["normal", "popup", "app"];
 const EVERY_WINDOW_TYPE = ["normal", "popup", "panel", "app", "devtools"];
 
 // What the app may ask a tab to load. Never javascript: or data:.
-const OPENABLE = /^(https?|chrome|about|file):/i;
+const OPENABLE = /^(https?|chrome|chrome-extension|moz-extension|about|file):/i;
 
 export function serializeTab(t) {
   return {
@@ -68,6 +76,7 @@ export function bounds(w) {
 // betterlink app replaces the files when it updates.
 export function createBridge(chrome, send, now = () => Date.now(), favicon = async () => "", diskVersion = async () => "") {
   let seq = 0;
+  const acts = createActs(chrome, { self: (chrome.runtime && chrome.runtime.id) || "" });
   // While a snapshot is being collected, events and acks wait here and go out
   // right behind it. Sent at once, an event that fired while
   // chrome.windows.getAll was still reading could be missing from the
@@ -375,6 +384,9 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
         // The tab leaves its window for a new one of its own.
         await chrome.windows.create({ tabId: tabId(cmd), focused: true });
         return;
+      case "act":
+        // The Command Bar's browser actions; `result` is what one read.
+        return { result: await acts.run(String(cmd.action || ""), cmd.args) };
       case "reloadSelf": {
         // The app says the files this copy was loaded from have changed. Reload
         // only if they really are another version: a copy loaded from somewhere

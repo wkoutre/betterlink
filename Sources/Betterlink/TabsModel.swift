@@ -55,8 +55,10 @@ final class TabsModel: ObservableObject {
             // them: the tab an open made (its ack), and a tab closed on its own.
             if m.type == "ack", let id = m.id {
                 let ok = m.ok == true
+                let full = CommandBarActions.Ack(ok: ok, error: m.error, result: m.result)
                 DispatchQueue.main.async {
                     if let tab = m.tabId { SidebarHoldsModel.shared.opened(command: id, tab: tab) }
+                    if let ask = self?.asks.removeValue(forKey: id) { return ask(full) }
                     self?.answered(command: id, ok: ok, tab: m.tabId)
                 }
             } else if m.type == "event", m.kind == "tabRemoved", m.isWindowClosing != true, let tab = m.tabId {
@@ -107,7 +109,12 @@ final class TabsModel: ObservableObject {
         }
     }
 
+    /// The connected browser that was last the app in front: where the
+    /// Command Bar acts when betterlink's own window is in front.
+    private(set) var lastBrowserPid: Int?
+
     private func browserInFront(_ pid: pid_t) {
+        if sessions.contains(where: { $0.browserPid == Int(pid) }) { lastBrowserPid = Int(pid) }
         let now = CACurrentMediaTime()
         for s in sessions where s.browserPid == Int(pid) && refreshPacer.browserInFront(s.id, now: now) {
             hub?.send(.refresh(), to: s.socketPath)
@@ -485,6 +492,20 @@ final class TabsModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.acks.removeValue(forKey: id) }
     }
     private var acks: [String: (Bool) -> Void] = [:]
+
+    /// Sends a command and waits for the browser's whole answer: whether it
+    /// did it, why not, and what it found (the Command Bar's `act`s). No
+    /// answer within `seconds`, `Ack.noAnswer`.
+    func ask(_ cmd: Command, to s: BrowserSession, seconds: Double = 5) async -> CommandBarActions.Ack {
+        await withCheckedContinuation { (done: CheckedContinuation<CommandBarActions.Ack, Never>) in
+            let id = send(cmd, to: s)
+            asks[id] = { done.resume(returning: $0) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+                self?.asks.removeValue(forKey: id)?(.noAnswer)
+            }
+        }
+    }
+    private var asks: [String: (CommandBarActions.Ack) -> Void] = [:]
     func activate(_ tab: BrowserTab, in s: BrowserSession) { hub?.send(.activate(tab.id), to: s.socketPath) }
     func close(_ tab: BrowserTab, in s: BrowserSession) { close([tab], in: s) }
 

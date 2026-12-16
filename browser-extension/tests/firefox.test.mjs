@@ -15,9 +15,11 @@ const firefox = read("browser-extension/firefox/manifest.json");
 test("the add-on keeps the Chromium extension's version, icons and permissions", () => {
   assert.equal(firefox.version, chromium.version);
   assert.deepEqual(firefox.icons, chromium.icons);
-  // Chrome's favicon store Firefox has no such thing for, and the add-on keeps
-  // nothing in storage (its id is its moz-extension:// host).
-  assert.deepEqual(firefox.permissions, chromium.permissions.filter((p) => p !== "favicon" && p !== "storage"));
+  // Chrome's favicon store, Reading List and site settings Firefox has no
+  // such thing for, and the add-on keeps nothing in storage (its id is its
+  // moz-extension:// host; storage holds only the site rules contentSettings sets).
+  const chromeOnly = ["favicon", "storage", "readingList", "contentSettings"];
+  assert.deepEqual(firefox.permissions, chromium.permissions.filter((p) => !chromeOnly.includes(p)));
 });
 
 test("the add-on id is the one betterlink's helper file allows", () => {
@@ -36,7 +38,7 @@ test("the package holds the manifest, the background page, the shared scripts an
     assert.equal(xpi, join(out, `betterlink-tabs-firefox-${firefox.version}.xpi`));
     const names = execFileSync("unzip", ["-Z1", xpi], { encoding: "utf8" }).trim().split("\n").filter((n) => !n.endsWith("/")).sort();
     assert.deepEqual(names, [
-      "bridge.js", "firefox/background.html", "firefox/firefox-background.js",
+      "acts.js", "bridge.js", "firefox/background.html", "firefox/firefox-background.js",
       "icons/128.png", "icons/16.png", "icons/32.png", "icons/48.png", "manifest.json", "reconnect.js",
     ]);
     assert.deepEqual(JSON.parse(execFileSync("unzip", ["-p", xpi, "manifest.json"], { encoding: "utf8" })), firefox);

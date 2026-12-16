@@ -515,8 +515,9 @@ test("a browser without tab groups sends none and offers no group commands", asy
   await b.snapshot();
   assert.deepEqual(out[0].groups, []);
   assert.equal(serializeTab({ id: 1, windowId: 1, index: 0 }).groupId, -1);
-  assert.deepEqual(opsFor(fakeChrome()), OPS);
-  assert.deepEqual(opsFor(groupChrome()), [...OPS, ...GROUP_OPS]);
+  assert.deepEqual(opsFor(fakeChrome()), [...OPS, "act"]);
+  assert.deepEqual(opsFor(groupChrome()), [...OPS, ...GROUP_OPS, "act"]);
+  assert.deepEqual(opsFor({ tabs: {}, windows: {} }), OPS);
 });
 
 test("a group made, changed or gone is an event; a tab joining one is a tab update", () => {

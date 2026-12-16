@@ -18,7 +18,7 @@ extension AgentCommand {
         "tabs.extension", "tabs.helper.list", "tabs.helper.set",
         "sidebar.settings.get", "sidebar.settings.set",
         "sidebar.undo", "sidebar.redo", "sidebar.history",
-        "bar.search", "bar.show",
+        "bar.search", "bar.show", "bar.run",
     ]
 
     static func runTabCommand(_ command: String, _ input: [String: Any]) -> Data {
@@ -31,6 +31,7 @@ extension AgentCommand {
         if command == "sidebar.undo" || command == "sidebar.redo" { return sidebarTurn(forward: command == "sidebar.redo") }
         if command == "bar.show" { return barShow() }
         if command == "bar.search" { return barSearch(input) }
+        if command == "bar.run" { return barRun(input) }
         let acks = Acks()
         let hub = SyncHub(onLine: { _, m in if m.type == "ack", let id = m.id { acks.record(id, ok: m.ok == true, error: m.error, tab: m.tabId) } },
                           onChange: { _ in })
@@ -84,16 +85,25 @@ extension AgentCommand {
         guard let query = input["query"] as? String, !query.trimmingCharacters(in: .whitespaces).isEmpty else {
             return AgentResponseJSON.failure("Give query: words to look for.")
         }
-        let hub = SyncHub(onLine: { _, _ in }, onChange: { _ in })
+        let acks = Acks()
+        let hub = SyncHub(onLine: { _, m in
+            if m.type == "ack", let i = m.id { acks.record(i, ok: m.ok == true, error: m.error, result: m.result) }
+        }, onChange: { _ in })
         hub.start()
         let sessions = waitForSessions(hub)
+        /// Asks the browser in front for what only it knows (closed tabs, bookmarks, history), as the bar does.
+        func ask(_ s: BrowserSession, _ cmd: Command) -> JSONValue? {
+            hub.send(cmd, to: s.socketPath)
+            guard acks.wait(cmd.id, seconds: 3)?.ok == true else { return nil }
+            return acks.result(cmd.id)
+        }
         var entries: [CommandBar.Entry] = []
         var tabCLI: [String: String] = [:]
         for s in sessions {
             for w in s.store.orderedWindows {
                 for t in w.tabs {
                     let id = s.socketPath + "|" + String(t.id)
-                    entries.append(.init(id: id, kind: .tab, title: t.title.isEmpty ? TabSearch.shown(t.url) : t.title, detail: TabSearch.shown(t.url)))
+                    entries.append(.init(id: id, kind: .tab, title: t.title.isEmpty ? TabSearch.shown(t.url) : t.title, detail: TabSearch.shown(t.url), url: t.url))
                     tabCLI[id] = "betterlink tabs activate --tab \(t.id)" + (sessions.count > 1 ? " --browser \(shellQuoted(s.browser))" : "")
                 }
             }
@@ -109,8 +119,17 @@ extension AgentCommand {
             }
         }
         entries += BetterlinkPages.entries
-        if sessions.contains(where: { s in Browser.known.first { $0.name == s.browser }?.family == .chromium }) {
+        // The actions the browser in front can run on its tab in front, and
+        // what only it knows: recently closed tabs, the Reading List, bookmarks and history.
+        if let front = barFront(sessions, browser: input["browser"] as? String) {
+            entries += CommandBar.actions(barContext(front)).filter { !appOnly.contains($0.id) }
+            let s = front.session
+            if s.can(act: "recent"), let r = ask(s, .act("recent")) { entries += CommandBarPanel.recentEntries(r) }
+            if s.can(act: "find"), let r = ask(s, .act("find", ["text": .string(query)])) { entries += CommandBarPanel.foundEntries(r) }
+        }
+        if let chromium = sessions.first(where: { s in Browser.known.first { $0.name == s.browser }?.family == .chromium }) {
             entries += CommandBar.browserPages(.chromium)
+            if let search = CommandBar.settingsSearch(query, browser: CommandBar.shortName(chromium.browser)) { entries.append(search) }
         }
         let limit = (input["limit"] as? Int).map { max(1, min($0, 100)) } ?? 20
         let results = CommandBar.rank(query, entries, canSearch: !sessions.isEmpty, limit: limit)
@@ -121,12 +140,160 @@ extension AgentCommand {
             case .tab: out["cli"] = tabCLI[e.id] ?? NSNull()
             case .saved: out["url"] = links[e.id] ?? ""; out["cli"] = "betterlink tabs open " + shellQuoted(links[e.id] ?? "")
             case .browserPage, .open, .search:
-                out["cli"] = "betterlink tabs open " + shellQuoted(TabsModel.normalize(e.detail))
+                let url = e.id == "page:settings-search" ? e.detail : TabsModel.normalize(e.detail)
+                out["cli"] = "betterlink tabs open " + shellQuoted(url)
+            case .closed, .bookmark, .reading, .history:
+                out["url"] = e.url; out["cli"] = "betterlink tabs open " + shellQuoted(e.url)
             case .setting: out["page"] = String(e.id.dropFirst("setting:".count)); out["cli"] = NSNull()
-            case .action: out["cli"] = NSNull()
+            case .action:
+                out["id"] = e.id
+                if appOnly.contains(e.id) || e.id.hasPrefix("tab.send.") { out["cli"] = NSNull() } else { out["cli"] = "betterlink bar run " + shellQuoted(e.id) }
             }
             return out
         }])
+    }
+
+    /// Actions only the app's own Command Bar runs (they need the sidebar or its window).
+    static let appOnly: Set<String> = ["tab.favorite", "sidebar.show", "sidebar.hide", "bar.shortcut"]
+
+    /// What the bar's actions need to know about where they act.
+    static func barContext(_ p: CommandBarActions.Place) -> CommandBar.Context {
+        var c = CommandBar.Context()
+        c.ops = p.session.ops; c.acts = p.session.acts; c.hasWindow = p.windowId != nil
+        if Browser.known.first(where: { $0.name == p.session.browser })?.family == .chromium { c.newTabPage = "chrome://newtab/" }
+        if let t = p.tab {
+            c.hasTab = !t.url.isEmpty; c.muted = t.muted; c.audible = t.audible; c.pinned = t.pinned; c.grouped = t.groupId != TabGroup.none
+        }
+        return c
+    }
+
+    /// The browser window in front (of `browser` when given) and its tab in front.
+    static func barFront(_ sessions: [BrowserSession], browser: String?) -> CommandBarActions.Place? {
+        let pool = sessions.filter { s in
+            browser == nil || s.browser.lowercased() == browser!.lowercased()
+                || Browser.known.first(where: { $0.name == s.browser })?.bundleId.lowercased() == browser!.lowercased()
+        }
+        return CommandBarActions.front(pool, frontPid: NSWorkspace.shared.frontmostApplication.map { Int($0.processIdentifier) })
+    }
+
+    /// `bar run`: what picking a Command Bar action does, on the tab given or
+    /// the one in front. An action that opens a page (Clear Browsing Data,
+    /// Manage Extensions) answers with its choices; running a choice that
+    /// deletes or changes a setting (`do:` ids) needs confirm, as the bar's
+    /// own confirm row does.
+    static func barRun(_ input: [String: Any]) -> Data {
+        guard let id = input["id"] as? String, !id.trimmingCharacters(in: .whitespaces).isEmpty else {
+            return AgentResponseJSON.failure("Give id: an action's id (bar search lists them with their ids).")
+        }
+        if appOnly.contains(id) || id.hasPrefix("tab.send.") {
+            return AgentResponseJSON.failure("\(id) runs only in the Command Bar itself (bar show); tabs send moves a tab to another browser.")
+        }
+        if id == "bar.clearLearned" || id == "do:bar.clearLearned" {
+            guard input["confirm"] as? Bool == true else { return AgentResponseJSON.failure("This forgets which results you pick for what you type. Add confirm to do it.") }
+            MenuBarIcon.defaults().removeObject(forKey: "bar.learned")
+            return AgentResponseJSON.success(["done": id, "says": "Learned ranking cleared"])
+        }
+        let acks = Acks()
+        let hub = SyncHub(onLine: { _, m in
+            if m.type == "ack", let i = m.id { acks.record(i, ok: m.ok == true, error: m.error, tab: m.tabId, result: m.result) }
+        }, onChange: { _ in })
+        hub.start()
+        let sessions = waitForSessions(hub)
+        guard !sessions.isEmpty else {
+            return AgentResponseJSON.failure("No browser with the betterlink Tabs extension is connected. Open Chrome (or another attached browser) with the extension on.")
+        }
+        var place: CommandBarActions.Place
+        if let n = input["tab"] as? NSNumber, let tabId = Int(exactly: n) {
+            do {
+                let (s, w) = try find(tabId, in: sessions, browser: input["browser"] as? String)
+                place = .init(session: s, windowId: w, tab: s.store.entry(w)?.tabs.first { $0.id == tabId })
+            } catch let e as TabError { return AgentResponseJSON.failure(e.message) } catch { return AgentResponseJSON.failure("\(error)") }
+        } else {
+            guard let front = barFront(sessions, browser: input["browser"] as? String) else {
+                return AgentResponseJSON.failure("No connected browser is \(input["browser"] as? String ?? "open").")
+            }
+            place = front
+        }
+        // What this browser's extension can't do is refused here, saying how
+        // to get it, instead of the browser's own "unknown op".
+        let version = place.session.extensionVersion ?? "old"
+        let update = "This browser's Tabs extension (\(version)) can't do that; betterlink updates it, or reload it on its extensions page (tabs extension)."
+        if let need = CommandBarActions.requiredAct(id) {
+            if !place.session.can(act: need) { return AgentResponseJSON.failure(update) }
+        } else if !CommandBarActions.opensPage(id), !id.hasPrefix("do:"), !id.hasPrefix("group.to/"), id != "group.new",
+                  !barOffers(barContext(place)).contains(id) {
+            guard barOffers(barFullContext).contains(id) else { return AgentResponseJSON.failure("No Command Bar action \(id) (bar search lists them).") }
+            if place.tab == nil { return AgentResponseJSON.failure("No tab in front; give tab (tabs list).") }
+            // Offered with every action the extension can run: only its version stands in the way.
+            var newer = barContext(place)
+            newer.acts = barFullContext.acts; newer.ops = barFullContext.ops
+            return AgentResponseJSON.failure(barOffers(newer).contains(id) ? update : "\(id) can't run on this tab.")
+        }
+        if id.hasPrefix("do:"), input["confirm"] as? Bool != true {
+            return AgentResponseJSON.failure("\(id) deletes something or changes a setting. Add confirm to do it.")
+        }
+        let driver = CommandBarActions.Driver(send: { cmd in
+            hub.send(cmd, to: place.session.socketPath)
+            guard let a = acks.wait(cmd.id, seconds: 8) else { return .noAnswer }
+            return .init(ok: a.ok, error: a.error, result: acks.result(cmd.id))
+        }, copy: { text in
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        })
+        let opens = CommandBarActions.opensPage(id)
+        let p = place
+        let box = BarRunBox()
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            if opens {
+                do { box.page = try await CommandBarActions.page(id, at: p, driver) } catch { box.failure = "\(error)" }
+            } else {
+                box.outcome = await CommandBarActions.run(id, at: p, driver)
+            }
+            done.signal()
+        }
+        done.wait()
+        if let page = box.page {
+            return AgentResponseJSON.success(["page": page.title, "choices": page.entries.map { e -> [String: Any] in
+                var out: [String: Any] = ["id": e.id, "title": e.title]
+                if !e.detail.isEmpty { out["detail"] = e.detail }
+                if e.danger || e.id.hasPrefix("do:") { out["confirm"] = true }
+                return out
+            }])
+        }
+        if let why = box.failure { return AgentResponseJSON.failure(why) }
+        switch box.outcome ?? .notHere {
+        case .close: return AgentResponseJSON.success(["done": id])
+        case .keep(let says): return AgentResponseJSON.success(["done": id, "says": says])
+        case .pop(let says), .reset(let says): return AgentResponseJSON.success(["done": id, "says": says.map { $0 as Any } ?? NSNull()])
+        case .failed(let why): return AgentResponseJSON.failure(why)
+        case .notHere: return AgentResponseJSON.failure("No Command Bar action \(id) (bar search lists them).")
+        }
+    }
+
+    /// The actions a context offers, both ways round for the ones that
+    /// toggle (Pin/Unpin, Mute/Unmute): `bar run tab.pin` on a pinned tab just does nothing.
+    static func barOffers(_ c: CommandBar.Context) -> Set<String> {
+        var flipped = c
+        flipped.pinned.toggle(); flipped.muted.toggle()
+        return Set((CommandBar.actions(c) + CommandBar.actions(flipped)).map(\.id))
+    }
+
+    /// Every action the bar has, for telling an unknown id from one this browser can't run.
+    static var barFullContext: CommandBar.Context {
+        var c = CommandBar.Context()
+        c.hasTab = true; c.hasWindow = true; c.grouped = true; c.muted = true; c.pinned = true
+        c.ops = Set(Command.Op.allCases.map(\.rawValue))
+        c.acts = Set(["pin", "hardReload", "back", "forward", "zoom", "discardBackground", "bookmark", "readLater", "restoreClosed",
+                      "newWindow", "windowState", "closeWindow", "downloads", "deleteData", "extensions", "privacy", "site"])
+        c.newTabPage = "chrome://newtab/"
+        return c
+    }
+
+    final class BarRunBox: @unchecked Sendable {
+        var page: CommandBarActions.Page?
+        var outcome: CommandBarActions.Outcome?
+        var failure: String?
     }
 
     /// `text` as one shell word.
@@ -208,9 +375,12 @@ extension AgentCommand {
         private let lock = NSLock()
         private var answers: [String: (ok: Bool, error: String?)] = [:]
         private var tabs: [String: Int] = [:]
-        func record(_ id: String, ok: Bool, error: String?, tab: Int? = nil) {
-            lock.withLock { answers[id] = (ok, error); if let tab { tabs[id] = tab } }
+        private var results: [String: JSONValue] = [:]
+        func record(_ id: String, ok: Bool, error: String?, tab: Int? = nil, result: JSONValue? = nil) {
+            lock.withLock { answers[id] = (ok, error); if let tab { tabs[id] = tab }; if let result { results[id] = result } }
         }
+        /// What a command found (an `act`'s result), once its answer came.
+        func result(_ id: String) -> JSONValue? { lock.withLock { results[id] } }
         /// The tab a command made, once its answer came.
         func tab(_ id: String) -> Int? { lock.withLock { tabs[id] } }
         /// Waits for `id`'s answer, at most `seconds`.

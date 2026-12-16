@@ -1,14 +1,15 @@
 import CoreGraphics
+import TabSyncCore
 import Testing
 @testable import Betterlink
 
 /// Find Tab sizes itself to what it shows (Nick, 2026-12-07: the panel was a
 /// large empty box with a lone hint at the bottom).
 struct CommandBarPanelTests {
-    let m = CommandBarPanel.Metrics(width: 560, header: 56, row: 44, listInset: 8, message: 64, footer: 32)
+    let m = CommandBarPanel.Metrics(width: 560, header: 56, bar: 30, row: 44, listInset: 8, message: 64, footer: 32)
 
-    /// The field, a line, the list or message, a line, the keys.
-    let chrome: CGFloat = 56 + 1 + 1 + 32
+    /// The field, the scopes, a line, the list or message, a line, the keys.
+    let chrome: CGFloat = 56 + 30 + 1 + 1 + 32
 
     @Test func withNothingToShowItIsTheFieldTheMessageAndTheKeys() {
         let message: CGFloat = 64
@@ -29,10 +30,40 @@ struct CommandBarPanelTests {
     }
 
     @Test func saysWhatItSearchesUntilSomethingIsTyped() {
-        #expect(CommandBarPanel.message(query: "", tabs: 42, browsers: 3).detail == "Searches your 42 open tabs in 3 browser profiles, saved links and settings.")
-        #expect(CommandBarPanel.message(query: "  ", tabs: 1, browsers: 1).detail == "Searches your 1 open tab in 1 browser profile, saved links and settings.")
+        #expect(CommandBarPanel.message(query: "", tabs: 42, browsers: 3).detail == "Searches your 42 open tabs in 3 browser profiles, saved links, bookmarks, history and settings.")
+        #expect(CommandBarPanel.message(query: "  ", tabs: 1, browsers: 1).detail == "Searches your 1 open tab in 1 browser profile, saved links, bookmarks, history and settings.")
         #expect(CommandBarPanel.message(query: "zzz", tabs: 42, browsers: 3).title == "Nothing matches")
         #expect(CommandBarPanel.message(query: "", tabs: 0, browsers: 0).title == "Type to find a betterlink page")
+    }
+
+    /// What the browser tells about closed tabs, the reading list, bookmarks
+    /// and history becomes rows whose ids find them again.
+    @Test func browserAnswersBecomeRows() {
+        let recent: JSONValue = ["closed": [["sessionId": "7", "title": "Docs", "url": "https://a.com/x"], ["title": "no id"]],
+                                 "reading": [["title": "", "url": "https://b.com/"]]]
+        let rows = CommandBarPanel.recentEntries(recent)
+        #expect(rows.map(\.id) == ["closed:7", "reading:https://b.com/"])
+        #expect(rows.map(\.kind) == [.closed, .reading])
+        #expect(rows[1].title == "b.com/" && rows[0].url == "https://a.com/x")
+        let found: JSONValue = ["bookmarks": [["id": "12", "title": "Mail", "url": "https://mail.example/"]],
+                                "history": [["title": "Old", "url": "https://old.example/"]]]
+        let more = CommandBarPanel.foundEntries(found)
+        #expect(more.map(\.id) == ["bookmark:12:https://mail.example/", "history:0:https://old.example/"])
+        #expect(more.map(\.kind) == [.bookmark, .history])
+    }
+
+    /// The bar reads its actions and pages again when a browser connects or
+    /// its extension changes, not when tabs change (first open after launch).
+    @Test func readsAgainWhenABrowserConnects() {
+        let none = CommandBarPanel.connectedKey([])
+        var a = BrowserSession(socketPath: "/a")
+        let one = CommandBarPanel.connectedKey([a])
+        #expect(one != none)
+        a.store = TabStore()
+        #expect(CommandBarPanel.connectedKey([a]) == one)
+        a.acts = ["find"]
+        #expect(CommandBarPanel.connectedKey([a]) != one)
+        #expect(CommandBarPanel.connectedKey([a, BrowserSession(socketPath: "/b")]) == CommandBarPanel.connectedKey([BrowserSession(socketPath: "/b"), a]))
     }
 
     /// Every betterlink page the bar offers goes to a page, and a tab's entry id finds the tab again.
