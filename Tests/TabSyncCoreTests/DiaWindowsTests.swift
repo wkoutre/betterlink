@@ -27,6 +27,17 @@ struct DiaWindowsTests {
         #expect(shown["W"]?.name == "Work: Home")
     }
 
+    /// Inside Dia's tell block, `tab` is Dia's tab class: the script printed
+    /// the word "tab" between fields, and every read failed (MAC-MINI-16).
+    @Test func theScriptSeparatesFieldsWithCharactersMadeOutsideDia() throws {
+        let tell = try #require(DiaWindows.script.range(of: "tell application id"))
+        let inside = DiaWindows.script[tell.lowerBound...]
+        for word in [" tab ", " tab\n", "& tab", "& linefeed", "& return"] {
+            #expect(!inside.contains(word), "\(word) inside Dia's tell block")
+        }
+        #expect(DiaWindows.script[..<tell.lowerBound].contains("character id 9"))
+    }
+
     @Test func theWindowIdIsInItsAccessibilityIdentifier() {
         #expect(DiaWindows.windowID(axIdentifier: "bigBrowserWindow_7E7711A3-0D16-4400-907C-B233CB048514") == "7E7711A3-0D16-4400-907C-B233CB048514")
         #expect(DiaWindows.windowID(axIdentifier: "bigBrowserWindow_") == nil)

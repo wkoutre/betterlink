@@ -31,15 +31,19 @@ public enum DiaWindows {
     /// names joined by U+001F. The Space's index and name come from one Apple
     /// event (`properties`): read apart, a read during a switch once paired
     /// one Space's name with the other's index. Dia is never started by it.
+    /// The tab and newline are made outside Dia's tell: inside it, `tab` is
+    /// Dia's tab class and printed the word "tab" (MAC-MINI-16).
     public static let script = """
     if application id "company.thebrowser.dia" is not running then return ""
+    set sep to character id 9
+    set nl to character id 10
     tell application id "company.thebrowser.dia"
       set out to ""
       set AppleScript's text item delimiters to (character id 31)
       repeat with w in windows
         set p to properties of (active profile of w)
         set ns to (name of every profile of w) as text
-        set out to out & (id of w) & tab & (index of p) & tab & (name of p) & tab & ns & linefeed
+        set out to out & (id of w) & sep & (index of p) & sep & (name of p) & sep & ns & nl
       end repeat
       return out
     end tell
