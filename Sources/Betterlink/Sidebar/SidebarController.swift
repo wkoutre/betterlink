@@ -432,8 +432,11 @@ final class SidebarController: ObservableObject {
                             tab: f.match.window?.tabs.first(where: \.active).map { i.current($0) },
                             profile: f.profile.isNoProfile ? nil : f.profile, match: f.match)
         }
-        // No sidebar to say: the browser app in front, its focused or only window.
-        let pid = NSWorkspace.shared.frontmostApplication.map { Int($0.processIdentifier) }
+        // No sidebar to say: the browser app in front, its focused or only
+        // window. With betterlink's own window in front, the browser that was
+        // in front before it.
+        var pid = NSWorkspace.shared.frontmostApplication.map { Int($0.processIdentifier) }
+        if pid == Int(ProcessInfo.processInfo.processIdentifier) { pid = TabsModel.shared.lastBrowserPid }
         return CommandBarActions.front(TabsModel.shared.sessions, frontPid: pid).map {
             BarPlace(session: $0.session, windowId: $0.windowId, tab: $0.tab)
         }

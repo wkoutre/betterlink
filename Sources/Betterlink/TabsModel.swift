@@ -109,7 +109,12 @@ final class TabsModel: ObservableObject {
         }
     }
 
+    /// The connected browser that was last the app in front: where the
+    /// Command Bar acts when betterlink's own window is in front.
+    private(set) var lastBrowserPid: Int?
+
     private func browserInFront(_ pid: pid_t) {
+        if sessions.contains(where: { $0.browserPid == Int(pid) }) { lastBrowserPid = Int(pid) }
         let now = CACurrentMediaTime()
         for s in sessions where s.browserPid == Int(pid) && refreshPacer.browserInFront(s.id, now: now) {
             hub?.send(.refresh(), to: s.socketPath)
