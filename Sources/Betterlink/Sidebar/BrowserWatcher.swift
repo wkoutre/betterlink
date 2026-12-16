@@ -54,8 +54,9 @@ final class TrackedWindow {
     }
 
     private func applyTitle() {
-        target.title = diaShown.map { DiaWindows.title(axTitle, showing: $0.name, spaces: $0.names) } ?? axTitle
+        target.title = diaShown.map { DiaWindows.title(axTitle, showing: $0.name, spaces: $0.names, tab: $0.tabTitle) } ?? axTitle
         target.diaSpace = diaShown?.name
+        target.diaTabURL = diaShown?.tabURL
     }
 
     /// Dia said which Space each window shows. True when this one's changed.

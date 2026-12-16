@@ -883,7 +883,7 @@ final class SidebarController: ObservableObject {
             let ax = SidebarGeometry.ax(fromCocoa: t.frame, mainScreenHeight: h)
             return .init(id: t.id, pid: Int(t.pid), app: t.appName,
                          frame: WindowBounds(left: ax.minX, top: ax.minY, width: ax.width, height: ax.height),
-                         title: t.title, focused: w.isFocused)
+                         title: t.title, focused: w.isFocused, shownURL: t.diaTabURL)
         }
         // Popups and app windows the extension reports are handed over too:
         // each accounts for its own window where the windows at a place are
@@ -1010,8 +1010,10 @@ final class SidebarController: ObservableObject {
     /// What a window's sidebar shows, from the tab sync as it is now.
     private func look(for i: SidebarInstance) -> SidebarLook {
         let t = i.window.target
+        let w = WindowPairing.Window(id: t.id, pid: Int(t.pid), app: t.appName, frame: nil, title: t.title, shownURL: t.diaTabURL)
         return .make(found[t.id] ?? .unseen, pid: Int(t.pid), app: t.appName, title: t.title, diaSpace: t.diaSpace, sessions: sessions, profiles: profiles,
-                     browserProfiles: browserProfileNames, ledger: ledger)
+                     browserProfiles: browserProfileNames, ledger: ledger,
+                     showsNobodysSpace: { [pairing] in pairing.showsNobodysSpace(w, browserProfiles: $0) })
     }
 
     // MARK: - On screen

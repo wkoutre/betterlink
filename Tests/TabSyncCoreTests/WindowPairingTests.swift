@@ -747,4 +747,94 @@ struct WindowPairingTests {
         #expect(WindowPairing.profileWithoutExtension(title: "Simply Automated: Gmail", app: "Dia", sessionProfiles: ["Primary", "UTILITY"],
                                                       browserProfiles: diaProfiles) == "Simply Automated")
     }
+
+    // MARK: - Dia Spaces whose profile Dia doesn't name
+
+    /// MAC-MINI-16, Dia 1.60.1, 2026-12-16: Space "Closet AI" runs on
+    /// "Profile 15" (Local State name "UTILITY"), which has no copy of the
+    /// extension; only Primary's copy is connected. Switched to Closet AI,
+    /// the window stayed paired with Primary's window (one frame, and a
+    /// title that once agreed) and its sidebar listed Primary's tabs. Dia's
+    /// AppleScript names the tab the window shows: no connected copy has a
+    /// tab at that address, so the window is nobody's.
+    private func diaTab(_ window: Int, _ title: String, _ url: String, focused: Bool = false) -> SnapshotWindow {
+        SnapshotWindow(id: window, focused: focused, tabs: [Tab(id: window * 10, windowId: window, title: title, url: url, active: true)],
+                       left: 0, top: 31, width: 748, height: 1259)
+    }
+    private func diaShowing(_ title: String, _ url: String) -> WindowPairing.Window {
+        var w = diaWindow(title)
+        w.shownURL = url
+        return w
+    }
+
+    @Test func aDiaSpaceNoCopyHoldsLetsGoOfTheProfileItWasPairedWith() {
+        let primary = dia("/primary", [diaTab(1, "Sign up", "https://example.com/signup", focused: true)])
+        let all = ["/primary": diaProfiles]
+        var p = WindowPairing()
+        #expect(p.update([diaShowing("Primary: Sign up", "https://example.com/signup")], others: [:], in: [primary], now: 0,
+                         profileNames: diaNames, browserProfiles: all) == [100: hit("/primary", 1)])
+        let closet = diaShowing("Closet AI: 1Password", "https://my.1password.com/")
+        #expect(p.update([closet], others: [:], in: [primary], now: 1, profileNames: diaNames, browserProfiles: all) == [100: .unseen])
+        #expect(p.showsNobodysSpace(closet, browserProfiles: diaProfiles))
+        // Back on Primary, paired again.
+        #expect(p.update([diaShowing("Primary: Sign up", "https://example.com/signup")], others: [:], in: [primary], now: 2,
+                         profileNames: diaNames, browserProfiles: all) == [100: hit("/primary", 1)])
+    }
+
+    /// A Space on Primary's data (Montclair Pod, MAC-MINI-24): Primary's copy
+    /// has its tab, so it stays Primary's window.
+    @Test func aDiaSpaceWhoseTabACopyHoldsIsThatCopysWindow() {
+        let primary = dia("/primary", [diaTab(1, "So lovely to see you", "https://mail.google.com/mail/u/0/")])
+        let utility = dia("/utility", [diaTab(2, "Docs", "https://docs.example.com/")])
+        let w = diaShowing("Montclair Pod: So lovely to see you", "https://mail.google.com/mail/u/0/")
+        var p = WindowPairing()
+        #expect(p.update([w], others: [:], in: [primary, utility], now: 0, profileNames: diaNames,
+                         browserProfiles: ["/primary": diaProfiles, "/utility": diaProfiles]) == [100: hit("/primary", 1)])
+        #expect(!p.showsNobodysSpace(w, browserProfiles: diaProfiles))
+    }
+
+    /// What was learned holds until Dia says again: a page that changed
+    /// address since (a link followed, no word from Dia) leaves the window
+    /// its copy's.
+    @Test func whatASpaceRunsOnIsLearnedFromDiasFreshWordOnly() {
+        let before = dia("/primary", [diaTab(1, "Ask the Pod", "https://pod.example/a")])
+        let after = dia("/primary", [diaTab(1, "Ask the Pod", "https://pod.example/b")])
+        let w = diaShowing("Montclair Pod: Ask the Pod", "https://pod.example/a")
+        var p = WindowPairing()
+        let all = ["/primary": diaProfiles]
+        #expect(p.update([w], others: [:], in: [before], now: 0, profileNames: diaNames, browserProfiles: all) == [100: hit("/primary", 1)])
+        #expect(p.update([w], others: [:], in: [after], now: 1, profileNames: diaNames, browserProfiles: all) == [100: hit("/primary", 1)])
+    }
+
+    /// Dia's own pages are named otherwise by Dia and by the extension: they
+    /// teach nothing, and what was learned stays.
+    @Test func aDiaPageTeachesNothingAboutTheSpace() {
+        let primary = dia("/primary", [diaTab(1, "New Tab", "chrome://start-page/1")])
+        let w = diaShowing("Montclair Pod: New Tab", "dia://new-tab")
+        var p = WindowPairing()
+        _ = p.update([w], others: [:], in: [primary], now: 0, profileNames: diaNames, browserProfiles: ["/primary": diaProfiles])
+        #expect(!p.showsNobodysSpace(w, browserProfiles: diaProfiles))
+    }
+
+    /// Once the Space's profile gets its own copy, the window is that copy's.
+    @Test func aSpaceIsItsProfilesOnceThatCopyConnects() {
+        let primary = dia("/primary", [diaTab(1, "Sign up", "https://example.com/signup")])
+        let closet = dia("/closet", [diaTab(5, "1Password", "https://my.1password.com/")])
+        let w = diaShowing("Closet AI: 1Password", "https://my.1password.com/")
+        let names = diaNames.merging(["/closet": "UTILITY"]) { a, _ in a }
+        var p = WindowPairing()
+        #expect(p.update([w], others: [:], in: [primary], now: 0, profileNames: names, browserProfiles: ["/primary": diaProfiles]) == [100: .unseen])
+        #expect(p.update([w], others: [:], in: [primary, closet], now: 1, profileNames: names,
+                         browserProfiles: ["/primary": diaProfiles, "/closet": diaProfiles]) == [100: hit("/closet", 5)])
+    }
+
+    /// A profile, not a Space, is told by its title as before.
+    @Test func aDiaProfileIsNotLearnedAsASpace() {
+        let primary = dia("/primary", [diaTab(1, "Inbox", "https://mail.google.com/")])
+        let w = diaShowing("Primary: Inbox", "https://elsewhere.example/")
+        var p = WindowPairing()
+        #expect(p.update([w], others: [:], in: [primary], now: 0, profileNames: diaNames, browserProfiles: ["/primary": diaProfiles])
+                == [100: hit("/primary", 1)])
+        #expect(!p.showsNobodysSpace(w, browserProfiles: diaProfiles))
+    }
 }

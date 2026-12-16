@@ -118,4 +118,26 @@ import Testing
         // No title yet: nothing to go by.
         #expect(look("", [dia("primary")]) == .unseen)
     }
+
+    /// MAC-MINI-16, 2026-12-16: Dia's "Closet AI" Space runs on a profile
+    /// with no copy of the extension, and its sidebar listed Primary's tabs.
+    /// Unpaired now (`WindowPairing.showsNobodysSpace`), it says the
+    /// extension isn't installed in that Space's profile.
+    @Test func aDiaSpaceNoCopyHoldsSaysSo() {
+        var primary = session([window(1, "Sign up")])
+        primary.socketPath = "/primary"
+        primary.browser = "Dia"
+        primary.instance = "primary"
+        let profiles = ["primary": SidebarLook.Profile(ref: ProfileRef(browser: "company.thebrowser.dia", directory: "Profile 12"), name: "Primary")]
+        let names: [String: Set<String>] = ["company.thebrowser.dia": ["Primary", "UTILITY"]]
+        func look(_ title: String, nobodys: Bool, _ sessions: [BrowserSession]) -> SidebarLook {
+            .make(.unseen, pid: 7, app: "Dia", title: title, sessions: sessions, profiles: profiles, browserProfiles: names,
+                  ledger: HoldLedger(), showsNobodysSpace: { _ in nobodys })
+        }
+        #expect(look("Closet AI: 1Password", nobodys: true, [primary]) == .spaceWithoutExtension(space: "Closet AI"))
+        // Not learned to be nobody's: no claim.
+        #expect(look("Closet AI: 1Password", nobodys: false, [primary]) == .unseen)
+        // A profile's name is a profile, told as before.
+        #expect(look("UTILITY: Docs", nobodys: true, [primary]) == .missingExtension(profile: "UTILITY"))
+    }
 }

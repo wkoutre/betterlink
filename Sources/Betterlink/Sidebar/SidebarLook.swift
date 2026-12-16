@@ -19,6 +19,10 @@ enum SidebarLook: Equatable {
     /// its title says for certain (Dia, which shows all its profiles in one
     /// window: `WindowPairing.profileWithoutExtension`). `profile` is its name.
     case missingExtension(profile: String)
+    /// A Dia window showing a Space whose tabs no connected copy of the
+    /// extension holds (`WindowPairing.showsNobodysSpace`): the profile it
+    /// runs on has none. Dia doesn't say which profile that is.
+    case spaceWithoutExtension(space: String)
 
     var match: Match? {
         if case .window(let m) = self { return m }
@@ -127,7 +131,8 @@ enum SidebarLook: Equatable {
     /// that `found` says is this browser window.
     @MainActor
     static func make(_ found: WindowPairing.Found, pid: Int, app: String, title: String = "", diaSpace: String? = nil, sessions: [BrowserSession],
-                     profiles: [String: Profile], browserProfiles: [String: Set<String>] = [:], ledger: HoldLedger) -> SidebarLook {
+                     profiles: [String: Profile], browserProfiles: [String: Set<String>] = [:], ledger: HoldLedger,
+                     showsNobodysSpace: (Set<String>) -> Bool = { _ in false }) -> SidebarLook {
         let candidates = WindowPairing.candidates(pid: pid, app: app, in: sessions)
         switch found {
         case .window(let hit):
@@ -146,6 +151,10 @@ enum SidebarLook: Equatable {
             let all = candidates.compactMap { s in s.instance.flatMap { profiles[$0] }.flatMap { browserProfiles[$0.ref.browser] } }.first ?? []
             if let p = WindowPairing.profileWithoutExtension(title: title, app: app, sessionProfiles: named, browserProfiles: all) {
                 return .missingExtension(profile: p)
+            }
+            if let space = WindowPairing.spaceName(title, app: app, browserProfiles: all), showsNobodysSpace(all),
+               candidates.allSatisfy(\.store.hasSnapshot) {
+                return .spaceWithoutExtension(space: space)
             }
             // A copy still sending its first tabs could be this window's,
             // unless the title names another profile than that copy's: in Dia

@@ -608,6 +608,7 @@ struct SidebarView: View {
     /// extension (`SidebarLook.missingExtension`), else nil.
     private var missingProfile: String? {
         if case .missingExtension(let p) = sidebar.look { return p }
+        if case .spaceWithoutExtension(let s) = sidebar.look { return s }
         return nil
     }
 
@@ -2609,6 +2610,8 @@ struct SidebarView: View {
     private func emptyState(_ look: SidebarLook) -> some View {
         if case .missingExtension(let p) = look {
             missingExtensionState(p)
+        } else if case .spaceWithoutExtension(let s) = look {
+            missingExtensionState(s, space: true)
         } else if let text = emptyText(look) {
             VStack(alignment: .leading, spacing: DS.Space.space3) {
                 Text(text)
@@ -2635,16 +2638,19 @@ struct SidebarView: View {
     /// the browser's Extensions page in the profile on screen with the
     /// extension's folder in Finder beside it (`tabs extension --open`), and
     /// the steps say what to do on the page.
-    private func missingExtensionState(_ profile: String) -> some View {
+    /// `space`: `profile` is a Dia Space whose profile Dia doesn't name; the
+    /// Extensions page opens in the profile on screen, which is that one.
+    private func missingExtensionState(_ profile: String, space: Bool = false) -> some View {
         let browser = Browser.known.first { $0.bundleId == sidebar.window.target.bundleId }
         let app = sidebar.window.target.appName
         let folder = (ExtensionCopy.folder.path as NSString).abbreviatingWithTildeInPath
         return VStack(alignment: .leading, spacing: DS.Space.space3) {
-            Text("The Tabs extension isn't installed in \(app)'s “\(profile)” profile.")
+            Text(space ? "The Tabs extension isn't installed in the \(app) profile the “\(profile)” space runs on."
+                       : "The Tabs extension isn't installed in \(app)'s “\(profile)” profile.")
                 .font(DS.TextStyle.body)
                 .foregroundStyle(pal.text)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Install in \(profile)…") {
+            Button(space ? "Install Here…" : "Install in \(profile)…") {
                 if let browser { TabsModel.shared.openExtensionsPage(in: browser) } else { BetterlinkWindow.open(.sidebar) }
             }
             .buttonStyle(.dsSecondary)
@@ -2675,7 +2681,7 @@ struct SidebarView: View {
 
     private func emptyText(_ look: SidebarLook) -> String? {
         switch look {
-        case .window, .connecting, .missingExtension: return nil
+        case .window, .connecting, .missingExtension, .spaceWithoutExtension: return nil
         case .unseen: return "betterlink can't see this window's tabs."
         case .notConnected: return "Tabs aren't set up for \(sidebar.window.target.appName)."
         }
