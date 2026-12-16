@@ -411,11 +411,13 @@
       "steps": [
         {
           "id": "sidebar-find",
-          "revision": 1,
-          "title": "Find any open tab",
-          "body": "Press ⌃⌥F while a browser the sidebar attaches to is in front, or click the magnifying glass at the top of the sidebar, then type part of a tab's title or address. It searches every open tab in every attached browser and profile, and Return switches to the one picked. Change the shortcut on the Sidebar page.",
-          "cli": "betterlink tabs find mail",
+          "revision": 2,
+          "title": "One bar for tabs, pages and actions",
+          "changed": "Find a Tab is now the Command Bar: it also finds saved links, browser pages and betterlink settings, opens a typed address, and acts on the tab in front.",
+          "body": "Press ⌃⌥F with an attached browser in front, or click the magnifying glass atop the sidebar, then type. It finds open tabs in every attached browser, saved links, browser pages, betterlink settings and actions on the tab in front. Return runs the one picked, and a typed address opens. Change the shortcut on the Sidebar page.",
+          "cli": "betterlink bar search mail",
           "covers": {
+            "commands": ["bar"],
             "settings": [
               "SidebarPage.sidebar.findShortcut"
             ]

@@ -527,7 +527,7 @@ final class TabsModel: ObservableObject {
         registrationVersion += 1
     }
 
-    static func normalize(_ raw: String) -> String {
+    nonisolated static func normalize(_ raw: String) -> String {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.range(of: #"^[a-zA-Z][a-zA-Z0-9+.-]*:"#, options: .regularExpression) != nil { return s }
         if s.contains("."), !s.contains(" ") { return "https://" + s }

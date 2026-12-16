@@ -1,18 +1,24 @@
 import AppKit
+import BetterlinkCore
 import SwiftUI
 import TabSyncCore
 
-/// Find Tab: a small panel over the browser window that finds any open tab
-/// in every attached browser and profile as you type, and switches to it.
-/// Opened with its shortcut (⌃⌥F unless changed) while an attached browser is
-/// in front, or from the sidebar's menu. Like the sidebar it never takes the
-/// browser out of the front until a tab is picked.
+/// The Command Bar: a small panel over the browser window that finds, as you
+/// type, any open tab in every attached browser and profile, the window's
+/// saved links, actions on the tab you are on, the browser's own pages and
+/// betterlink's pages, and does the one picked (`CommandBar` ranks them).
+/// A typed address opens; other words can be searched for. Opened with its
+/// shortcut (⌃⌥F unless changed) while an attached browser is in front, the
+/// sidebar's magnifying glass, or `betterlink bar show`. Like the sidebar it
+/// never takes the browser out of the front until something is picked.
 @MainActor
-final class FindTabPanel {
-    static let shared = FindTabPanel()
+final class CommandBarPanel {
+    static let shared = CommandBarPanel()
 
     private var panel: Panel?
-    private let state = FindTabState()
+    private let state = CommandBarState()
+    /// Where it was opened, read once as it opens: what its actions act on.
+    private var place: SidebarController.BarPlace?
     private var keys: Any?
 
     var isShown: Bool { panel?.isVisible == true }
@@ -24,13 +30,15 @@ final class FindTabPanel {
 
     func show(over window: CGRect?) {
         TabsModel.shared.start()
+        place = SidebarController.shared.barPlace()
         state.query = ""
         state.selected = 0
+        state.fixed = fixedEntries(place)
         let panel = self.panel ?? makePanel()
         self.panel = panel
         // Made each time it opens and dropped when it closes, so tab changes
         // redraw nothing while it is closed.
-        panel.contentView = NSHostingView(rootView: FindTabView(state: state) { [weak self] item in self?.pick(item) })
+        panel.contentView = NSHostingView(rootView: CommandBarView(state: state) { [weak self] r in self?.pick(r) })
         // The screen showing the most of the window, else the one with the pointer.
         let screens = NSScreen.screens
         var screen: NSScreen? = nil
@@ -52,6 +60,12 @@ final class FindTabPanel {
         state.show([])
         state.resized = { [weak self] rows in self?.fit(rows: rows) }
         fit(rows: 0)
+        // Laid out before it is on screen and key. Its first layout resizes
+        // the panel to its rows and asks for the field's focus; run inside the
+        // key panel with the pointer over the rows, SwiftUI dropped that focus
+        // request and typing went nowhere (traced on MAC-MINI-16: no
+        // makeFirstResponder call at all; 4 of 8 opens without this, 78 of 78 with it).
+        panel.contentView?.layoutSubtreeIfNeeded()
         panel.makeKeyAndOrderFront(nil)
         watchKeys(true)
     }
@@ -143,15 +157,15 @@ final class FindTabPanel {
 
     /// What the panel says while it shows no results.
     nonisolated static func message(query: String, tabs: Int, browsers: Int) -> (title: String, detail: String) {
+        if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+            return ("Nothing matches", "Try fewer words, or part of an address.")
+        }
         if browsers == 0 {
-            return ("No browser is connected", "Set up Tabs on the Sidebar page to search your open tabs.")
+            return ("Type to find a betterlink page", "Set up Tabs on the Sidebar page to find tabs and act on them too.")
         }
-        if query.trimmingCharacters(in: .whitespaces).isEmpty {
-            let what = tabs == 1 ? "your 1 open tab" : "your \(tabs) open tabs"
-            let place = browsers == 1 ? "1 browser profile" : "\(browsers) browser profiles"
-            return ("Type part of a tab's title or address", "Searches \(what) in \(place).")
-        }
-        return ("No open tab matches", "Try fewer words, or part of the address.")
+        let what = tabs == 1 ? "your 1 open tab" : "your \(tabs) open tabs"
+        let place = browsers == 1 ? "1 browser profile" : "\(browsers) browser profiles"
+        return ("Type to find a tab, a page or an action", "Searches \(what) in \(place), saved links and settings.")
     }
 
     func close() {
@@ -164,12 +178,112 @@ final class FindTabPanel {
         }
     }
 
-    private func pick(_ item: TabSearch.Item) {
+    // MARK: - What it holds, and doing it
+
+    /// The entries that don't change while it is open: saved links, actions,
+    /// the browser's pages and betterlink's pages. Tabs are read live.
+    private func fixedEntries(_ p: SidebarController.BarPlace?) -> [CommandBar.Entry] {
+        var out: [CommandBar.Entry] = []
+        if let profile = p?.profile {
+            for l in profile.allLinks {
+                out.append(.init(id: "saved:" + l.id.uuidString, kind: .saved, title: l.title, detail: TabSearch.shown(l.url)))
+            }
+        }
+        if let p { out += CommandBar.actions(context(p)) }
+        out += BetterlinkPages.entries
+        if let p, let family = Browser.known.first(where: { $0.name == p.session.browser })?.family {
+            out += CommandBar.browserPages(family)
+        }
+        return out
+    }
+
+    private func context(_ p: SidebarController.BarPlace) -> CommandBar.Context {
+        var c = CommandBar.Context()
+        c.ops = p.session.ops
+        let chromium = Browser.known.first { $0.name == p.session.browser }?.family == .chromium
+        if chromium { c.newTabPage = "chrome://newtab/" }
+        if let tab = p.tab {
+            c.hasTab = !tab.url.isEmpty
+            c.muted = tab.muted
+            c.audible = tab.audible
+            if let profile = p.profile, let m = p.match {
+                c.canSave = !profile.isNoProfile && !profile.favoritesFull && !m.links.claimed.contains(tab.id)
+            }
+            c.sendTo = sendTargets(p, tab).map { TabsModel.shared.label(of: $0) }
+        }
+        let sidebar = SidebarController.shared
+        c.sidebarOn = sidebar.enabled && p.instance != nil
+        c.sidebarShown = p.instance.map { !$0.hidden } ?? false
+        return c
+    }
+
+    private func sendTargets(_ p: SidebarController.BarPlace, _ tab: BrowserTab) -> [BrowserSession] {
+        p.session.can(.open) ? TabsModel.shared.sendTargets(for: tab, from: p.session, incognito: p.match?.incognito ?? false) : []
+    }
+
+    private func pick(_ r: CommandBar.Result) {
         close()
+        run(r.entry)
+    }
+
+    /// Does what an entry stands for, in the window the bar opened over.
+    private func run(_ e: CommandBar.Entry) {
         let model = TabsModel.shared
-        guard let session = model.sessions.first(where: { $0.socketPath == item.socketPath }) else { return }
-        model.activate(item.tab, in: session)
-        NSRunningApplication(processIdentifier: pid_t(session.browserPid))?.activate()
+        let p = place
+        func bringBrowserForward(_ s: BrowserSession) {
+            NSRunningApplication(processIdentifier: pid_t(s.browserPid))?.activate()
+        }
+        switch e.kind {
+        case .tab:
+            let parts = e.id.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let id = Int(parts[1]),
+                  let s = model.sessions.first(where: { $0.socketPath == parts[0] }),
+                  let tab = s.store.orderedWindows.lazy.flatMap(\.tabs).first(where: { $0.id == id }) else { return }
+            model.activate(tab, in: s)
+            bringBrowserForward(s)
+        case .saved:
+            guard let p, let profile = p.profile, let link = profile.allLinks.first(where: { "saved:" + $0.id.uuidString == e.id }) else { return }
+            if let i = p.instance, let m = p.match { i.openOrSwitch(link, m) } else { model.open(link, in: p.session, windowId: p.windowId) }
+            bringBrowserForward(p.session)
+        case .open, .search:
+            // As the sidebar's New Tab field: an address opens, words are searched for.
+            guard let p else { return NSSound.beep() }
+            model.open(e.detail, in: p.session, windowId: p.windowId)
+            bringBrowserForward(p.session)
+        case .browserPage:
+            guard let p else { return }
+            model.open(e.detail, in: p.session, windowId: p.windowId)
+            bringBrowserForward(p.session)
+        case .setting:
+            if let page = BetterlinkPages.page(e.id) { BetterlinkWindow.open(page) }
+        case .action:
+            guard let p else { return }
+            runAction(e.id, p)
+        }
+    }
+
+    private func runAction(_ id: String, _ p: SidebarController.BarPlace) {
+        let model = TabsModel.shared
+        let s = p.session
+        if id == "tab.new" { model.open("chrome://newtab/", in: s, windowId: p.windowId); return }
+        if id == "sidebar.show" || id == "sidebar.hide" { if let i = p.instance { SidebarController.shared.toggle(i) }; return }
+        guard let tab = p.tab else { return }
+        switch id {
+        case "tab.copyCleanLink": TabsModel.copyClean(tab.url)
+        case "tab.copyLink": TabsModel.copy(tab.url)
+        case "tab.favorite": SidebarController.shared.saveTab(tab, in: p)
+        case "tab.reload": model.reload(tab, in: s)
+        case "tab.duplicate": model.duplicate(tab, in: s)
+        case "tab.mute": model.setMuted(true, tab, in: s)
+        case "tab.unmute": model.setMuted(false, tab, in: s)
+        case "tab.newWindow": model.moveToNewWindow(tab, in: s)
+        case "tab.close": model.close([tab], in: s)
+        default:
+            if id.hasPrefix("tab.send."), let n = Int(id.dropFirst("tab.send.".count)) {
+                let targets = sendTargets(p, tab)
+                if targets.indices.contains(n) { model.send(tab, from: s, to: targets[n]) }
+            }
+        }
     }
 
     private func makePanel() -> Panel {
@@ -217,22 +331,24 @@ final class FindTabPanel {
 
 /// What is typed and which result is chosen.
 @MainActor
-final class FindTabState: ObservableObject {
+final class CommandBarState: ObservableObject {
     @Published var query = "" { didSet { if query != oldValue { selected = 0 } } }
     @Published var selected = 0
+    /// Everything but the tabs, read as it opened.
+    var fixed: [CommandBar.Entry] = []
     /// The results as last drawn, for the keys.
-    private(set) var results: [TabSearch.Item] = []
+    private(set) var results: [CommandBar.Result] = []
     /// Called with the number of results when it changes, to size the panel.
     var resized: ((Int) -> Void)?
 
-    func show(_ new: [TabSearch.Item]) {
+    func show(_ new: [CommandBar.Result]) {
         let count = results.count
         results = new
         if selected >= new.count { selected = max(0, new.count - 1) }
         if new.count != count { resized?(new.count) }
     }
 
-    var current: TabSearch.Item? { results.indices.contains(selected) ? results[selected] : nil }
+    var current: CommandBar.Result? { results.indices.contains(selected) ? results[selected] : nil }
 
     func move(_ by: Int) {
         guard !results.isEmpty else { return }
@@ -240,23 +356,34 @@ final class FindTabState: ObservableObject {
     }
 }
 
-private struct FindTabView: View {
-    @ObservedObject var state: FindTabState
+private struct CommandBarView: View {
+    @ObservedObject var state: CommandBarState
     @ObservedObject private var tabs = TabsModel.shared
-    let pick: (TabSearch.Item) -> Void
+    let pick: (CommandBar.Result) -> Void
+
+    /// One entry for each open tab: "socket|tab id", so a pick finds it again.
+    static func tabEntries(_ items: [TabSearch.Item]) -> [CommandBar.Entry] {
+        items.map { item in
+            let t = item.tab
+            return CommandBar.Entry(id: item.socketPath + "|" + String(t.id), kind: .tab,
+                                    title: t.title.isEmpty ? TabSearch.shown(t.url) : t.title, detail: TabSearch.shown(t.url))
+        }
+    }
 
     var body: some View {
-        let m = FindTabPanel.Metrics.current
+        let m = CommandBarPanel.Metrics.current
         let all = TabSearch.items(tabs.sessions)
-        let results = TabSearch.find(state.query, in: all, limit: 30)
+        let byId = Dictionary(all.map { ($0.socketPath + "|" + String($0.tab.id), $0) }, uniquingKeysWith: { a, _ in a })
+        let entries = Self.tabEntries(all) + state.fixed
+        let results = CommandBar.rank(state.query, entries, canSearch: !tabs.sessions.isEmpty, limit: 40)
         let labels = Dictionary(tabs.sessions.map { ($0.socketPath, tabs.label(of: $0)) }, uniquingKeysWith: { a, _ in a })
         VStack(spacing: 0) {
-            DSSearchField(label: "Find a tab", text: $state.query, prompt: "Find a tab in any browser")
+            DSSearchField(label: "Command Bar", text: $state.query, prompt: "Find a tab, page or action, or type an address")
                 .padding(DS.Space.space3)
                 .frame(height: m.header)
             rule
             if results.isEmpty {
-                let says = FindTabPanel.message(query: state.query, tabs: all.count, browsers: tabs.sessions.count)
+                let says = CommandBarPanel.message(query: state.query, tabs: all.count, browsers: tabs.sessions.count)
                 VStack(spacing: 2) {
                     Text(says.title).font(DS.TextStyle.bodyStrong).foregroundStyle(DS.Palette.textSecondary)
                     Text(says.detail).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
@@ -271,9 +398,11 @@ private struct FindTabView: View {
                 ScrollViewReader { scroller in
                     ScrollView {
                         LazyVStack(spacing: 0) {
-                            ForEach(Array(results.enumerated()), id: \.offset) { i, item in
-                                FindTabRow(item: item, label: labels[item.socketPath] ?? "", chosen: i == state.selected,
-                                           height: m.row) { pick(item) }
+                            ForEach(Array(results.enumerated()), id: \.offset) { i, r in
+                                let tab = byId[r.entry.id]
+                                CommandBarRow(result: r, tab: tab?.tab, icon: icon(for: r.entry),
+                                              label: tab.map { labels[$0.socketPath] ?? "" } ?? r.entry.kind.label,
+                                              chosen: i == state.selected, height: m.row) { pick(r) }
                                     .id(i)
                             }
                         }
@@ -293,7 +422,23 @@ private struct FindTabView: View {
         .overlay(RoundedRectangle(cornerRadius: DS.Radius.radiusLg, style: .continuous).strokeBorder(DS.Palette.borderSubtle))
         .clipShape(RoundedRectangle(cornerRadius: DS.Radius.radiusLg, style: .continuous))
         .onAppear { state.show(results) }
-        .onChange(of: results.map { [$0.socketPath, String($0.tab.id)] }) { _, _ in state.show(results) }
+        .onChange(of: results.map(\.entry.id)) { _, _ in state.show(results) }
+    }
+
+    /// A saved link's own icon, a symbol for the rest. Tabs draw their site's.
+    private func icon(for e: CommandBar.Entry) -> CommandBarRow.Icon {
+        switch e.kind {
+        case .tab: return .site([])
+        case .saved:
+            let link = SidebarLibraryModel.shared.library.profiles.lazy.flatMap(\.allLinks)
+                .first { "saved:" + $0.id.uuidString == e.id }
+            return .site([link?.icon])
+        case .action: return .symbol(BarSymbols.action(e.id))
+        case .setting: return .symbol(BetterlinkPages.page(e.id)?.symbol ?? "gearshape")
+        case .browserPage: return .symbol("globe")
+        case .open: return .symbol("arrow.up.right.square")
+        case .search: return .symbol("magnifyingglass")
+        }
     }
 
     private var rule: some View { Rectangle().fill(DS.Palette.borderSubtle).frame(height: 1) }
@@ -301,9 +446,9 @@ private struct FindTabView: View {
     /// The keys that work here, at the bottom like a menu's shortcuts.
     private var keys: some View {
         HStack(spacing: DS.Space.space4) {
-            FindKeyHint(keys: ["↑", "↓"], says: "Move")
-            FindKeyHint(keys: ["↩"], says: "Switch to tab")
-            FindKeyHint(keys: ["esc"], says: "Close")
+            BarKeyHint(keys: ["↑", "↓"], says: "Move")
+            BarKeyHint(keys: ["↩"], says: "Go")
+            BarKeyHint(keys: ["esc"], says: "Close")
             Spacer(minLength: 0)
         }
         .padding(.horizontal, DS.Space.space4)
@@ -312,8 +457,60 @@ private struct FindTabView: View {
     }
 }
 
+/// The symbol each action shows.
+enum BarSymbols {
+    static func action(_ id: String) -> String {
+        if id.hasPrefix("tab.send.") { return "arrow.right.square" }
+        switch id {
+        case "tab.new": return "plus"
+        case "tab.copyCleanLink": return "link.badge.plus"
+        case "tab.copyLink": return "link"
+        case "tab.favorite": return "star"
+        case "tab.reload": return "arrow.clockwise"
+        case "tab.duplicate": return "plus.square.on.square"
+        case "tab.mute": return "speaker.slash"
+        case "tab.unmute": return "speaker.wave.2"
+        case "tab.newWindow": return "macwindow.badge.plus"
+        case "tab.close": return "xmark"
+        case "sidebar.show", "sidebar.hide": return "sidebar.left"
+        default: return "bolt"
+        }
+    }
+}
+
+/// betterlink's own pages, as the Command Bar and `betterlink bar search`
+/// find them: each page's title, and words for what is on it.
+enum BetterlinkPages {
+    static let words: [RootView.Page: String] = [
+        .rules: "link rules routing domains modifier keys hold ask where fallback",
+        .profiles: "browser profiles chrome brave dia firefox safari",
+        .defaultApps: "default apps file types md mailto handlers open with",
+        .sidebar: "sidebar tabs favorites folders shortcuts keys theme import arc bookmarks tabs extension attach",
+        .sync: "sync macs settings folder dropbox icloud drive",
+        .general: "general appearance dark light text size privacy updates pro license menu bar login toast",
+        .permissions: "permissions accessibility automation allow",
+        .config: "config.ts typescript script",
+        .agents: "agents cli command skill claude codex terminal",
+        .log: "log recent links history",
+        .changelog: "changelog what's new release notes",
+        .about: "about version help",
+    ]
+
+    static var entries: [CommandBar.Entry] {
+        // The Log page shows only while it is turned on, on General.
+        RootView.Page.allCases.filter { $0 != .log }.map {
+            CommandBar.Entry(id: "setting:" + $0.rawValue, kind: .setting, title: $0.title,
+                             detail: "betterlink", keywords: "settings " + (words[$0] ?? ""))
+        }
+    }
+
+    static func page(_ id: String) -> RootView.Page? {
+        id.hasPrefix("setting:") ? RootView.Page(rawValue: String(id.dropFirst("setting:".count))) : nil
+    }
+}
+
 /// A key or two in the app's key caps (`KeyHint`), and what it does.
-private struct FindKeyHint: View {
+private struct BarKeyHint: View {
     let keys: [String]
     let says: String
     var body: some View {
@@ -326,10 +523,14 @@ private struct FindKeyHint: View {
     }
 }
 
-/// One open tab: its icon, title and site, and the browser profile it is in.
-/// The row the keys are on has the selected fill and a Return mark.
-private struct FindTabRow: View {
-    let item: TabSearch.Item
+/// One result: its icon, title (matched letters stronger) and detail, and on
+/// the trailing side the browser profile a tab is in or what kind it is. The
+/// row the keys are on has the selected fill and a Return mark.
+private struct CommandBarRow: View {
+    enum Icon { case site([String?]), symbol(String) }
+    let result: CommandBar.Result
+    let tab: BrowserTab?
+    let icon: Icon
     let label: String
     let chosen: Bool
     let height: CGFloat
@@ -337,27 +538,47 @@ private struct FindTabRow: View {
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var title: AttributedString {
+        var a = AttributedString()
+        let marked = Set(result.positions)
+        for (i, ch) in result.entry.title.enumerated() {
+            var piece = AttributedString(String(ch))
+            if marked.contains(i) { piece.inlinePresentationIntent = .stronglyEmphasized }
+            a += piece
+        }
+        return a
+    }
+
     var body: some View {
-        let tab = item.tab
-        let site = URL(string: tab.url)?.host() ?? TabSearch.shown(tab.url)
-        let title = tab.title.isEmpty ? TabSearch.shown(tab.url) : tab.title
+        let e = result.entry
         Button(action: pick) {
             HStack(spacing: DS.Space.space3) {
-                SavedIcon(icons: [tab.favIconUrl], title: site)
+                switch icon {
+                case .site(let icons):
+                    SavedIcon(icons: tab.map { [$0.favIconUrl] } ?? icons, title: e.detail.isEmpty ? e.title : e.detail)
+                case .symbol(let name):
+                    Image(systemName: name)
+                        .font(DS.TextStyle.body)
+                        .foregroundStyle(DS.Palette.textSecondary)
+                        .frame(width: DS.scaled(16), height: DS.scaled(16))
+                        .accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(DS.TextStyle.body)
                         .foregroundStyle(DS.Palette.text)
                         .lineLimit(1)
-                    Text(site)
-                        .font(DS.TextStyle.caption)
-                        .foregroundStyle(DS.Palette.textTertiary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    if !e.detail.isEmpty {
+                        Text(e.detail)
+                            .font(DS.TextStyle.caption)
+                            .foregroundStyle(DS.Palette.textTertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                 }
                 .layoutPriority(1)
                 Spacer(minLength: DS.Space.space2)
-                if tab.audible || tab.muted {
+                if let tab, tab.audible || tab.muted {
                     Image(systemName: tab.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         .font(DS.TextStyle.caption)
                         .foregroundStyle(DS.Palette.textTertiary)

@@ -10,7 +10,7 @@ import SwiftUI
 final class AskWherePanel {
     static let shared = AskWherePanel()
 
-    private var panel: FindTabPanel.Panel?
+    private var panel: CommandBarPanel.Panel?
     private let state = AskWhereState()
     private var done: ((AskWhere.Outcome) -> Void)?
     private var keys: Any?
@@ -62,8 +62,8 @@ final class AskWherePanel {
         }
     }
 
-    private func makePanel() -> FindTabPanel.Panel {
-        let p = FindTabPanel.Panel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 380),
+    private func makePanel() -> CommandBarPanel.Panel {
+        let p = CommandBarPanel.Panel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 380),
                                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         p.level = .floating
         p.isOpaque = false

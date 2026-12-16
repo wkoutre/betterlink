@@ -88,7 +88,7 @@ public struct PickedShortcut: Hashable, Sendable {
                         picked: [PickedShortcut: Shortcut]) -> String? {
         guard let shortcut else { return nil }
         if shortcut == toggle { return "\(shortcut.display) is the Show and hide the sidebar shortcut already." }
-        if shortcut == find { return "\(shortcut.display) is the Find a Tab shortcut already." }
+        if shortcut == find { return "\(shortcut.display) is the Command Bar shortcut already." }
         if let n = favorites.slots.firstIndex(of: shortcut) { return "\(shortcut.display) visits Favorite \(n + 1) already." }
         if let other = Self.all.first(where: { $0 != self && picked[$0] == shortcut }) {
             return "\(shortcut.display) is the \(other.does) shortcut already."

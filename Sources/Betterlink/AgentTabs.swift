@@ -18,6 +18,7 @@ extension AgentCommand {
         "tabs.extension", "tabs.helper.list", "tabs.helper.set",
         "sidebar.settings.get", "sidebar.settings.set",
         "sidebar.undo", "sidebar.redo", "sidebar.history",
+        "bar.search", "bar.show",
     ]
 
     static func runTabCommand(_ command: String, _ input: [String: Any]) -> Data {
@@ -28,6 +29,8 @@ extension AgentCommand {
         if command == "tabs.helper.set" { return setTabHelper(input) }
         if command == "sidebar.history" { return sidebarHistory() }
         if command == "sidebar.undo" || command == "sidebar.redo" { return sidebarTurn(forward: command == "sidebar.redo") }
+        if command == "bar.show" { return barShow() }
+        if command == "bar.search" { return barSearch(input) }
         let acks = Acks()
         let hub = SyncHub(onLine: { _, m in if m.type == "ack", let id = m.id { acks.record(id, ok: m.ok == true, error: m.error, tab: m.tabId) } },
                           onChange: { _ in })
@@ -49,6 +52,87 @@ extension AgentCommand {
     }
 
     struct TabError: Error { let message: String }
+
+    // MARK: The Command Bar (`CommandBar`)
+
+    /// Tells the running app to open the Command Bar over the browser window in front.
+    static let barNotice = Notification.Name("com.wkoutre.betterlink.bar.show")
+    /// The app's answer to `barNotice`, with the same object, once the bar shows.
+    static let barShownNotice = Notification.Name("com.wkoutre.betterlink.bar.shown")
+
+    /// `bar show`: the Command Bar, as its shortcut opens it.
+    static func barShow() -> Data {
+        // Only the running app answers (`barShownNotice`); a process that merely
+        // shares its bundle id, such as another betterlink command, never does.
+        let center = DistributedNotificationCenter.default()
+        let token = UUID().uuidString
+        let answered = OSAllocatedUnfairLock(initialState: false)
+        let observer = center.addObserver(forName: barShownNotice, object: token, queue: nil) { _ in answered.withLock { $0 = true } }
+        defer { center.removeObserver(observer) }
+        center.postNotificationName(barNotice, object: token, userInfo: nil, deliverImmediately: true)
+        let deadline = Date().addingTimeInterval(2)
+        while !answered.withLock({ $0 }) && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+        guard answered.withLock({ $0 }) else { return AgentResponseJSON.failure("betterlink isn't running; open it first (open -a betterlink).") }
+        return AgentResponseJSON.success(["shown": true])
+    }
+
+    /// `bar search`: what the Command Bar finds for the words given, with the
+    /// command that does the same for each. Tabs in every connected browser,
+    /// every Sidebar Profile's saved links, the browsers' own pages and
+    /// betterlink's pages. Actions on the tab in front are the bar's only.
+    static func barSearch(_ input: [String: Any]) -> Data {
+        guard let query = input["query"] as? String, !query.trimmingCharacters(in: .whitespaces).isEmpty else {
+            return AgentResponseJSON.failure("Give query: words to look for.")
+        }
+        let hub = SyncHub(onLine: { _, _ in }, onChange: { _ in })
+        hub.start()
+        let sessions = waitForSessions(hub)
+        var entries: [CommandBar.Entry] = []
+        var tabCLI: [String: String] = [:]
+        for s in sessions {
+            for w in s.store.orderedWindows {
+                for t in w.tabs {
+                    let id = s.socketPath + "|" + String(t.id)
+                    entries.append(.init(id: id, kind: .tab, title: t.title.isEmpty ? TabSearch.shown(t.url) : t.title, detail: TabSearch.shown(t.url)))
+                    tabCLI[id] = "betterlink tabs activate --tab \(t.id)" + (sessions.count > 1 ? " --browser \(shellQuoted(s.browser))" : "")
+                }
+            }
+        }
+        var links: [String: String] = [:]
+        if let lib = try? SidebarStore(folder: SettingsFolder.resolve()).load() {
+            for p in lib.profiles {
+                for l in p.allLinks where links["saved:" + l.id.uuidString] == nil {
+                    entries.append(.init(id: "saved:" + l.id.uuidString, kind: .saved, title: l.title, detail: TabSearch.shown(l.url),
+                                         keywords: p.name))
+                    links["saved:" + l.id.uuidString] = l.url
+                }
+            }
+        }
+        entries += BetterlinkPages.entries
+        if sessions.contains(where: { s in Browser.known.first { $0.name == s.browser }?.family == .chromium }) {
+            entries += CommandBar.browserPages(.chromium)
+        }
+        let limit = (input["limit"] as? Int).map { max(1, min($0, 100)) } ?? 20
+        let results = CommandBar.rank(query, entries, canSearch: !sessions.isEmpty, limit: limit)
+        return AgentResponseJSON.success(["results": results.map { r -> [String: Any] in
+            let e = r.entry
+            var out: [String: Any] = ["kind": e.kind.rawValue, "title": e.title, "detail": e.detail]
+            switch e.kind {
+            case .tab: out["cli"] = tabCLI[e.id] ?? NSNull()
+            case .saved: out["url"] = links[e.id] ?? ""; out["cli"] = "betterlink tabs open " + shellQuoted(links[e.id] ?? "")
+            case .browserPage, .open, .search:
+                out["cli"] = "betterlink tabs open " + shellQuoted(TabsModel.normalize(e.detail))
+            case .setting: out["page"] = String(e.id.dropFirst("setting:".count)); out["cli"] = NSNull()
+            case .action: out["cli"] = NSNull()
+            }
+            return out
+        }])
+    }
+
+    /// `text` as one shell word.
+    static func shellQuoted(_ text: String) -> String {
+        text.allSatisfy { $0.isLetter || $0.isNumber || "-_./:".contains($0) } ? text : "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
 
     // MARK: Undo and Redo (`SidebarHistory`)
 
@@ -417,6 +501,18 @@ extension AgentCommand {
         return s
     }
 
+    /// tabs open: a web address, or one of the browser's own pages
+    /// (chrome://settings, about:blank), as the Command Bar opens them.
+    private static func openableURL(_ input: [String: Any]) throws -> String {
+        if let s = (input["url"] as? String)?.trimmingCharacters(in: .whitespaces), let u = URL(string: s),
+           let scheme = u.scheme?.lowercased(), (scheme == "chrome" && u.host != nil) || scheme == "about" {
+            return s
+        }
+        do { return try webURL(input) } catch {
+            throw TabError(message: "Give url: a full http or https address, or a browser page such as chrome://settings.")
+        }
+    }
+
     /// The session and window holding tab `id`. Two browsers can each have a
     /// tab with the same id: then `browser` (a name or bundle id) says which.
     private static func find(_ id: Int, in sessions: [BrowserSession], browser: String? = nil) throws -> (BrowserSession, Int) {
@@ -500,7 +596,7 @@ extension AgentCommand {
             let labels = profileLabels(sessions)
             return ["browsers": sessions.map { describe($0, label: labels[$0.id] ?? $0.browser) }]
         case "tabs.open":
-            let url = try webURL(input)
+            let url = try openableURL(input)
             let windowId = try int(input, "window")
             let browser = input["browser"] as? String
             let s = try windowId.map { w in

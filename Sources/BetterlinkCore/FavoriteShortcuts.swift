@@ -92,7 +92,7 @@ public struct FavoriteShortcuts: Codable, Equatable, Sendable {
     public func problem(toggle: Shortcut, find: Shortcut) -> String? {
         let set = slots.compactMap { $0 }
         if Set(set.map(\.display)).count != set.count { return "Two Favorites can't have the same shortcut." }
-        for (other, name) in [(toggle, "Show and hide the sidebar"), (find, "Find a Tab")] where set.contains(other) {
+        for (other, name) in [(toggle, "Show and hide the sidebar"), (find, "Command Bar")] where set.contains(other) {
             return "\(other.display) is the \(name) shortcut already."
         }
         return nil
