@@ -1010,7 +1010,7 @@ final class SidebarController: ObservableObject {
     /// What a window's sidebar shows, from the tab sync as it is now.
     private func look(for i: SidebarInstance) -> SidebarLook {
         let t = i.window.target
-        return .make(found[t.id] ?? .unseen, pid: Int(t.pid), app: t.appName, title: t.title, sessions: sessions, profiles: profiles,
+        return .make(found[t.id] ?? .unseen, pid: Int(t.pid), app: t.appName, title: t.title, diaSpace: t.diaSpace, sessions: sessions, profiles: profiles,
                      browserProfiles: browserProfileNames, ledger: ledger)
     }
 

@@ -111,18 +111,22 @@ enum SidebarLook: Equatable {
     /// Dia Space running on its data, as its title says
     /// (`WindowPairing.spaceName`). A Space is a target of its own for a
     /// Sidebar Profile (`ProfileRef.space`), with the profile's color.
+    /// `diaSpace`: the Space Dia's AppleScript says the window shows
+    /// (`DiaSpaceReader`), which beats its title, often stale after a switch.
     static func shown(_ profile: Profile, title: String, app: String, entry: TabStore.WindowEntry?,
-                      browserProfiles: [String: Set<String>]) -> Profile {
+                      browserProfiles: [String: Set<String>], diaSpace: String? = nil) -> Profile {
+        let names = browserProfiles[profile.ref.browser] ?? []
         let tab = entry?.tabs.first { $0.active }?.title ?? ""
-        guard let space = WindowPairing.spaceName(title, app: app, browserProfiles: browserProfiles[profile.ref.browser] ?? [], tab: tab)
-        else { return profile }
+        let space = diaSpace.map { names.isEmpty || names.contains($0) ? nil : $0 }
+            ?? WindowPairing.spaceName(title, app: app, browserProfiles: names, tab: tab)
+        guard let space else { return profile }
         return Profile(ref: profile.ref.space(space), name: space, color: profile.color)
     }
 
     /// The look for a window of process `pid` (of the browser named `app`)
     /// that `found` says is this browser window.
     @MainActor
-    static func make(_ found: WindowPairing.Found, pid: Int, app: String, title: String = "", sessions: [BrowserSession],
+    static func make(_ found: WindowPairing.Found, pid: Int, app: String, title: String = "", diaSpace: String? = nil, sessions: [BrowserSession],
                      profiles: [String: Profile], browserProfiles: [String: Set<String>] = [:], ledger: HoldLedger) -> SidebarLook {
         let candidates = WindowPairing.candidates(pid: pid, app: app, in: sessions)
         switch found {
@@ -130,7 +134,7 @@ enum SidebarLook: Equatable {
             guard let s = candidates.first(where: { $0.id == hit.session }) else { return .unseen }
             let entry = s.store.entry(hit.windowId)
             return .window(Match(session: s, window: entry,
-                                 profile: s.instance.flatMap { profiles[$0] }.map { shown($0, title: title, app: app, entry: entry, browserProfiles: browserProfiles) },
+                                 profile: s.instance.flatMap { profiles[$0] }.map { shown($0, title: title, app: app, entry: entry, browserProfiles: browserProfiles, diaSpace: diaSpace) },
                                  holds: ledger.holds(for: SidebarHoldsModel.key(s))))
         case .notConnected:
             return .notConnected

@@ -444,10 +444,10 @@ public enum TourRegistry {
         TourTopic(id: "dia", title: "Dia spaces",
                   summary: "Open links in the right Dia space.",
                   symbol: "square.on.square", tile: .coral, tier: .more, page: "profiles", steps: [
-            TourStep(id: "dia-automation", revision: 1,
+            TourStep(id: "dia-automation", revision: 2,
                      title: "Let betterlink switch Dia's spaces",
-                     body: "Dia runs as one app and calls its profiles spaces, so betterlink switches Dia to the right space before handing it a link. The first time, macOS asks whether betterlink may control Dia. Without that, Dia links open in your fallback.",
-                     changed: nil, symbol: "square.on.square",
+                     body: "Dia runs as one app and calls its profiles spaces, so betterlink switches Dia to the right space before handing it a link, and asks which space each window shows so the sidebar follows. The first time, macOS asks whether betterlink may control Dia. Without that, Dia links open in your fallback and the sidebar can miss a switch.",
+                     changed: "The sidebar now asks Dia which space a window shows, so it follows a switch at once.", symbol: "square.on.square",
                      status: .automationDia, control: .askDiaAutomation, requires: .dia,
                      cli: nil, cliWhy: "macOS asks in its own dialog, and only the app can be the one asking."),
         ]),
