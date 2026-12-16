@@ -39,7 +39,7 @@ struct FavoriteShortcutsTests {
         var s = FavoriteShortcuts.standard
         let set1 = s.set(0, FavoriteShortcuts.standard[1])
         #expect(!set1)
-        let set2 = s.set(0, Shortcut(keyCode: 12, modifiers: Shortcut.command, key: "Q"))
+        let set2 = s.set(0, Shortcut(keyCode: 18, modifiers: Shortcut.option, key: "1"))
         #expect(!set2)
         let set3 = s.set(9, nil)
         #expect(!set3)
@@ -84,8 +84,8 @@ struct FavoriteShortcutsTests {
         #expect(FavoriteShortcuts.load(d) == s)
         FavoriteShortcuts.off.save(d)
         #expect(FavoriteShortcuts.load(d).isOff)
-        // Stored by an older or edited file: too short, a quit shortcut, a duplicate.
-        let q = Shortcut(keyCode: 12, modifiers: Shortcut.command, key: "Q")
+        // Stored by an older or edited file: too short, Option alone, a duplicate.
+        let q = Shortcut(keyCode: 12, modifiers: Shortcut.option, key: "Q")
         let one = FavoriteShortcuts.standard[0]
         let raw = try JSONEncoder().encode(["slots": [one, q, one]])
         d.set(raw, forKey: FavoriteShortcuts.defaultsKey)
