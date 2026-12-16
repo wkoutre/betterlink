@@ -16,10 +16,12 @@ struct FavoriteShortcutsTests {
 
     @Test func anyCommandOrControlShortcutCanVisitAFavorite() {
         var s = FavoriteShortcuts.off
-        #expect(s.set(0, Shortcut(keyCode: 12, modifiers: Shortcut.command, key: "Q")))
-        #expect(s.set(1, Shortcut(keyCode: 48, modifiers: Shortcut.control, key: "⇥")))
-        #expect(!s.set(2, Shortcut(keyCode: 18, modifiers: Shortcut.option, key: "1")))
-        #expect(!s.set(2, Shortcut(keyCode: 18, modifiers: Shortcut.shift, key: "1")))
+        let quit = s.set(0, Shortcut(keyCode: 12, modifiers: Shortcut.command, key: "Q"))
+        let nextTab = s.set(1, Shortcut(keyCode: 48, modifiers: Shortcut.control, key: "⇥"))
+        let option = s.set(2, Shortcut(keyCode: 18, modifiers: Shortcut.option, key: "1"))
+        let shift = s.set(2, Shortcut(keyCode: 18, modifiers: Shortcut.shift, key: "1"))
+        #expect(quit && nextTab && !option && !shift)
+        #expect(s.displays.prefix(3) == ["⌘Q", "⌃⇥", "none"])
     }
 
     @Test func onlyFavoritesThatExistInTheWindowInFrontAreRegistered() {
