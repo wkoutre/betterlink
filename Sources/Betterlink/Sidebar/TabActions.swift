@@ -157,9 +157,11 @@ extension TabsModel {
 
     /// Copy Link and Copy Clean Link: `url` without its tracking parameters
     /// (`CleanLink`) on the clipboard, and a toast saying what was copied.
-    static func copyClean(_ url: String) {
+    /// `toast`: false when the sidebar's own note says it (`ShortcutToasts`).
+    static func copyClean(_ url: String, toast: Bool = true) {
         let clean = CleanLink.clean(url)
         copy(clean.url)
+        guard toast else { return }
         LinkToastWindow.shared.show(message: "Link copied", detail: CleanLink.summary(clean.removed),
                                     position: LinkToast.position(in: MenuBarIcon.defaults()))
     }

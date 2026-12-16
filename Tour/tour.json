@@ -520,6 +520,16 @@
           "cli": "betterlink sidebar settings set --saveTabShortcut cmd+d --recentBackShortcut ctrl+j"
         },
         {
+          "id": "sidebar-shortcut-notes",
+          "revision": 1,
+          "title": "A note when a shortcut works",
+          "body": "When a sidebar shortcut works, a small note in the sidebar says what it did and which keys you pressed, such as Clean link copied with ⌘C. Turn it off, move it to the bottom, or turn it off for single shortcuts under Shortcut notes on the Sidebar page.",
+          "cli": "betterlink sidebar settings set --shortcutToastsPosition bottom --shortcutToastsOff favoriteShortcuts",
+          "covers": {
+            "settings": ["SidebarPage.sidebar.toasts.on", "SidebarPage.sidebar.toasts.position", "SidebarPage.sidebar.toastShown"]
+          }
+        },
+        {
           "id": "sidebar-clean-link",
           "revision": 1,
           "title": "Copy a link without its trackers",

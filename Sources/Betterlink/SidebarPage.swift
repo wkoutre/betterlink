@@ -9,7 +9,7 @@ import TabSyncCore
 /// the switch is all there is: nothing else on the page does anything until
 /// it is on.
 struct SidebarPagePlan: Equatable {
-    enum Section: Hashable { case sidebar, browsers, tabs, appearance, shortcuts, tabShortcuts, imports }
+    enum Section: Hashable { case sidebar, browsers, tabs, appearance, shortcuts, tabShortcuts, shortcutNotes, imports }
     /// A row of the Sidebar section.
     enum Row: Hashable { case show, windowsWarning, accessibility, side, peekOnEdge }
 
@@ -25,7 +25,7 @@ struct SidebarPagePlan: Equatable {
             cornersNote = false
             return
         }
-        sections = [.sidebar, .browsers, .tabs, .appearance, .shortcuts, .tabShortcuts, .imports]
+        sections = [.sidebar, .browsers, .tabs, .appearance, .shortcuts, .tabShortcuts, .shortcutNotes, .imports]
         var rows: [Row] = [.show]
         if !canTellWindowsApart { rows.append(.windowsWarning) }
         if !trusted { rows.append(.accessibility) }
@@ -76,6 +76,7 @@ struct SidebarPage: View {
         case .appearance: appearance
         case .shortcuts: shortcuts
         case .tabShortcuts: tabShortcuts
+        case .shortcutNotes: ShortcutNotesSection(sidebar: sidebar)
         case .imports: SidebarImportSection()
         }
     }
@@ -282,6 +283,46 @@ private struct ShortcutRow<Controls: View>: View {
                 Text(notice).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+}
+
+/// The note a sidebar shows when one of its shortcuts worked: on or off for
+/// all, where it sits, and on or off for each shortcut (`ShortcutToasts`).
+private struct ShortcutNotesSection: View {
+    @ObservedObject var sidebar: SidebarController
+    @State private var each = false
+
+    var body: some View {
+        DSSection {
+            Toggle(isOn: $sidebar.toasts.on) {
+                CaptionedLabel("Show a note when a shortcut works",
+                               "A small note in the sidebar says what the shortcut did, such as Clean link copied, and the keys you pressed.")
+            }
+            if sidebar.toasts.on {
+                LabeledContent("Where") {
+                    Picker("Where", selection: $sidebar.toasts.position) {
+                        Text("Top").tag(ShortcutToasts.Position.top)
+                        Text("Bottom").tag(ShortcutToasts.Position.bottom)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                }
+                DisclosureGroup("Which shortcuts show it", isExpanded: $each) {
+                    ForEach(ShortcutToasts.kinds, id: \.self) { kind in
+                        Toggle(kind.label, isOn: sidebar.toastShown(kind))
+                            .font(DS.TextStyle.caption)
+                    }
+                }
+                .font(DS.TextStyle.caption)
+            }
+        } header: {
+            Text("Shortcut notes")
+        } footer: {
+            Text("Show or hide the sidebar and the Command Bar need no note. A hidden sidebar shows none.")
+                .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

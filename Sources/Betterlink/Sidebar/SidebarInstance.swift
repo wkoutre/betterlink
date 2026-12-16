@@ -56,6 +56,9 @@ final class SidebarInstance: ObservableObject {
     /// so a drag of the edge redraws the sidebar once there, never on the way.
     @Published private(set) var compact: Bool
     let edge: SidebarEdgeWidth
+    /// The note that a shortcut worked (`ShortcutToasts`). Its own object,
+    /// like `edge`: only the note's view redraws when it comes and goes.
+    let toast = SidebarToast()
     /// Hidden with the shortcut or the menu: the window has its space back,
     /// and showing it again makes room again (like collapsing Arc's sidebar).
     private(set) var hidden: Bool
@@ -252,6 +255,11 @@ final class SidebarInstance: ObservableObject {
             kept[t.id] = title
         }
         titles = kept
+    }
+
+    /// The note that one of the sidebar's shortcuts worked.
+    func showToast(_ t: ShortcutToast, at position: ShortcutToasts.Position) {
+        toast.show(t, at: position)
     }
 
     /// The name you gave `tab`, if you did (`TabNamesModel`).
@@ -1828,6 +1836,23 @@ final class TabTitle: ObservableObject {
         let mark = TabMarks.unread(marked: unread, old: text, new: new, active: active)
         if mark != unread { unread = mark }
         set(new)
+    }
+}
+
+/// The note a sidebar shows for a moment when one of its shortcuts worked.
+@MainActor
+final class SidebarToast: ObservableObject {
+    @Published private(set) var shown: (toast: ShortcutToast, position: ShortcutToasts.Position, id: UUID)?
+
+    /// Shows `toast` for `ShortcutToasts.duration`; a newer one replaces it.
+    func show(_ toast: ShortcutToast, at position: ShortcutToasts.Position) {
+        let id = UUID()
+        shown = (toast, position, id)
+        // VoiceOver hears it too: the note never takes the keyboard.
+        AccessibilityNotification.Announcement(toast.spoken).post()
+        DispatchQueue.main.asyncAfter(deadline: .now() + ShortcutToasts.duration) { [weak self] in
+            if self?.shown?.id == id { self?.shown = nil }
+        }
     }
 }
 

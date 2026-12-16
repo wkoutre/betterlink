@@ -55,6 +55,15 @@ final class SidebarController: ObservableObject {
     /// Add Tab to Favorites, Previous Tab, Next Tab, Tab Above and Tab Below:
     /// none until picked; registered only while an attached browser is in front.
     @Published var picked: [PickedShortcut: Shortcut] { didSet { save(); updateHotKey() } }
+    /// The note a sidebar shows when one of its shortcuts worked: on, at the
+    /// top, for every shortcut until changed (`ShortcutToasts`).
+    @Published var toasts: ShortcutToasts { didSet { save() } }
+
+    /// The Sidebar page's switch for one kind of shortcut's note.
+    func toastShown(_ kind: ShortcutToasts.Kind) -> Binding<Bool> {
+        Binding(get: { !self.toasts.off.contains(kind.name) },
+                set: { self.toasts.set(kind, shown: $0) })
+    }
 
     @Published private(set) var trusted = WindowTracker.isTrusted
     /// False when this macOS no longer says which window is which
@@ -120,6 +129,7 @@ final class SidebarController: ObservableObject {
         findShortcut = saved.findShortcut
         favoriteShortcuts = saved.favoriteShortcuts
         picked = saved.picked
+        toasts = saved.toasts
         takeOverTabs = saved.takeOverTabs
         peekOnEdge = saved.peekOnEdge
         newTabsFirst = saved.newTabsFirst
@@ -231,6 +241,7 @@ final class SidebarController: ObservableObject {
         if saved.findShortcut != findShortcut { findShortcut = saved.findShortcut }
         if saved.favoriteShortcuts != favoriteShortcuts { favoriteShortcuts = saved.favoriteShortcuts }
         if saved.picked != picked { picked = saved.picked }
+        if saved.toasts != toasts { toasts = saved.toasts }
         if saved.enabled != enabled { enabled = saved.enabled }
         // `betterlink tabs rename` names tabs from another process.
         TabNamesModel.shared.reload()
@@ -316,7 +327,8 @@ final class SidebarController: ObservableObject {
     /// done again, as ⌘Z does in the sidebar. A beep when there is nothing.
     private func undo(forward: Bool) {
         let done = SidebarLibraryModel.shared.turn(forward: forward)
-        if done.step == nil || done.problem != nil { NSSound.beep() }
+        guard let step = done.step, done.problem == nil else { NSSound.beep(); return }
+        if let i = front { tell(ShortcutToasts.kind(forward ? .redo : .undo), in: i, forward ? "Redo" : "Undo", detail: step.label) }
     }
 
     /// The picked shortcuts: each registered while an attached browser is in
@@ -363,6 +375,7 @@ final class SidebarController: ObservableObject {
         recent[s.socketPath] = h
         guard let id, let tab = s.store.orderedWindows.lazy.flatMap(\.tabs).first(where: { $0.id == id }) else { return }
         TabsModel.shared.activate(tab, in: s)
+        tell(ShortcutToasts.kind(back ? .recentBack : .recentForward), in: i, back ? "Previous tab" : "Next tab", detail: i.name(of: tab) ?? i.current(tab).title)
     }
 
     /// Tab Above and Tab Below: the open tab `step` rows from the one in
@@ -387,6 +400,7 @@ final class SidebarController: ObservableObject {
               let tab = m.byId[to] else { return }
         stepped = (w.id, active ?? -1, to)
         TabsModel.shared.activate(tab, in: m.session)
+        tell(ShortcutToasts.kind(step < 0 ? .tabAbove : .tabBelow), in: i, step < 0 ? "Tab above" : "Tab below", detail: i.name(of: tab) ?? i.current(tab).title)
     }
 
     /// The tab you are on in the window in front becomes a Favorite of its
@@ -402,7 +416,9 @@ final class SidebarController: ObservableObject {
         let link = SidebarView.saved(i.current(tab), name: i.name(of: tab))
         let lib = SidebarLibraryModel.shared
         lib.change(profile: f.profile.id, undoable: true) { $0.addFavorite(link) }
-        if lib.library.allLinkIDs.contains(link.id) { SidebarHoldsModel.shared.hold(tab, for: link.id, in: f.match.session) }
+        guard lib.library.allLinkIDs.contains(link.id) else { return }
+        SidebarHoldsModel.shared.hold(tab, for: link.id, in: f.match.session)
+        tell(ShortcutToasts.kind(.saveTab), in: i, "Added to Favorites", detail: link.title)
     }
 
     /// Copy Clean Link: the address of the tab you are on in the window in
@@ -410,7 +426,11 @@ final class SidebarController: ObservableObject {
     private func copyFrontLink() {
         guard enabled, let i = front, let f = favorites(of: i),
               let tab = f.match.window?.tabs.first(where: \.active), !tab.url.isEmpty else { NSSound.beep(); return }
-        TabsModel.copyClean(i.current(tab).url)
+        let url = i.current(tab).url
+        // The sidebar's note says it where the keys were pressed; without
+        // one (hidden, or notes off) the screen's toast still does.
+        let said = tell(ShortcutToasts.kind(.copyCleanLink), in: i, "Clean link copied", detail: CleanLink.summary(CleanLink.clean(url).removed))
+        TabsModel.copyClean(url, toast: !said)
     }
 
     /// Where the Command Bar opened: the browser window in front, its tab,
@@ -483,7 +503,21 @@ final class SidebarController: ObservableObject {
     /// switched to as a click on it does.
     private func visitFavorite(_ index: Int) {
         guard enabled, let i = front, let f = favorites(of: i), f.profile.favorites.indices.contains(index) else { return }
-        i.openOrSwitch(f.profile.favorites[index], f.match)
+        let link = f.profile.favorites[index]
+        i.openOrSwitch(link, f.match)
+        tell(ShortcutToasts.favorites, in: i, "Favorite \(index + 1)", detail: link.title, keys: favoriteShortcuts[index])
+    }
+
+    /// The note in `i`'s sidebar that a shortcut of `kind` worked, unless
+    /// notes are off for it or the sidebar is hidden. `keys`: the ones
+    /// pressed, the picked shortcut's unless given. True when it shows.
+    @discardableResult
+    private func tell(_ kind: ShortcutToasts.Kind, in i: SidebarInstance, _ title: String, detail: String? = nil,
+                      keys: Shortcut? = nil) -> Bool {
+        guard toasts.shows(kind), !i.hidden,
+              let k = keys ?? PickedShortcut.all.first(where: { $0.name == kind.name }).flatMap({ picked[$0] }) else { return false }
+        i.showToast(ShortcutToast(title: title, detail: detail, keys: k.display), at: toasts.position)
+        return true
     }
 
     /// Opens or closes folders from a click in one window's sidebar: in that
@@ -628,6 +662,7 @@ final class SidebarController: ObservableObject {
         findShortcut.save(defaults, key: "sidebar.findShortcut")
         favoriteShortcuts.save(defaults)
         for p in PickedShortcut.all { p.save(picked[p], defaults) }
+        toasts.save(defaults)
         defaults.set(takeOverTabs, forKey: "sidebar.takeOverTabs")
         defaults.set(peekOnEdge, forKey: "sidebar.peek")
         defaults.set(newTabsFirst, forKey: "sidebar.newTabsFirst")

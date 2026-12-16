@@ -530,6 +530,14 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         .describe(
           'Copy Clean Link: copies the address of the tab you are on without trackers (utm_source, fbclid and the like). Command, Control or Option with a key ("cmd+shift+c"), or "none" (the default)',
         ),
+      shortcutToasts: onOff('show a small note in the sidebar when one of its shortcuts works (on by default)').optional(),
+      shortcutToastsPosition: z.enum(['top', 'bottom']).optional().describe('Where that note sits in the sidebar (top by default)'),
+      shortcutToastsOff: z
+        .string()
+        .optional()
+        .describe(
+          'Shortcuts whose note is off, comma-separated (favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut, tabAboveShortcut, tabBelowShortcut, undoShortcut, redoShortcut, copyCleanLinkShortcut), or "none"',
+        ),
     }),
     run: (c) => {
       const o = c.options
@@ -554,6 +562,9 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         undoShortcut: o.undoShortcut,
         redoShortcut: o.redoShortcut,
         copyCleanLinkShortcut: o.copyCleanLinkShortcut,
+        shortcutToasts: o.shortcutToasts && isOn(o.shortcutToasts),
+        shortcutToastsPosition: o.shortcutToastsPosition,
+        shortcutToastsOff: o.shortcutToastsOff,
       })
     },
   })

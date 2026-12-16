@@ -932,6 +932,10 @@ extension AgentCommand {
             "redoShortcut": PickedShortcut.redo.load(d)?.display ?? "none",
             // Copy Clean Link: the tab's address without tracking parameters. None until picked.
             "copyCleanLinkShortcut": PickedShortcut.copyCleanLink.load(d)?.display ?? "none",
+            // The note a sidebar shows when one of its shortcuts worked: on, where, and the kinds turned off.
+            "shortcutToasts": ShortcutToasts.load(d).on,
+            "shortcutToastsPosition": ShortcutToasts.load(d).position.rawValue,
+            "shortcutToastsOff": ShortcutToasts.load(d).off.sorted(),
             // False: this macOS no longer says which browser window is which, and no window gets a sidebar.
             "canTellWindowsApart": AXWindow.numbersWindows,
             // False: betterlink can't read a window's corner radius on this Mac (its macOS wasn't checked,
@@ -952,8 +956,24 @@ extension AgentCommand {
             return .some(n.boolValue)
         }
         guard let enabled = bool("enabled"), let shown = bool("shown"), let take = bool("takeOverTabs"),
-              let peek = bool("peekOnEdge"), let first = bool("newTabsFirst"), let reuse = bool("switchToOpenTab") else {
-            return AgentResponseJSON.failure("enabled, shown, takeOverTabs, peekOnEdge, newTabsFirst and switchToOpenTab must be true or false.")
+              let peek = bool("peekOnEdge"), let first = bool("newTabsFirst"), let reuse = bool("switchToOpenTab"),
+              let toastsOn = bool("shortcutToasts") else {
+            return AgentResponseJSON.failure("enabled, shown, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab and shortcutToasts must be true or false.")
+        }
+        var toasts = ShortcutToasts.load(d)
+        var toastsGiven = false
+        if let toastsOn { toasts.on = toastsOn; toastsGiven = true }
+        if let v = input["shortcutToastsPosition"] {
+            guard let t = v as? String, let p = ShortcutToasts.Position(rawValue: t) else {
+                return AgentResponseJSON.failure("shortcutToastsPosition must be top or bottom.")
+            }
+            toasts.position = p; toastsGiven = true
+        }
+        if let v = input["shortcutToastsOff"] {
+            guard let t = v as? String, let off = ShortcutToasts.parseOff(t) else {
+                return AgentResponseJSON.failure("shortcutToastsOff must be none or comma-separated names from \(ShortcutToasts.kinds.map(\.name).joined(separator: ", ")).")
+            }
+            toasts.off = off; toastsGiven = true
         }
         var side: String?
         if let s = input["side"] {
@@ -1033,9 +1053,10 @@ extension AgentCommand {
             }
         }
         if enabled == nil, shown == nil, take == nil, peek == nil, first == nil, reuse == nil, side == nil, width == nil, browsers == nil, toggle == nil, find == nil, favorites == nil,
-           !pickedGiven {
-            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut, tabAboveShortcut, tabBelowShortcut, undoShortcut, redoShortcut, copyCleanLinkShortcut.")
+           !pickedGiven, !toastsGiven {
+            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut, tabAboveShortcut, tabBelowShortcut, undoShortcut, redoShortcut, copyCleanLinkShortcut, shortcutToasts, shortcutToastsPosition, shortcutToastsOff.")
         }
+        if toastsGiven { toasts.save(d) }
         toggle?.save(d, key: "sidebar.shortcut")
         find?.save(d, key: "sidebar.findShortcut")
         favorites?.save(d)
