@@ -884,7 +884,7 @@ const bar = Cli.create('bar', {
   description: 'The Command Bar: one place to find open tabs, saved links, browser pages and betterlink settings, or act on the tab in front',
 })
   .command('search', {
-    description: 'What the Command Bar finds for these words: open tabs, saved links, browser pages, betterlink pages and actions on the tab in front, each with the command that does the same',
+    description: 'What the Command Bar finds for these words: open tabs, saved links, browser pages, betterlink pages and actions on the tab in front, each with the command that does the same and, where one is set, the sidebar shortcut that does it too',
     args: z.object({ query: z.string().describe('Words to look for, or an address') }),
     options: z.object({
       limit: z.number().int().min(1).max(100).optional().describe('Most results to list (20 when left out)'),

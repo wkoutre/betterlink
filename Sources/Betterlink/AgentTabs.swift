@@ -109,8 +109,10 @@ extension AgentCommand {
             }
         }
         var links: [String: String] = [:]
+        var favorites: [String: Int] = [:]
         if let lib = try? SidebarStore(folder: SettingsFolder.resolve()).load() {
             for p in lib.profiles {
+                favorites.merge(CommandBar.favoritePositions(p)) { a, _ in a }
                 for l in p.allLinks where links["saved:" + l.id.uuidString] == nil {
                     entries.append(.init(id: "saved:" + l.id.uuidString, kind: .saved, title: l.title, detail: TabSearch.shown(l.url),
                                          keywords: p.name))
@@ -133,9 +135,16 @@ extension AgentCommand {
         }
         let limit = (input["limit"] as? Int).map { max(1, min($0, 100)) } ?? 20
         let results = CommandBar.rank(query, entries, canSearch: !sessions.isEmpty, limit: limit)
+        // The keys that do the same, as the bar's rows show them: from the
+        // sidebar's settings as saved (only the app knows which macOS refused).
+        let d = MenuBarIcon.defaults()
+        let settings = SidebarSettings.load(d)
+        let keys = CommandBar.Keys.working(enabled: settings.enabled, toggle: settings.shortcut, find: settings.findShortcut,
+                                           favorites: settings.favoriteShortcuts, picked: settings.picked, pro: ProLicense.current().isPro)
         return AgentResponseJSON.success(["results": results.map { r -> [String: Any] in
             let e = r.entry
             var out: [String: Any] = ["kind": e.kind.rawValue, "title": e.title, "detail": e.detail]
+            if let s = CommandBar.shortcut(for: e, keys, favorites: favorites) { out["shortcut"] = s.display }
             switch e.kind {
             case .tab: out["cli"] = tabCLI[e.id] ?? NSNull()
             case .saved: out["url"] = links[e.id] ?? ""; out["cli"] = "betterlink tabs open " + shellQuoted(links[e.id] ?? "")
