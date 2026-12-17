@@ -49,28 +49,36 @@ struct BrowserFocusStateTests {
     /// sidebar shortcut stayed off until another Dia window took the focus.
     @Test func aWindowWithTheFocusThatGetsItsSidebarIsTheOneInFront() {
         var s = BrowserFocus.State()
-        #expect(s.moved(to: 7, sidebar: false))
+        let c1 = s.moved(to: 7, sidebar: false)
+        #expect(c1)
         #expect(s.has == 7 && s.shown == nil)
-        #expect(s.gotSidebar(7))
+        let c2 = s.gotSidebar(7)
+        #expect(c2)
         #expect(s.shown == 7)
         // Said once: the same word again changes nothing.
-        #expect(!s.gotSidebar(7))
+        let c3 = s.gotSidebar(7)
+        #expect(!c3)
     }
 
     /// A window that gets its sidebar in the background leaves the one in
     /// front as it is.
     @Test func aWindowInTheBackgroundThatGetsItsSidebarChangesNothing() {
         var s = BrowserFocus.State()
-        #expect(s.moved(to: 1, sidebar: true))
-        #expect(!s.gotSidebar(2))
+        let c4 = s.moved(to: 1, sidebar: true)
+        #expect(c4)
+        let c5 = s.gotSidebar(2)
+        #expect(!c5)
         #expect(s.has == 1 && s.shown == 1)
     }
 
     @Test func theFocusMovingBetweenWindowsWithSidebars() {
         var s = BrowserFocus.State()
-        #expect(s.moved(to: 1, sidebar: true))
-        #expect(!s.moved(to: 1, sidebar: true))
-        #expect(s.moved(to: 2, sidebar: true))
+        let c6 = s.moved(to: 1, sidebar: true)
+        #expect(c6)
+        let c7 = s.moved(to: 1, sidebar: true)
+        #expect(!c7)
+        let c8 = s.moved(to: 2, sidebar: true)
+        #expect(c8)
         #expect(s.has == 2 && s.shown == 2)
     }
 
@@ -79,10 +87,12 @@ struct BrowserFocusStateTests {
     @Test func aWindowNotFollowedKeepsTheLastWindowWithASidebar() {
         var s = BrowserFocus.State()
         _ = s.moved(to: 1, sidebar: true)
-        #expect(s.moved(to: nil, sidebar: false))
+        let c9 = s.moved(to: nil, sidebar: false)
+        #expect(c9)
         #expect(s.has == nil && s.shown == 1)
         // A window still awaiting its word takes the focus: the same.
-        #expect(s.moved(to: 3, sidebar: false))
+        let c10 = s.moved(to: 3, sidebar: false)
+        #expect(c10)
         #expect(s.has == 3 && s.shown == 1)
     }
 
@@ -91,6 +101,7 @@ struct BrowserFocusStateTests {
         _ = s.moved(to: 1, sidebar: true)
         s.removed(1)
         #expect(s.has == nil && s.shown == nil)
-        #expect(!s.gotSidebar(1))
+        let c11 = s.gotSidebar(1)
+        #expect(!c11)
     }
 }
