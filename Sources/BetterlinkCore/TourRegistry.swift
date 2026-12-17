@@ -248,7 +248,7 @@ public enum TourRegistry {
                   symbol: "arrow.left.arrow.right", tile: .tileTeal, tier: .more, page: "tabs", steps: [
             TourStep(id: "sidebar-find", revision: 3,
                      title: "One bar for tabs, pages and actions",
-                     body: "Press ⌃⌥F with an attached browser in front, or click the magnifying glass atop the sidebar, then type. It finds open tabs, saved links, bookmarks, history, browser pages such as Extensions, settings and actions. Return runs the one picked, Tab picks a scope, and Esc goes back. Change the shortcut on the Sidebar page.",
+                     body: "Press ⌃⌥F with an attached browser in front, or click the sidebar's magnifying glass, then type. It finds open tabs, saved links, bookmarks, history, browser pages, settings and actions. Return runs the one picked, Tab picks a scope, and Esc goes back. Rows show their shortcuts, if set; change the bar's on the Sidebar page.",
                      changed: "The Command Bar now also finds bookmarks, history, closed tabs and every browser page, runs Traveler's actions, and Tab picks a scope.", symbol: "arrow.left.arrow.right",
                      status: nil, control: nil, requires: .sidebarBrowser,
                      cli: "betterlink bar search mail", cliWhy: nil),

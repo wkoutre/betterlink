@@ -24,6 +24,8 @@ final class CommandBarPanel {
     /// Follows browsers connecting while it is open (`connected`).
     private var watch: AnyCancellable?
     private var connectedKey = ""
+    /// Follows the sidebar's shortcuts while it is open (`readKeys`).
+    private var keysWatch: AnyCancellable?
 
     var isShown: Bool { panel?.isVisible == true }
 
@@ -36,6 +38,7 @@ final class CommandBarPanel {
         TabsModel.shared.start()
         place = SidebarController.shared.barPlace()
         state.open(place: place, fixed: fixedEntries(place), pages: pagesSession(place))
+        readKeys()
         let panel = self.panel ?? makePanel()
         self.panel = panel
         // Made each time it opens and dropped when it closes, so tab changes
@@ -78,6 +81,26 @@ final class CommandBarPanel {
         // browsers connect, keeping what is typed.
         connectedKey = Self.connectedKey(TabsModel.shared.sessions)
         watch = TabsModel.shared.$sessions.receive(on: RunLoop.main).sink { [weak self] list in self?.connected(list) }
+        // A shortcut changed while it is open (`betterlink sidebar settings
+        // set`, a Pro license) shows in its rows at once. objectWillChange
+        // comes before the change; on the next turn of the run loop it is made.
+        keysWatch = SidebarController.shared.objectWillChange.merge(with: ProModel.shared.objectWillChange)
+            .receive(on: RunLoop.main).sink { [weak self] _ in self?.readKeys() }
+    }
+
+    /// The sidebar's shortcuts that work now, for the rows that do the same
+    /// (`CommandBar.shortcut`): as saved, less any macOS refused to register
+    /// (another app holds the keys), so a row never shows keys that do nothing.
+    private func readKeys() {
+        let s = SidebarController.shared
+        var k = CommandBar.Keys.working(enabled: s.enabled, toggle: s.shortcut, find: s.findShortcut, favorites: s.favoriteShortcuts,
+                                        picked: s.picked, pro: ProModel.shared.isPro)
+        if s.hotKeyProblem != nil { k.toggle = nil }
+        if s.findHotKeyProblem != nil { k.find = nil }
+        for p in s.pickedProblems.keys { k.picked[p] = nil }
+        let favorites = place?.profile.map(CommandBar.favoritePositions) ?? [:]
+        if state.keys != k { state.keys = k }
+        if state.favorites != favorites { state.favorites = favorites }
     }
 
     /// What decides the bar's actions and pages: which browser profiles are
@@ -93,6 +116,7 @@ final class CommandBarPanel {
         connectedKey = key
         place = SidebarController.shared.barPlace()
         state.reread(place: place, fixed: fixedEntries(place), pages: pagesSession(place))
+        readKeys()
         loadRecent()
         if state.stack.isEmpty, !state.query.isEmpty { find(state.query) }
     }
@@ -256,6 +280,7 @@ final class CommandBarPanel {
     func close() {
         watchKeys(false)
         watch = nil
+        keysWatch = nil
         panel?.orderOut(nil)
         state.stack = []
         state.forward = []
@@ -631,6 +656,10 @@ final class CommandBarState: ObservableObject {
     @Published var remote: [CommandBar.Entry] = []
     /// A word on what just happened ("Zoom 110%"), in the bottom line.
     @Published var note: String?
+    /// The sidebar's shortcuts that work, shown in the rows that do the same.
+    @Published var keys = CommandBar.Keys.none
+    /// Each Favorite's position in the window's Sidebar Profile, for its shortcut.
+    @Published var favorites: [String: Int] = [:]
     /// The browser whose own pages are listed, for the rows' label.
     var pagesBrowser: String?
     /// The place's browser runs `find` and `search`, so bookmarks, history and the web are in reach.
@@ -777,6 +806,7 @@ private struct CommandBarView: View {
                                 let tab = byId[r.entry.id]
                                 CommandBarRow(result: r, tab: tab?.tab, icon: icon(for: r.entry),
                                               label: tab.map { labels[$0.socketPath] ?? "" } ?? label(for: r.entry),
+                                              shortcut: state.stack.isEmpty ? CommandBar.shortcut(for: r.entry, state.keys, favorites: state.favorites) : nil,
                                               chosen: i == state.selected, height: m.row) { pick(r) }
                                     .id(i)
                             }
@@ -988,6 +1018,8 @@ private struct CommandBarRow: View {
     let tab: BrowserTab?
     let icon: Icon
     let label: String
+    /// The keys that do the same, drawn as a menu draws an item's shortcut.
+    let shortcut: Shortcut?
     let chosen: Bool
     let height: CGFloat
     let pick: () -> Void
@@ -1040,6 +1072,14 @@ private struct CommandBarRow: View {
                         .foregroundStyle(DS.Palette.textTertiary)
                         .accessibilityLabel(tab.muted ? "Muted" : "Playing sound")
                 }
+                if let shortcut {
+                    HStack(spacing: 2) {
+                        ForEach(Array(shortcut.caps.enumerated()), id: \.offset) { KeyHint($0.element) }
+                    }
+                    .fixedSize()
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Shortcut \(shortcut.display)")
+                }
                 if !label.isEmpty {
                     Text(label)
                         .font(DS.TextStyle.caption)
@@ -1051,6 +1091,10 @@ private struct CommandBarRow: View {
                         // On the highlighted row a tint would sink into its fill (accentTint
                         // and selected are a shade apart in light): raised stands off it.
                         .background(Capsule().fill(chosen ? DS.Palette.raised : DS.Palette.hover))
+                        // Ahead of the title for room: a long title squeezed
+                        // the badge to a sliver ("S" for Saved, MAC-MINI-16).
+                        // Badges are a kind or a browser profile's short name.
+                        .layoutPriority(2)
                 }
                 Image(systemName: "return")
                     .font(DS.TextStyle.caption)
