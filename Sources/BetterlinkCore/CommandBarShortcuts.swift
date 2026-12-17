@@ -41,7 +41,12 @@ extension CommandBar {
     }
 
     /// The actions a picked shortcut does.
-    static let pickedActions: [String: PickedShortcut] = ["tab.copyCleanLink": .copyCleanLink, "tab.favorite": .saveTab]
+    static let pickedActions: [String: PickedShortcut] = [
+        "tab.copyCleanLink": .copyCleanLink, "tab.favorite": .saveTab,
+        "sidebar.undo": .undo, "sidebar.redo": .redo,
+        "tab.recentBack": .recentBack, "tab.recentForward": .recentForward,
+        "tab.above": .tabAbove, "tab.below": .tabBelow,
+    ]
 
     /// The keys that do what `e` does, or nil when none do. `favorites`: the
     /// position of each Favorite among its Sidebar Profile's, by entry id

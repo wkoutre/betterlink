@@ -356,6 +356,11 @@ final class CommandBarPanel {
         let sidebar = SidebarController.shared
         c.sidebarOn = sidebar.enabled && p.instance != nil
         c.sidebarShown = p.instance.map { !$0.hidden } ?? false
+        let history = SidebarLibraryModel.shared.history
+        c.undo = history.undo.last?.label
+        c.redo = history.redo.last?.label
+        c.recentBack = sidebar.canStepRecent(back: true, in: p.session)
+        c.recentForward = sidebar.canStepRecent(back: false, in: p.session)
         return c
     }
 
@@ -470,6 +475,19 @@ final class CommandBarPanel {
         case "sidebar.show", "sidebar.hide":
             close()
             if let i = p.instance { SidebarController.shared.toggle(i) }
+            return
+        // What their shortcuts do, with the same note in the sidebar.
+        case "sidebar.undo", "sidebar.redo":
+            close()
+            SidebarController.shared.undo(forward: id == "sidebar.redo")
+            return
+        case "tab.recentBack", "tab.recentForward":
+            close()
+            SidebarController.shared.stepRecent(back: id == "tab.recentBack")
+            return
+        case "tab.above", "tab.below":
+            close()
+            SidebarController.shared.stepInSidebar(by: id == "tab.above" ? -1 : 1)
             return
         default:
             if id.hasPrefix("tab.send."), let n = Int(id.dropFirst("tab.send.".count)), let tab = p.tab {
@@ -957,6 +975,12 @@ enum BarSymbols {
         case "tab.close", "tabs.closeOthers", "tabs.closeRight", "tabs.closeDuplicates", "cancel": return "xmark"
         case "tabs.discard": return "moon.zzz"
         case "sidebar.show", "sidebar.hide": return "sidebar.left"
+        case "sidebar.undo": return "arrow.uturn.backward.circle"
+        case "sidebar.redo": return "arrow.uturn.forward.circle"
+        case "tab.recentBack": return "arrow.left.circle"
+        case "tab.recentForward": return "arrow.right.circle"
+        case "tab.above": return "arrow.up"
+        case "tab.below": return "arrow.down"
         case "bar.clearLearned": return "arrow.counterclockwise"
         case "bar.shortcut": return "keyboard"
         default: return "bolt"

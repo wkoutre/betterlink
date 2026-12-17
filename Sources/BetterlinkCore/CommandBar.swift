@@ -265,6 +265,13 @@ public enum CommandBar {
         /// The sidebar is on, and whether the window's is showing.
         public var sidebarOn = false
         public var sidebarShown = false
+        /// What Undo and Redo in the sidebar would take back or do again
+        /// (`SidebarHistory.Step.label`), nil when there is nothing.
+        public var undo: String?
+        public var redo: String?
+        /// Previous Tab and Next Tab have a tab to go to.
+        public var recentBack = false
+        public var recentForward = false
         /// Other browser profiles a tab can be sent to, as the tab menu names them.
         public var sendTo: [String] = []
         public init() {}
@@ -347,6 +354,19 @@ public enum CommandBar {
         }
         if c.sidebarOn {
             add(c.sidebarShown ? "sidebar.hide" : "sidebar.show", c.sidebarShown ? "Hide Sidebar" : "Show Sidebar", "", "toggle sidebar panel")
+            // The sidebar's own shortcuts (`PickedShortcut`), so each can be
+            // found here and its keys learned from its row.
+            if let step = c.undo { add("sidebar.undo", "Undo in the Sidebar", step, "revert take back") }
+            if let step = c.redo { add("sidebar.redo", "Redo in the Sidebar", step, "again") }
+            if c.hasTab {
+                if c.recentBack { add("tab.recentBack", "Previous Tab", "The tab you were on before", "last recent back switch history") }
+                if c.recentForward { add("tab.recentForward", "Next Tab", "The tab you went back from", "recent forward switch history") }
+                // They follow the list on screen, so only while it shows.
+                if c.sidebarShown {
+                    add("tab.above", "Tab Above", "As the sidebar lists them", "previous up sidebar order")
+                    add("tab.below", "Tab Below", "As the sidebar lists them", "next down sidebar order")
+                }
+            }
         }
         add("bar.clearLearned", "Clear Learned Ranking", "The Command Bar forgets which results you usually pick", "forget reset history picks frequent recent order memory", opens: true)
         add("bar.shortcut", "Change the Command Bar Shortcut", "On the Sidebar page", "keyboard hotkey rebind key")

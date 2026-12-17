@@ -163,7 +163,8 @@ extension AgentCommand {
     }
 
     /// Actions only the app's own Command Bar runs (they need the sidebar or its window).
-    static let appOnly: Set<String> = ["tab.favorite", "sidebar.show", "sidebar.hide", "bar.shortcut"]
+    static let appOnly: Set<String> = ["tab.favorite", "sidebar.show", "sidebar.hide", "bar.shortcut",
+                                       "sidebar.undo", "sidebar.redo", "tab.recentBack", "tab.recentForward", "tab.above", "tab.below"]
 
     /// What the bar's actions need to know about where they act.
     static func barContext(_ p: CommandBarActions.Place) -> CommandBar.Context {

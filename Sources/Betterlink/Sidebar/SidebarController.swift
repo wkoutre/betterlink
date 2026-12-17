@@ -329,7 +329,7 @@ final class SidebarController: ObservableObject {
 
     /// The Undo and Redo shortcuts: the sidebar's last step, taken back or
     /// done again, as ⌘Z does in the sidebar. A beep when there is nothing.
-    private func undo(forward: Bool) {
+    func undo(forward: Bool) {
         let done = SidebarLibraryModel.shared.turn(forward: forward)
         guard let step = done.step, done.problem == nil else { NSSound.beep(); return }
         if let i = front { tell(ShortcutToasts.kind(forward ? .redo : .undo), in: i, forward ? "Redo" : "Undo", detail: step.label) }
@@ -368,9 +368,16 @@ final class SidebarController: ObservableObject {
         recent = recent.filter { live.contains($0.key) }
     }
 
+    /// Previous or Next Tab has a tab to go to in `s`, for the Command Bar's rows.
+    func canStepRecent(back: Bool, in s: BrowserSession) -> Bool {
+        let open = Set(s.store.orderedWindows.flatMap { $0.tabs.map(\.id) })
+        var h = recent[s.socketPath] ?? TabHistory()
+        return (back ? h.back(open: open) : h.forward(open: open)) != nil
+    }
+
     /// Previous or Next Tab: the tab the browser profile of the window in
     /// front had before or after, skipping closed tabs.
-    private func stepRecent(back: Bool) {
+    func stepRecent(back: Bool) {
         guard enabled, let i = front, let f = favorites(of: i) else { return }
         let s = f.match.session
         let open = Set(s.store.orderedWindows.flatMap { $0.tabs.map(\.id) })
@@ -388,7 +395,7 @@ final class SidebarController: ObservableObject {
     /// groups), not the browser's tab order. Closed links, links in closed
     /// folders and tabs in collapsed groups are skipped, as the list skips
     /// them; the ends wrap around.
-    private func stepInSidebar(by step: Int) {
+    func stepInSidebar(by step: Int) {
         guard enabled, let i = front, !i.hidden, let f = favorites(of: i), let w = f.match.window else { return }
         let m = f.match
         let loose = w.tabs.filter { !m.links.claimed.contains($0.id) }
