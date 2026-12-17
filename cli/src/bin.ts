@@ -219,18 +219,6 @@ const settings = Cli.create('settings', { description: "betterlink's own setting
     run: (c) => core('settings.set', { showLog: isOn(c.options.showLog) }),
   })
 
-const folder = Cli.create('folder', { description: 'The folder holding rules.json and config.ts' })
-  .command('get', { description: 'Show the settings folder', run: () => core('folder.get') })
-  .command('set', {
-    description: 'Use another settings folder (settings are copied over; the old folder is left as is)',
-    options: z.object({ path: z.string().describe('Folder to use') }),
-    run: (c) => core('folder.set', { path: c.options.path }),
-  })
-  .command('reset', {
-    description: 'Go back to the standard folder, ~/Library/Application Support/betterlink',
-    run: () => core('folder.set', { standard: true }),
-  })
-
 const config = Cli.create('config', { description: 'config.ts: optional TypeScript rules that run before Link Rules' })
   .command('path', { description: "Show config.ts's path", run: () => core('config.path') })
   .command('init', { description: 'Create a starter config.ts (never overwrites)', run: () => core('config.init') })
@@ -1099,7 +1087,6 @@ export const cli = Cli.create('betterlink', {
   .command(profiles)
   .command(browsers)
   .command(settings)
-  .command(folder)
   .command(config)
   .command(defaultBrowser)
   .command(defaultApps)

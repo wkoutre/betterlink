@@ -197,12 +197,16 @@ import BetterlinkCore
     }
 
     /// The crash record is this Mac's alone: never in the settings folder,
-    /// which can be one the person syncs (README, Settings folder), where
+    /// which could be one the person synced (an earlier version's Settings folder), where
     /// another Mac's launch would set back flags by this Mac's pids and the
     /// two would race on the file (review F2 of 1df43a3). With
     /// `BETTERLINK_HOME` (tests, development), under it, so tests stay apart.
-    @Test func theCrashRecordIsThisMacsAndNeverInTheSettingsFolder() {
-        let synced = URL(fileURLWithPath: "/Users/someone/Dropbox/betterlink", isDirectory: true)
+    @Test func theCrashRecordIsThisMacsAndNeverInTheSettingsFolder() throws {
+        // A settings folder chosen in an earlier version, holding settings
+        // (SettingsFolder.resolve only uses one that does).
+        let synced = FileManager.default.temporaryDirectory.appendingPathComponent("bl-dropbox-\(UUID().uuidString)/betterlink", isDirectory: true)
+        try FileManager.default.createDirectory(at: synced, withIntermediateDirectories: true)
+        try "{}".write(to: synced.appendingPathComponent("rules.json"), atomically: true, encoding: .utf8)
         let defaults = UserDefaults(suiteName: "enhanced-ui-journal-\(UUID().uuidString)")!
         defaults.set(synced.path, forKey: SettingsFolder.defaultsKey)
         let chosen = SettingsFolder.resolve(environment: [:], defaults: defaults).directory

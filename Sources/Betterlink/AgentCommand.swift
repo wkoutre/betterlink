@@ -7,7 +7,7 @@ import ServiceManagement
 /// envelope, `{"version":1,"ok":…}`, and exits 0 when ok, 1 otherwise.
 ///
 /// The core commands live in BetterlinkCore's `Agent`. The few that need the
-/// app itself (default browser, open at login, settings folder) are here.
+/// app itself (default browser, open at login, the menu bar icon) are here.
 /// After a change, a running betterlink is told to re-read its files; the
 /// notice carries no data, so another process can at most make it re-read.
 enum AgentCommand {
@@ -16,7 +16,6 @@ enum AgentCommand {
     static let appCommands = [
         "default-browser.get", "default-browser.set",
         "login.get", "login.set",
-        "folder.get", "folder.set",
         "menu-bar.get", "menu-bar.set",
         "updates.get", "updates.set",
         "analytics.get", "analytics.set",
@@ -298,33 +297,6 @@ enum AgentCommand {
             return setSyncSettings(input, folder: folder)
         case "sync.add", "sync.merge":
             return requestOffer(command == "sync.merge", input, folder: folder)
-        case "folder.get":
-            return AgentResponseJSON.success(["path": folder.directory.path,
-                                              "isStandard": folder.directory == SettingsFolder.defaultDirectory])
-        case "folder.set":
-            if !(ProcessInfo.processInfo.environment["BETTERLINK_HOME"] ?? "").isEmpty {
-                return AgentResponseJSON.failure("BETTERLINK_HOME is set, so the settings folder can't be changed.")
-            }
-            let target: SettingsFolder
-            if let path = input["path"] as? String, !path.isEmpty {
-                target = SettingsFolder(directory: URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true))
-            } else if let n = input["standard"] as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID(), n.boolValue {
-                target = SettingsFolder(directory: SettingsFolder.defaultDirectory)
-            } else {
-                return AgentResponseJSON.failure("Give path (a folder) or standard: true.")
-            }
-            do {
-                try folder.copySettings(to: target)
-                if target.directory == SettingsFolder.defaultDirectory {
-                    UserDefaults.standard.removeObject(forKey: SettingsFolder.defaultsKey)
-                } else {
-                    UserDefaults.standard.set(target.directory.path, forKey: SettingsFolder.defaultsKey)
-                }
-                UserDefaults.standard.synchronize()  // the running app reads it as soon as it is notified
-                return AgentResponseJSON.success(["path": target.directory.path])
-            } catch {
-                return AgentResponseJSON.failure("Didn't switch folders: \(error)")
-            }
         default:
             return AgentResponseJSON.failure("Unknown command \(command).")
         }

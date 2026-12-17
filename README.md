@@ -88,7 +88,7 @@ The Link Rules page lists the profiles that have rules. Click one to see and edi
 
 A rule can name more than one profile, in order: "Open domains matching example.com in Dia Primary, or in Brave Primary". The **+** beside a rule's profile in **Edit Rules** adds another. Each Mac opens the link in the first of the rule's profiles it has (the profile is listed and its browser is installed), so one rule synced to a Mac with Dia and a Mac with only Brave does the right thing on both. A rule is listed under the profile it uses on this Mac, with a note naming the others. Add the profiles a Mac doesn't have from a Mac that does: each Mac can only pick its own. From the command line, `--then` adds them, repeated in order: `betterlink rules add --kind domain --pattern example.com --profile Primary --browser Dia --then Brave:Primary`, and `betterlink rules update <id> --then none` removes them. `rules list` gives each rule its `backups` and `opensIn`, the profile it uses here. A rule (or modifier key) that names no profile this Mac has, synced from a Mac with another browser, is passed over here, so the next matching rule gets the link; Link Rules keeps such rules under **Rules for Other Macs**, and `rules list --all` lists them with `appliesHere: false`.
 
-Rules and profiles are stored in `rules.json` in betterlink's settings folder, readable only by you.
+Rules and profiles are stored in `rules.json` in betterlink's settings folder (`~/Library/Application Support/betterlink`), readable only by you.
 
 ## Modifier keys
 
@@ -115,11 +115,13 @@ The **Default Apps** page, or `betterlink default-apps`, picks the app macOS ope
 - **Remove** stops keeping a choice and leaves the app as it is. **Remove and Restore** also puts back the app the type opened in before betterlink first changed it on that Mac (`default-apps remove --restore`).
 - http and https stay betterlink's (it is the default browser); use Link Rules to pick browsers. With `BETTERLINK_HOME` set, betterlink doesn't change this Mac's real defaults unless `BETTERLINK_DEFAULT_APPS=live` is set too.
 
-## Settings folder
+## Where settings live
 
-By default, betterlink keeps `rules.json` and `config.ts` in `~/Library/Application Support/betterlink`, the standard place for a Mac app's files. Under **Sync › Settings folder** you can pick another one, for example a folder you sync or back up; betterlink copies your settings there and leaves the old folder untouched. For development and tests, the `BETTERLINK_HOME` environment variable overrides the folder.
+Each Mac keeps its settings in `~/Library/Application Support/betterlink`, the standard place for a Mac app's files: `rules.json` (Link Rules, modifier keys, profiles, the fallback, default apps, the Log switch), `sidebar.json` (Sidebar Profiles, Favorites, folders) and `config.ts`. There is nothing to choose here. To share them between Macs, or keep a copy in the cloud, pick a **Sync** folder: the same folder on every Mac, which any number of Macs can use at once (see [Sync](docs/sync.md)). For development and tests, the `BETTERLINK_HOME` environment variable overrides the folder.
 
-A synced settings folder shares everything in `rules.json` across your Macs: the Link Rules, the modifier keys, the profiles, the fallback profile and the Log switch. If the fallback names a browser a Mac doesn't have, that Mac opens unmatched links in the Default profile of the first Chromium browser it has installed, trying them in this order: Brave, Brave Nightly, Chrome, Chrome Beta, Chrome Canary, Chromium, Edge, Dia, Comet, then the rest of the Chromium row in [Browsers](#browsers); or in Safari if it has none. Run 0.2 or later on every Mac that shares the folder: an older betterlink drops the fallback and the Log switch when it saves. Likewise, a betterlink without modifier keys drops them when it saves, and one without default apps drops those.
+Earlier versions had a **Sync › Settings folder** setting that could move these files somewhere else, such as a cloud drive folder. A Mac that had moved them brings them back to the standard folder the first time a newer betterlink starts, with its sync history; whatever they replace there is kept in a dated "Earlier settings" folder beside them, the folder that was chosen is left as it was, and the Log says what happened. If that folder isn't there yet or is empty (its cloud drive isn't running), betterlink never writes to it: that Mac runs on its earlier copy in the standard folder with Sync paused, says so, and tries again at the next launch.
+
+If a synced fallback names a browser a Mac doesn't have, that Mac opens unmatched links in the Default profile of the first Chromium browser it has installed, trying them in this order: Brave, Brave Nightly, Chrome, Chrome Beta, Chrome Canary, Chromium, Edge, Dia, Comet, then the rest of the Chromium row in [Browsers](#browsers); or in Safari if it has none.
 
 ## config.ts (optional)
 
@@ -173,7 +175,7 @@ A license is $20 a year or $59 once, sold through Polar. Paste the key on the Ge
 ## Accepted risks
 
 1. **Another app can reroute your links.** Any program running as you can edit `config.ts` or `rules.json`. betterlink refuses either file if someone else owns it, or if other users can write to it or to its folder. It does not defend against malware already running as you.
-   It doesn't lend that program its own permissions, though. The `betterlink` command runs with the permissions of whatever started it (your terminal, a script, an agent), and it refuses to start the way an app is started (`open -a betterlink.app --args agent …`), where it would run with betterlink's own Full Disk Access. Switching settings folders links a symlinked `rules.json` or `config.ts` into the new folder instead of copying what it points to.
+   It doesn't lend that program its own permissions, though. The `betterlink` command runs with the permissions of whatever started it (your terminal, a script, an agent), and it refuses to start the way an app is started (`open -a betterlink.app --args agent …`), where it would run with betterlink's own Full Disk Access. Bringing back a settings folder chosen in an earlier version links a symlinked `rules.json` or `config.ts` into the standard folder instead of copying what it points to.
 2. **betterlink sees every link you open.** It keeps them in memory only and never sends one anywhere. Its only network requests are the update check (see Updates), unless turned off the daily anonymous usage note (see Anonymous usage stats), and, once you enter a Pro license key, Polar's license check (see betterlink Pro). None of them carries a link or a setting.
 3. **A build from source isn't notarized.** Releases are signed and notarized. `make build` and `make install` sign a local build with a Developer ID Application certificate when your keychain has one, and macOS then keeps its permissions (such as Full Disk Access and Accessibility) across rebuilds. If that certificate is betterlink's own (team JJDAHS4TUV), macOS can't tell the build from the release, so the two share those permissions. Without a certificate the build is ad-hoc signed, and macOS forgets its permissions each time you rebuild.
 4. **Lookalike domains open in the fallback profile.** For example `exаmple.com` with a Cyrillic а. betterlink doesn't try to detect them.
@@ -187,7 +189,6 @@ betterlink includes a `betterlink` command for people and coding agents (Claude 
 - the fallback;
 - profiles;
 - config.ts;
-- the settings folder;
 - the Log switch;
 - Open at login;
 - the menu bar icon;
