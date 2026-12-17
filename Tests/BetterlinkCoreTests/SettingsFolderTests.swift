@@ -13,8 +13,12 @@ import Testing
         let defaults = try #require(UserDefaults(suiteName: "bl-test-\(UUID().uuidString)"))
         #expect(SettingsFolder.resolve(environment: [:], defaults: defaults).directory == SettingsFolder.defaultDirectory)
         #expect(SettingsFolder.defaultDirectory.path.hasSuffix("Library/Application Support/betterlink"))
-        defaults.set("/tmp/chosen", forKey: SettingsFolder.defaultsKey)
-        #expect(SettingsFolder.resolve(environment: [:], defaults: defaults).directory.path == "/tmp/chosen")
+        let chosen = try temp()
+        defaults.set(chosen.path, forKey: SettingsFolder.defaultsKey)
+        // Only a folder that holds settings is used (see aMissingOrEmptyFolderWaitsOnTheStandardFolder).
+        #expect(SettingsFolder.resolve(environment: [:], defaults: defaults).directory == SettingsFolder.defaultDirectory)
+        try "{}".write(to: chosen.appendingPathComponent("rules.json"), atomically: true, encoding: .utf8)
+        #expect(SettingsFolder.resolve(environment: [:], defaults: defaults).directory.path == chosen.path)
         #expect(SettingsFolder.resolve(environment: ["BETTERLINK_HOME": "/tmp/env"], defaults: defaults).directory.path == "/tmp/env")
     }
 
@@ -151,20 +155,45 @@ import Testing
 
     /// Google Drive not running yet at login: the folder isn't there, or is
     /// there empty. Nothing changes, the choice stays, the next launch retries.
-    @Test func aMissingOrEmptyFolderWaits() throws {
+    /// Meanwhile everything uses the standard folder and never the chosen one:
+    /// live test, PR 257, the app created the missing folder, saved empty
+    /// settings there, and the next launch brought those back over the real ones.
+    @Test func aMissingOrEmptyFolderWaitsOnTheStandardFolder() throws {
         let standard = SettingsFolder(directory: try temp())
         try write("mine", standard, "rules.json")
         let gone = try temp().appendingPathComponent("not-there", isDirectory: true)
         let empty = try temp()
         for folder in [gone, empty] {
             let d = try defaults(choosing: folder)
-            guard case .notYet = SettingsHome.bringBack(defaults: d, environment: [:], standard: standard, device: "me") else {
-                Issue.record("moved from \(folder.path)"); continue
+            guard case .waiting = SettingsHome.bringBack(defaults: d, environment: [:], standard: standard, device: "me") else {
+                Issue.record("didn't wait for \(folder.path)"); continue
             }
             #expect(d.string(forKey: SettingsFolder.defaultsKey) == folder.path)
+            #expect(SettingsHome.waiting(defaults: d, environment: [:]))
+            #expect(!SettingsHome.waiting(defaults: d, environment: ["BETTERLINK_HOME": "/tmp/x"]))
+            // Nothing reads or writes the chosen folder while it waits.
+            #expect(SettingsFolder.resolve(environment: [:], defaults: d).directory == SettingsFolder.defaultDirectory)
         }
+        #expect(!FileManager.default.fileExists(atPath: gone.path))
         #expect(read(standard, "rules.json") == "mine")
         #expect(try FileManager.default.contentsOfDirectory(atPath: standard.directory.path) == ["rules.json"])
+    }
+
+    /// Drive comes back: the folder is ready, so it is used again and the
+    /// next launch brings it back.
+    @Test func aWaitingFolderComesBackOnceItIsReady() throws {
+        let chosen = SettingsFolder(directory: try temp()), standard = SettingsFolder(directory: try temp())
+        let d = try defaults(choosing: chosen.directory)
+        guard case .waiting = SettingsHome.bringBack(defaults: d, environment: [:], standard: standard, device: "me") else {
+            Issue.record("didn't wait"); return
+        }
+        try write("real rules", chosen, "rules.json")
+        #expect(!SettingsHome.waiting(defaults: d, environment: [:]))
+        #expect(SettingsFolder.resolve(environment: [:], defaults: d).directory.path == chosen.directory.path)
+        guard case .moved = SettingsHome.bringBack(defaults: d, environment: [:], standard: standard, device: "me") else {
+            Issue.record("not moved"); return
+        }
+        #expect(read(standard, "rules.json") == "real rules")
     }
 
     @Test func refusesAnUnsafeFileAndChangesNothing() throws {

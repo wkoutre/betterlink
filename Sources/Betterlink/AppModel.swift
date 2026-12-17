@@ -625,7 +625,7 @@ final class AppModel: ObservableObject {
     func startConfig(resourceDirectory: URL) {
         defer { SyncController.shared.attach(settings: paths, note: { [weak self] in self?.note($0) }) }
         if let words = SettingsHome.describe(Self.settingsMove) {
-            if case .notYet = Self.settingsMove { fail(words) } else { note(words) }
+            if case .moved = Self.settingsMove { note(words) } else { fail(words) }
         }
         if paths.directory == SettingsFolder.defaultDirectory {
             do {

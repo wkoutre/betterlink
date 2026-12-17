@@ -217,6 +217,12 @@ final class SyncController: ObservableObject {
         }
         refreshNotes()
         guard let folder, let settings else { status = "Off"; held = nil; return }
+        // A settings folder chosen before isn't back yet (SettingsHome), so
+        // this Mac runs on an older copy: never send that to the other Macs.
+        if SettingsHome.waiting() {
+            status = "Paused: your settings are still in the settings folder you chose earlier, which isn't there yet. Quit and open betterlink once it is."
+            return
+        }
         guard FileManager.default.fileExists(atPath: folder.path) else {
             status = "Paused: the sync folder isn't there (\(folder.lastPathComponent)). It resumes when it is back."
             // Check again later: the cloud app may still be starting.

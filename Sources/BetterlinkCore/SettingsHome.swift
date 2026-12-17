@@ -31,9 +31,13 @@ public enum SettingsHome {
     public enum Outcome: Equatable, Sendable {
         /// No folder was chosen (or BETTERLINK_HOME picks one): nothing to do.
         case nothingChosen
-        /// The chosen folder can't be read now (its cloud drive isn't up, or
-        /// FileSafety refuses something in it). It stays in use, as before,
-        /// and the next launch tries again; nothing was changed.
+        /// The chosen folder isn't there or holds no settings (its cloud
+        /// drive isn't up yet). The choice is kept and the next launch tries
+        /// again; meanwhile everything uses the standard folder, never the
+        /// chosen one (`SettingsFolder.resolve`), and Sync waits (`waiting`).
+        case waiting(String)
+        /// FileSafety refuses something in the chosen folder. It stays in
+        /// use, as before, and the next launch tries again; nothing changed.
         case notYet(String)
         case moved(Moved)
     }
@@ -57,6 +61,8 @@ public enum SettingsHome {
             let moved = try move(from: chosen, to: standard, device: device, now: now)
             defaults.removeObject(forKey: SettingsFolder.defaultsKey)
             return .moved(moved)
+        } catch let NotYet.waiting(why) {
+            return .waiting(why)
         } catch let NotYet.because(why) {
             return .notYet(why)
         } catch {
@@ -64,13 +70,13 @@ public enum SettingsHome {
         }
     }
 
-    private enum NotYet: Error { case because(String) }
+    private enum NotYet: Error { case waiting(String), because(String) }
 
     private static func move(from chosen: SettingsFolder, to standard: SettingsFolder, device: String?, now: Date) throws -> Moved {
         let fm = FileManager.default
         var isDirectory: ObjCBool = false
         guard fm.fileExists(atPath: chosen.directory.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            throw NotYet.because("\(chosen.directory.path) isn't there (is its cloud drive running?)")
+            throw NotYet.waiting("\(chosen.directory.path) isn't there (is its cloud drive running?)")
         }
         if let problem = FileSafety.folderProblem(chosen.directory) { throw NotYet.because(problem) }
         // A folder with neither file is one a cloud drive hasn't filled in
@@ -78,7 +84,7 @@ public enum SettingsHome {
         // put this Mac's settings aside for nothing.
         guard fm.fileExists(atPath: chosen.rulesFile.path)
                 || fm.fileExists(atPath: chosen.directory.appendingPathComponent("sidebar.json").path) else {
-            throw NotYet.because("\(chosen.directory.path) has no rules.json or sidebar.json in it yet")
+            throw NotYet.waiting("\(chosen.directory.path) has no rules.json or sidebar.json in it yet")
         }
 
         // What comes back: the settings files, config.ts's .bak copies, and
@@ -164,6 +170,19 @@ public enum SettingsHome {
         return Moved(from: chosen.directory, files: bring, earlier: earlier, notesLeftBehind: notesLeftBehind)
     }
 
+    /// A folder chosen before is still named but not ready, so this Mac
+    /// runs on the standard folder's older copy until it comes back: Sync
+    /// waits meanwhile, so that copy is never sent to the other Macs.
+    public static func waiting(defaults: UserDefaults = .standard,
+                               environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        if let home = environment["BETTERLINK_HOME"], !home.isEmpty { return false }
+        guard let path = defaults.string(forKey: SettingsFolder.defaultsKey), !path.isEmpty else { return false }
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
+        if url.resolvingSymlinksInPath().standardizedFileURL.path
+            == SettingsFolder.defaultDirectory.resolvingSymlinksInPath().standardizedFileURL.path { return false }
+        return !SettingsFolder.isReady(url)
+    }
+
     private static func isLink(_ url: URL) -> Bool {
         (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) != nil
     }
@@ -181,6 +200,10 @@ public enum SettingsHome {
         switch outcome {
         case .nothingChosen:
             return nil
+        case .waiting(let why):
+            return "betterlink now keeps settings in one place on each Mac and shares them through Sync. "
+                + "It couldn't bring them back from the settings folder you chose yet: \(why). Until it can, this Mac uses its earlier copy in \(SettingsFolder.defaultDirectory.path) and Sync waits; "
+                + "quit and open betterlink once that folder is back. Nothing was changed."
         case .notYet(let why):
             return "betterlink now keeps settings in one place on each Mac and shares them through Sync. "
                 + "It couldn't bring them back from the settings folder you chose yet, so it keeps using that folder for now: \(why). It tries again at the next launch."

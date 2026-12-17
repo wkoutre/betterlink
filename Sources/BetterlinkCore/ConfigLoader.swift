@@ -27,10 +27,24 @@ public struct SettingsFolder: Equatable, Sendable {
         if let home = environment["BETTERLINK_HOME"], !home.isEmpty {
             return SettingsFolder(directory: URL(fileURLWithPath: (home as NSString).expandingTildeInPath, isDirectory: true))
         }
-        if let chosen = defaults.string(forKey: defaultsKey), !chosen.isEmpty {
+        // A chosen folder that isn't ready (its cloud drive isn't up, or it
+        // is empty) is never used: anything betterlink saved there would
+        // create it and fill it with empty settings, which the next launch
+        // would then bring back over the real ones (live test, PR 257).
+        if let chosen = defaults.string(forKey: defaultsKey), !chosen.isEmpty,
+           isReady(URL(fileURLWithPath: chosen, isDirectory: true)) {
             return SettingsFolder(directory: URL(fileURLWithPath: chosen, isDirectory: true))
         }
         return SettingsFolder(directory: defaultDirectory)
+    }
+
+    /// A folder that holds settings: it is there, with rules.json or sidebar.json in it.
+    public static func isReady(_ directory: URL) -> Bool {
+        let fm = FileManager.default
+        var isDirectory: ObjCBool = false
+        guard fm.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue else { return false }
+        return fm.fileExists(atPath: directory.appendingPathComponent("rules.json").path)
+            || fm.fileExists(atPath: directory.appendingPathComponent("sidebar.json").path)
     }
 
     /// Before 0.2, config.ts lived in ~/.config/betterlink. Copies it here once
