@@ -114,14 +114,19 @@ final class BrowserWatcher {
     private var kinds = WindowKinds()
     /// The next look at each window not known yet, by window number.
     private var looks: [CGWindowID: DispatchWorkItem] = [:]
+    /// Which window has the focus, and which window with a sidebar last had
+    /// it (`BrowserFocus.State`). Every change is told to the tracker.
+    private var focus = BrowserFocus.State()
     /// The window with a sidebar that last had the browser's focus, whether
     /// or not the browser is in front.
-    private(set) var focused: TrackedWindow?
+    var focused: TrackedWindow? { focus.shown.flatMap(window(id:)) }
     /// The followed window that has the browser's focus now: nil while a
     /// standard window that isn't followed has it (a palette, an app window).
     /// The browser then says its popup has the focus, and the window that
     /// last had it must not pass for the one meant.
-    private(set) var hasFocus: TrackedWindow?
+    var hasFocus: TrackedWindow? { focus.has.flatMap(window(id:)) }
+
+    private func window(id: Int) -> TrackedWindow? { windows.first { $0.id == id } }
     /// The windows awaiting the browser's word, by window number: since when,
     /// and the end of the wait.
     private var awaited: [CGWindowID: (since: CFTimeInterval, end: DispatchWorkItem)] = [:]
@@ -205,8 +210,7 @@ final class BrowserWatcher {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         }
         observer = nil
-        focused = nil
-        hasFocus = nil
+        focus = .init()
         for w in windows { w.settleWork?.cancel() }
         windows = []
         looks.values.forEach { $0.cancel() }
@@ -318,8 +322,14 @@ final class BrowserWatcher {
         guard w.awaitsWord else { return }
         w.awaitsWord = false
         awaited.removeValue(forKey: w.number)?.end.cancel()
-        if hasFocus === w { focused = w }
+        let inFront = focus.gotSidebar(w.id)
         tracker.onKnown?(w)
+        // It had the focus while it waited: it is the one in front now, so
+        // the sidebar's shortcuts come on for it.
+        if inFront {
+            DragTrace.log("focus: window \(w.number) of \(bundleId), which has it, got its sidebar")
+            tracker.focusChanged()
+        }
         tracker.scheduleSettle(w)
     }
 
@@ -431,7 +441,12 @@ final class BrowserWatcher {
                     return
                 }
                 self.take([n: r])
+                let followed = self.tracked(win) != nil
                 self.judge(win, n)
+                // Followed only now, after the focus was last read (at launch
+                // a window is still unknown then): whether it has the focus
+                // is read again, else it waited for the next focus move.
+                if !followed, self.tracked(win) != nil { self.updateFocus() }
             }
         }
         looks[n] = work
@@ -467,8 +482,7 @@ final class BrowserWatcher {
         guard windows.contains(where: { $0 === w }) else { return }
         w.settleWork?.cancel()
         windows.removeAll { $0 === w }
-        if focused === w { focused = nil }
-        if hasFocus === w { hasFocus = nil }
+        focus.removed(w.id)
         awaited.removeValue(forKey: w.number)?.end.cancel()
         if closed { kinds.forget(w.number) }
         tracker.removed(w, closed: closed)
@@ -556,17 +570,14 @@ final class BrowserWatcher {
         }
         let has: TrackedWindow?
         switch BrowserFocus.answer(focused: reads[0], main: reads[1]) {
-        case .followed(let id): has = windows.first { $0.id == id }
+        case .followed(let id): has = window(id: id)
         case .elsewhere: has = nil
         // A popup or panel can have the focus with no main window reported:
         // the last one keeps it.
         case .kept: has = focused
         }
-        let now = has.flatMap { w in reads.contains { $0?.followed == w.id } ? w : nil }
-        let shown = now.flatMap { $0.awaitsWord ? nil : $0 }
-        guard has !== hasFocus || (shown != nil && shown !== focused) else { return }
-        hasFocus = has
-        if let shown { focused = shown }
+        let named = has.map { w in reads.contains { $0?.followed == w.id } } ?? false
+        guard focus.moved(to: has?.id, sidebar: named && has?.awaitsWord == false) else { return }
         DragTrace.log(has.map { "focus: macOS says window \($0.number) of \(bundleId) has it" }
                       ?? "focus: macOS says a window of \(bundleId) that isn't followed has it")
         tracker.focusChanged()

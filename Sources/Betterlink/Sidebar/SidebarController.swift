@@ -315,9 +315,13 @@ final class SidebarController: ObservableObject {
     /// app, so it never takes the keys from another app, betterlink's own
     /// shortcut setting included (review F2).
     private func updateHotKey() {
-        hotKey.setRegistered(enabled && front != nil)
+        let on = enabled && front != nil
+        if on != hotKey.isRegistered {
+            DragTrace.log("hot keys: \(on ? "on" : "off"), front window \(tracker.frontWindow.map { "\($0.number)" } ?? "none")")
+        }
+        hotKey.setRegistered(on)
         if hotKeyProblem != hotKey.problem { hotKeyProblem = hotKey.problem }
-        findHotKey.setRegistered(enabled && front != nil)
+        findHotKey.setRegistered(on)
         if findHotKeyProblem != findHotKey.problem { findHotKeyProblem = findHotKey.problem }
         updateFavoriteKeys()
         updatePickedKeys()
@@ -706,11 +710,12 @@ final class SidebarController: ObservableObject {
         arrange()
     }
 
-    /// A window that waited for the browser's word is a browser window.
+    /// A window that waited for the browser's word is a browser window. If
+    /// it has the focus, the watcher says so next (`focusChanged`), which
+    /// takes over its tabs and turns the shortcuts on.
     private func known(_ w: TrackedWindow) {
         awaiting[w.id] = nil
         added(w)
-        takeOverFront()
     }
 
     /// `closed`: the window is gone; else only no longer followed, and it gets
