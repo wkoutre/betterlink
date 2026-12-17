@@ -441,7 +441,12 @@ final class BrowserWatcher {
                     return
                 }
                 self.take([n: r])
+                let followed = self.tracked(win) != nil
                 self.judge(win, n)
+                // Followed only now, after the focus was last read (at launch
+                // a window is still unknown then): whether it has the focus
+                // is read again, else it waited for the next focus move.
+                if !followed, self.tracked(win) != nil { self.updateFocus() }
             }
         }
         looks[n] = work

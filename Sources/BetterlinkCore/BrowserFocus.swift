@@ -65,7 +65,10 @@ extension BrowserFocus {
     /// sidebar yet. It becomes the one with the sidebar when the word comes,
     /// not only on the next focus move: before, nothing said so, and every
     /// sidebar shortcut stayed off after betterlink started with Dia open
-    /// until another window took the focus (MAC-MINI-16, 2026-12-17).
+    /// until another window took the focus (MAC-MINI-16, 2026-12-17). The
+    /// watcher also reads the focus again when a later look at a window
+    /// starts following it, since at launch the window is still unknown when
+    /// the focus is first read.
     public struct State: Equatable, Sendable {
         /// The followed window that has the browser's focus now.
         public private(set) var has: Int?
