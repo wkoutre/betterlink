@@ -76,7 +76,7 @@ struct CommandBarTests {
         c.sidebarShown = true
         c.sendTo = ["Work (Google Chrome)"]
         #expect(CommandBar.actions(c).map(\.id) == ["tab.copyCleanLink", "tab.copyLink", "tab.copyMarkdown", "tab.favorite", "tab.mute",
-                                                    "tab.newWindow", "tab.send.0", "tab.close", "sidebar.hide",
+                                                    "tab.newWindow", "tab.send.0", "tab.close", "sidebar.hide", "tab.above", "tab.below",
                                                     "bar.clearLearned", "bar.shortcut"])
         c.muted = true
         #expect(CommandBar.actions(c).contains { $0.id == "tab.unmute" && $0.title == "Unmute Tab" })

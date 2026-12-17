@@ -99,8 +99,10 @@ public struct ShortcutToast: Equatable, Sendable {
         self.keys = keys
     }
 
-    /// For VoiceOver: "Clean link copied, ⌘C".
+    /// For VoiceOver: "Clean link copied, ⌘C"; without keys (a Command Bar
+    /// pick of an action with no shortcut), what happened alone.
     public var spoken: String {
-        [title, detail].compactMap { $0 }.joined(separator: ": ") + ", " + keys
+        let said = [title, detail].compactMap { $0 }.joined(separator: ": ")
+        return keys.isEmpty ? said : said + ", " + keys
     }
 }

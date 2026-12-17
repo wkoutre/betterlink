@@ -3154,13 +3154,18 @@ struct ShortcutToastOverlay: View {
                     }
                 }
             }
-            Text(t.keys)
-                .font(DS.TextStyle.caption).monospaced()
-                .foregroundStyle(pal.textSecondary)
-                .padding(.horizontal, DS.Space.space1)
-                .padding(.vertical, 1)
-                .background(RoundedRectangle(cornerRadius: DS.Radius.radiusSm, style: .continuous).fill(pal.hover))
-                .fixedSize()
+            if !t.keys.isEmpty {
+                Text(t.keys)
+                    .font(DS.TextStyle.caption).monospaced()
+                    .foregroundStyle(pal.textSecondary)
+                    .padding(.horizontal, DS.Space.space1)
+                    .padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: DS.Radius.radiusSm, style: .continuous).fill(pal.hover))
+                    .fixedSize()
+            } else if compact {
+                // Picked in the Command Bar with no keys: the icons-only column still says it worked.
+                Image(systemName: "checkmark").font(DS.TextStyle.caption).foregroundStyle(pal.textSecondary)
+            }
         }
         .padding(.horizontal, compact ? DS.Space.space1 : DS.Space.space3)
         .padding(.vertical, DS.Space.space2)

@@ -75,6 +75,41 @@ struct CommandBarShortcutsTests {
         #expect(k.favorites[1] == ctrlOptD)
     }
 
+    /// Undo, Redo, Previous and Next Tab, Tab Above and Below are rows of
+    /// their own, offered only where they can act, and show their keys.
+    @Test func theSidebarsOwnShortcutsAreRowsWithTheirKeys() {
+        var c = CommandBar.Context()
+        c.hasTab = true
+        c.sidebarOn = true
+        let none = CommandBar.actions(c).map(\.id)
+        for id in ["sidebar.undo", "sidebar.redo", "tab.recentBack", "tab.recentForward", "tab.above", "tab.below"] {
+            #expect(!none.contains(id))
+        }
+        c.undo = "Add to Favorites"
+        c.redo = "Remove Mail"
+        c.recentBack = true
+        c.recentForward = true
+        c.sidebarShown = true
+        let rows = CommandBar.actions(c)
+        #expect(rows.map(\.id).suffix(9) == ["sidebar.hide", "sidebar.undo", "sidebar.redo", "tab.recentBack", "tab.recentForward",
+                                              "tab.above", "tab.below", "bar.clearLearned", "bar.shortcut"])
+        // The row says what Undo would take back.
+        #expect(rows.first { $0.id == "sidebar.undo" }?.detail == "Add to Favorites")
+        // A hidden sidebar's list isn't on screen: no Tab Above or Below.
+        c.sidebarShown = false
+        #expect(!CommandBar.actions(c).contains { $0.id == "tab.above" || $0.id == "tab.below" })
+
+        let keys = working(picked: [.undo: PickedShortcut.undo.standard!, .recentBack: cmdShiftC, .tabBelow: ctrlOptD])
+        func key(_ id: String) -> String? { CommandBar.shortcut(for: E(id: id, kind: .action, title: id), keys)?.display }
+        #expect(key("sidebar.undo") == "⌃⌥Z")
+        #expect(key("tab.recentBack") == "⇧⌘C")
+        #expect(key("tab.below") == "⌃⌥D")
+        // Nothing picked: nothing shown.
+        #expect(key("sidebar.redo") == nil)
+        #expect(key("tab.recentForward") == nil)
+        #expect(key("tab.above") == nil)
+    }
+
     @Test func capsSplitModifiersFromTheKey() {
         #expect(Shortcut(keyCode: 6, modifiers: Shortcut.control | Shortcut.option | Shortcut.shift, key: "Z").caps == ["⌃", "⌥", "⇧", "Z"])
         #expect(Shortcut(keyCode: 49, modifiers: Shortcut.command, key: "Space").caps == ["⌘", "Space"])

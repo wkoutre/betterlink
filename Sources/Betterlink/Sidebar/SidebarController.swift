@@ -329,10 +329,11 @@ final class SidebarController: ObservableObject {
 
     /// The Undo and Redo shortcuts: the sidebar's last step, taken back or
     /// done again, as ⌘Z does in the sidebar. A beep when there is nothing.
-    private func undo(forward: Bool) {
+    /// `fromBar`: picked in the Command Bar, whose note shows also without keys.
+    func undo(forward: Bool, fromBar: Bool = false) {
         let done = SidebarLibraryModel.shared.turn(forward: forward)
         guard let step = done.step, done.problem == nil else { NSSound.beep(); return }
-        if let i = front { tell(ShortcutToasts.kind(forward ? .redo : .undo), in: i, forward ? "Redo" : "Undo", detail: step.label) }
+        if let i = front { tell(ShortcutToasts.kind(forward ? .redo : .undo), in: i, forward ? "Redo" : "Undo", detail: step.label, fromBar: fromBar) }
     }
 
     /// The picked shortcuts: each registered while an attached browser is in
@@ -368,9 +369,16 @@ final class SidebarController: ObservableObject {
         recent = recent.filter { live.contains($0.key) }
     }
 
+    /// Previous or Next Tab has a tab to go to in `s`, for the Command Bar's rows.
+    func canStepRecent(back: Bool, in s: BrowserSession) -> Bool {
+        let open = Set(s.store.orderedWindows.flatMap { $0.tabs.map(\.id) })
+        var h = recent[s.socketPath] ?? TabHistory()
+        return (back ? h.back(open: open) : h.forward(open: open)) != nil
+    }
+
     /// Previous or Next Tab: the tab the browser profile of the window in
     /// front had before or after, skipping closed tabs.
-    private func stepRecent(back: Bool) {
+    func stepRecent(back: Bool, fromBar: Bool = false) {
         guard enabled, let i = front, let f = favorites(of: i) else { return }
         let s = f.match.session
         let open = Set(s.store.orderedWindows.flatMap { $0.tabs.map(\.id) })
@@ -379,7 +387,7 @@ final class SidebarController: ObservableObject {
         recent[s.socketPath] = h
         guard let id, let tab = s.store.orderedWindows.lazy.flatMap(\.tabs).first(where: { $0.id == id }) else { return }
         TabsModel.shared.activate(tab, in: s)
-        tell(ShortcutToasts.kind(back ? .recentBack : .recentForward), in: i, back ? "Previous tab" : "Next tab", detail: i.name(of: tab) ?? i.current(tab).title)
+        tell(ShortcutToasts.kind(back ? .recentBack : .recentForward), in: i, back ? "Previous tab" : "Next tab", detail: i.name(of: tab) ?? i.current(tab).title, fromBar: fromBar)
     }
 
     /// Tab Above and Tab Below: the open tab `step` rows from the one in
@@ -388,7 +396,7 @@ final class SidebarController: ObservableObject {
     /// groups), not the browser's tab order. Closed links, links in closed
     /// folders and tabs in collapsed groups are skipped, as the list skips
     /// them; the ends wrap around.
-    private func stepInSidebar(by step: Int) {
+    func stepInSidebar(by step: Int, fromBar: Bool = false) {
         guard enabled, let i = front, !i.hidden, let f = favorites(of: i), let w = f.match.window else { return }
         let m = f.match
         let loose = w.tabs.filter { !m.links.claimed.contains($0.id) }
@@ -404,7 +412,7 @@ final class SidebarController: ObservableObject {
               let tab = m.byId[to] else { return }
         stepped = (w.id, active ?? -1, to)
         TabsModel.shared.activate(tab, in: m.session)
-        tell(ShortcutToasts.kind(step < 0 ? .tabAbove : .tabBelow), in: i, step < 0 ? "Tab above" : "Tab below", detail: i.name(of: tab) ?? i.current(tab).title)
+        tell(ShortcutToasts.kind(step < 0 ? .tabAbove : .tabBelow), in: i, step < 0 ? "Tab above" : "Tab below", detail: i.name(of: tab) ?? i.current(tab).title, fromBar: fromBar)
     }
 
     /// The tab you are on in the window in front becomes a Favorite of its
@@ -519,10 +527,12 @@ final class SidebarController: ObservableObject {
     /// pressed, the picked shortcut's unless given. True when it shows.
     @discardableResult
     private func tell(_ kind: ShortcutToasts.Kind, in i: SidebarInstance, _ title: String, detail: String? = nil,
-                      keys: Shortcut? = nil) -> Bool {
-        guard toasts.shows(kind), !i.hidden,
-              let k = keys ?? PickedShortcut.all.first(where: { $0.name == kind.name }).flatMap({ picked[$0] }) else { return false }
-        i.showToast(ShortcutToast(title: title, detail: detail, keys: k.display), at: toasts.position)
+                      keys: Shortcut? = nil, fromBar: Bool = false) -> Bool {
+        let k = keys ?? PickedShortcut.all.first(where: { $0.name == kind.name }).flatMap({ picked[$0] })
+        // A key press always has keys; a Command Bar pick of an action with
+        // no shortcut set says what it did without them.
+        guard toasts.shows(kind), !i.hidden, k != nil || fromBar else { return false }
+        i.showToast(ShortcutToast(title: title, detail: detail, keys: k?.display ?? ""), at: toasts.position)
         return true
     }
 
