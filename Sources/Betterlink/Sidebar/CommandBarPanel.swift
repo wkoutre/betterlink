@@ -476,18 +476,18 @@ final class CommandBarPanel {
             close()
             if let i = p.instance { SidebarController.shared.toggle(i) }
             return
-        // What their shortcuts do, with the same note in the sidebar.
+        // What their shortcuts do, with the same note in the sidebar (no keys on it when none is set).
         case "sidebar.undo", "sidebar.redo":
             close()
-            SidebarController.shared.undo(forward: id == "sidebar.redo")
+            SidebarController.shared.undo(forward: id == "sidebar.redo", fromBar: true)
             return
         case "tab.recentBack", "tab.recentForward":
             close()
-            SidebarController.shared.stepRecent(back: id == "tab.recentBack")
+            SidebarController.shared.stepRecent(back: id == "tab.recentBack", fromBar: true)
             return
         case "tab.above", "tab.below":
             close()
-            SidebarController.shared.stepInSidebar(by: id == "tab.above" ? -1 : 1)
+            SidebarController.shared.stepInSidebar(by: id == "tab.above" ? -1 : 1, fromBar: true)
             return
         default:
             if id.hasPrefix("tab.send."), let n = Int(id.dropFirst("tab.send.".count)), let tab = p.tab {

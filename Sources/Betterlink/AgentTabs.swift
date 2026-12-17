@@ -195,8 +195,14 @@ extension AgentCommand {
         guard let id = input["id"] as? String, !id.trimmingCharacters(in: .whitespaces).isEmpty else {
             return AgentResponseJSON.failure("Give id: an action's id (bar search lists them with their ids).")
         }
-        if appOnly.contains(id) || id.hasPrefix("tab.send.") {
+        if id == "sidebar.undo" || id == "sidebar.redo" {
+            return AgentResponseJSON.failure("\(id) runs only in the Command Bar itself; betterlink sidebar \(id == "sidebar.undo" ? "undo" : "redo") does the same.")
+        }
+        if id.hasPrefix("tab.send.") {
             return AgentResponseJSON.failure("\(id) runs only in the Command Bar itself (bar show); tabs send moves a tab to another browser.")
+        }
+        if appOnly.contains(id) {
+            return AgentResponseJSON.failure("\(id) runs only in the Command Bar itself (bar show).")
         }
         if id == "bar.clearLearned" || id == "do:bar.clearLearned" {
             guard input["confirm"] as? Bool == true else { return AgentResponseJSON.failure("This forgets which results you pick for what you type. Add confirm to do it.") }

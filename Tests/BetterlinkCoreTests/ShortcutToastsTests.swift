@@ -56,5 +56,7 @@ struct ShortcutToastsTests {
         #expect(t.spoken == "Clean link copied: 2 trackers taken off, ⌘C")
         #expect(ShortcutToast(title: "Undo", detail: "", keys: "⌃⌥Z").detail == nil)
         #expect(ShortcutToast(title: "Undo", keys: "⌃⌥Z").spoken == "Undo, ⌃⌥Z")
+        // A Command Bar pick of an action with no shortcut says what happened alone.
+        #expect(ShortcutToast(title: "Tab above", detail: "Inbox", keys: "").spoken == "Tab above: Inbox")
     }
 }
