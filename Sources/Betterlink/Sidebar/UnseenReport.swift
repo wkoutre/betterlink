@@ -43,6 +43,7 @@ enum UnseenReport {
             "sessions": sessions.filter { s in windows.contains { !WindowPairing.candidates(pid: $0.pid, app: $0.app, in: [s]).isEmpty } }.map { s in
                 ["browser": s.browser, "browserPid": s.browserPid, "profile": TabsModel.profileName(of: s) ?? NSNull(),
                  "extension": s.extensionVersion ?? NSNull(), "hasSnapshot": s.store.hasSnapshot,
+                 "waitingOn": s.stall.map { ["step": $0.step, "since": $0.since] as [String: Any] } ?? NSNull(),
                  "windows": s.store.orderedWindows.map { e in
                      ["id": e.id, "focused": e.window.focused, "type": e.window.type ?? NSNull(), "frame": frame(e.window.bounds),
                       "tabs": e.tabs.count, "activeTitle": e.tabs.first(where: \.active)?.title ?? NSNull()] as [String: Any]

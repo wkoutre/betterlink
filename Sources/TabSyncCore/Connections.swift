@@ -16,10 +16,24 @@ public struct ExtensionConnections: Equatable, Sendable {
         /// only for one that can't (before 0.3) or that was loaded from
         /// another folder.
         public var needsReload: Bool
+        /// It said hello and has sent no tabs: what it waits for. Nil once
+        /// it sent them.
+        public var waiting: Waiting?
 
-        public init(name: String?, version: String?, needsReload: Bool) {
-            self.name = name; self.version = version; self.needsReload = needsReload
+        public init(name: String?, version: String?, needsReload: Bool, waiting: Waiting? = nil) {
+            self.name = name; self.version = version; self.needsReload = needsReload; self.waiting = waiting
         }
+    }
+
+    /// What a copy that said hello and sent no tabs waits for.
+    public enum Waiting: Equatable, Sendable {
+        /// Nothing it says: its first list of tabs is on its way, or it is
+        /// older than 0.7 and can't say.
+        case tabs
+        /// The browser hasn't answered this call (`BrowserSession.stall`).
+        case browser(BrowserCall)
+        /// Asked whether it is running (`Command.ping`), it didn't answer.
+        case noAnswer
     }
 
     public enum State: String, Sendable {
@@ -39,10 +53,12 @@ public struct ExtensionConnections: Equatable, Sendable {
 
     /// `sessions` are this browser's connected copies; `folderVersion` is the
     /// version in the folder browsers load the extension from.
-    public init(running: Bool, sessions: [(name: String?, version: String?)], folderVersion: String?) {
-        profiles = sessions.map { s in
+    /// `waiting`: for each session, what it waits for when it has sent no
+    /// tabs (`Profile.waiting`).
+    public init(running: Bool, sessions: [(name: String?, version: String?)], folderVersion: String?, waiting: [Waiting?] = []) {
+        profiles = sessions.enumerated().map { i, s in
             let older = s.version.flatMap { v in folderVersion.map { ExtensionCopy.compare(v, $0) == .orderedAscending } } ?? false
-            return Profile(name: s.name, version: s.version, needsReload: older)
+            return Profile(name: s.name, version: s.version, needsReload: older, waiting: i < waiting.count ? waiting[i] : nil)
         }
         .sorted { ($0.name ?? "\u{10FFFF}").localizedStandardCompare($1.name ?? "\u{10FFFF}") == .orderedAscending }
         if profiles.isEmpty { state = running ? .none : .notRunning }
@@ -73,8 +89,31 @@ public struct ExtensionConnections: Equatable, Sendable {
                     ? " Install the add-on again from the setup guide for " + which + " an older copy than betterlink's."
                     : " Reload the Tabs extension in chrome://extensions for " + which + " an older copy than betterlink's, or load the folder Show in Finder opens."
             }
+            let silent = profiles.indices.filter { profiles[$0].waiting != nil }
+            for i in silent { text += " " + Self.waitingLine(names[i], browser: browser, profiles[i].waiting!) }
             return text
         }
+    }
+
+    /// What a copy that said hello and sent no tabs waits for, as a sentence.
+    static func waitingLine(_ label: String, browser: String, _ w: Waiting) -> String {
+        switch w {
+        case .tabs:
+            return "\(label) hasn't sent its tabs yet."
+        case .browser(let call):
+            return "\(label) hasn't sent its tabs: \(browser) hasn't answered the extension's \(call.step) since "
+                + Self.clock(call.since) + "."
+        case .noAnswer:
+            return "\(label) hasn't sent its tabs and doesn't answer: \(browser) may have stopped the extension in that profile."
+        }
+    }
+
+    /// A browser-clock time (ms since 1970) as the time of day here.
+    static func clock(_ ms: Double) -> String {
+        let f = DateFormatter()
+        f.dateStyle = .short
+        f.timeStyle = .short
+        return f.string(from: Date(timeIntervalSince1970: ms / 1000))
     }
 
     /// Each profile's name and version. A profile whose name isn't found yet

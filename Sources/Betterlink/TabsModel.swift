@@ -139,7 +139,8 @@ final class TabsModel: ObservableObject {
         let mine = sessions.filter { NSRunningApplication(processIdentifier: pid_t($0.browserPid))?.bundleIdentifier == b.bundleId }
         return ExtensionConnections(running: running,
                                     sessions: mine.map { (name: $0.instance.flatMap { profiles[$0]?.name }, version: $0.extensionVersion) },
-                                    folderVersion: extensionVersion)
+                                    folderVersion: extensionVersion,
+                                    waiting: mine.map { s in s.store.hasSnapshot ? nil : s.stall.map { .browser($0) } ?? .tabs })
     }
 
     /// How often, at most, what tabs show goes on while it keeps changing

@@ -14,6 +14,13 @@ enum SidebarLook: Equatable {
     /// Connected, with the first list of tabs still on its way, or which
     /// window this is being settled (a moment).
     case connecting
+    /// A copy of the extension that could be this window's has said hello
+    /// and sent no tabs. `profile`: its browser profile's name, when known;
+    /// `stall`: the browser call it has waited on longer than the
+    /// extension's `STALL_MS` (0.7), when it said. Dia left such a sidebar
+    /// blank, its ⚙ greyed, for as long as the browser never answered
+    /// (MAC-MINI-24's "Uniswap" profile, Dec 11 to 17).
+    case waitingForTabs(profile: String?, stall: BrowserCall?)
     case notConnected
     /// A window showing a browser profile with no copy of the extension, as
     /// its title says for certain (Dia, which shows all its profiles in one
@@ -161,9 +168,15 @@ enum SidebarLook: Equatable {
             // a copy that never sends them (frozen) left every other
             // profile's sidebar waiting with its cog greyed.
             let shown = WindowPairing.titleProfile(title, app: app, names: named.compactMap { $0 })
-            return zip(candidates, named).contains { s, name in
+            let silent = zip(candidates, named).filter { s, name in
                 !s.store.hasSnapshot && (shown == nil || name == nil || name == shown)
-            } ? .connecting : .unseen
+            }
+            guard !silent.isEmpty else { return .unseen }
+            // The one the title names, else the one that has waited longest
+            // on its browser: what the sidebar says it waits for.
+            let first = silent.first { $0.1 != nil && $0.1 == shown }
+                ?? silent.filter { $0.0.stall != nil }.min { $0.0.stall!.since < $1.0.stall!.since } ?? silent[0]
+            return .waitingForTabs(profile: first.1, stall: first.0.stall)
         }
     }
 }

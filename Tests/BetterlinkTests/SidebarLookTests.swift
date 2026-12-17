@@ -79,7 +79,8 @@ import Testing
     @Test func aWindowWithNoTabsToShowSaysWhy() {
         #expect(look(.notConnected, nil) == .notConnected)
         #expect(look(.unseen, session([window(1, "Inbox")])) == .unseen)
-        #expect(look(.unseen, session([], snapshot: false)) == .connecting)
+        // A copy said hello and sent no tabs: the sidebar says it waits for them.
+        #expect(look(.unseen, session([], snapshot: false)) == .waitingForTabs(profile: nil, stall: nil))
         // Which window it is is being settled: nothing is said for that moment.
         #expect(look(.waiting, session([window(1, "Inbox")])) == .connecting)
         // The browser window closed between the pairing and now.
@@ -111,12 +112,69 @@ import Testing
         // Mac mini): Work's window is still Work's, not waiting on it.
         #expect(look("Work: Figma", [dia("primary"), dia("uniswap", snapshot: false)]) == .missingExtension(profile: "Work"))
         // Uniswap's own window waits on its copy.
-        #expect(look("Uniswap: Figma", [dia("primary"), dia("uniswap", snapshot: false)]) == .connecting)
-        // A copy whose profile isn't read yet could be Work's.
-        #expect(look("Work: Figma", [dia("primary"), dia("other", snapshot: false)]) == .connecting)
+        #expect(look("Uniswap: Figma", [dia("primary"), dia("uniswap", snapshot: false)]) == .waitingForTabs(profile: "Uniswap", stall: nil))
+        // A copy whose profile isn't read yet could be Work's: no name is guessed.
+        #expect(look("Work: Figma", [dia("primary"), dia("other", snapshot: false)]) == .waitingForTabs(profile: nil, stall: nil))
         #expect(look("Work: Figma", [dia("primary"), dia("other")]) == .unseen)
         // No title yet: nothing to go by.
         #expect(look("", [dia("primary")]) == .unseen)
+    }
+
+    /// Nick, 2026-12-17 (macOS 27, Dia): the Tabs extension installed in his
+    /// UTILITY profile said hello and never sent its tabs, and the sidebar
+    /// showed a blank "Sidebar" with the ⚙ greyed. MAC-MINI-24's "Uniswap"
+    /// copy did the same since Dec 11: Dia never answered its snapshot. The
+    /// sidebar says which profile it waits for, and the browser call the
+    /// copy says Dia hasn't answered (extension 0.7, `stalled`).
+    @Test func aCopyThatSentNoTabsSaysWhatItWaitsFor() {
+        func dia(_ instance: String, snapshot: Bool = true, stalled: String? = nil) -> BrowserSession {
+            var s = session([window(1, "Inbox")], snapshot: snapshot)
+            s.socketPath = "/\(instance)"
+            s.browser = "Dia"
+            s.instance = instance
+            if let stalled {
+                var m = Inbound(type: "stalled")
+                m.step = stalled
+                m.since = 1_000
+                s.note(m)
+            }
+            return s
+        }
+        let names = ["primary": SidebarLook.Profile(ref: ProfileRef(browser: "company.thebrowser.dia", directory: "Default"), name: "Primary"),
+                     "utility": SidebarLook.Profile(ref: ProfileRef(browser: "company.thebrowser.dia", directory: "Profile 3"), name: "UTILITY")]
+        func look(_ title: String, _ sessions: [BrowserSession]) -> SidebarLook {
+            .make(.unseen, pid: 7, app: "Dia", title: title, sessions: sessions, profiles: names, ledger: HoldLedger())
+        }
+        let stall = BrowserCall(step: "windows.getAll", since: 1_000)
+        #expect(look("UTILITY: ESPN", [dia("primary"), dia("utility", snapshot: false, stalled: "windows.getAll")])
+                == .waitingForTabs(profile: "UTILITY", stall: stall))
+        // Its call answered: the snapshot follows, and nothing is stalled.
+        var late = dia("utility", snapshot: false, stalled: "windows.getAll")
+        var answered = Inbound(type: "stalled")
+        answered.step = "windows.getAll"; answered.since = 1_000; answered.answered = true
+        late.note(answered)
+        #expect(late.stall == nil)
+        // A copy that has its tabs takes no stall: one in a later check of the list isn't this.
+        var listed = dia("primary")
+        var m = Inbound(type: "stalled")
+        m.step = "windows.getAll"; m.since = 1_000
+        listed.note(m)
+        #expect(listed.stall == nil)
+        // A ping's answer names the oldest call it waits on.
+        var pinged = dia("utility", snapshot: false)
+        var ack = Inbound(type: "ack")
+        ack.waitingOn = [BrowserCall(step: "tabGroups.query", since: 3_000), BrowserCall(step: "windows.getAll", since: 2_000)]
+        pinged.note(ack)
+        #expect(pinged.stall == BrowserCall(step: "windows.getAll", since: 2_000))
+        ack.waitingOn = []
+        pinged.note(ack)
+        #expect(pinged.stall == nil)
+
+        #expect(WaitingForTabsNote.text(app: "Dia", profile: "UTILITY", stall: nil, now: Date())
+                == "Waiting for the Tabs extension in Dia's \u{201C}UTILITY\u{201D} profile to send its tabs.")
+        #expect(WaitingForTabsNote.text(app: "Dia", profile: "UTILITY", stall: BrowserCall(step: "windows.getAll", since: 0),
+                                        now: Date(timeIntervalSince1970: 180))
+                == "No tabs from Dia's \u{201C}UTILITY\u{201D} profile yet: Dia hasn't answered the Tabs extension's request for them (windows.getAll) for 3 minutes.")
     }
 
     /// MAC-MINI-16, 2026-12-16: Dia's "Closet AI" Space runs on a profile

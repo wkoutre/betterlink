@@ -585,3 +585,76 @@ test("setBounds without a whole frame is refused", async () => {
   assert.match(out.at(-1).error, /no window id/);
   assert.equal(chrome.calls.length, 0);
 });
+
+// A browser call the snapshot waits on that never answers (Dia, MAC-MINI-24's
+// "Uniswap" profile: hello, then nothing, Dec 11 and Dec 16). Everything else
+// waits behind the snapshot, so the copy said nothing at all.
+function stuckSetup(stuck) {
+  const chrome = fakeChrome();
+  const answer = {};
+  const real = { getAll: chrome.windows.getAll, query: async () => [] };
+  chrome.tabGroups = { onCreated: ev(), onUpdated: ev(), onRemoved: ev(), query: real.query };
+  const hang = (name) => () => new Promise((resolve) => { answer[name] = resolve; });
+  if (stuck === "windows.getAll") chrome.windows.getAll = hang(stuck);
+  if (stuck === "tabGroups.query") chrome.tabGroups.query = hang(stuck);
+  const timers = [];
+  const out = [];
+  let clock = 1000;
+  const b = createBridge(chrome, (m) => out.push(m), () => clock, async () => "", async () => "0.7.1", {
+    setTimer: (fn, ms) => { const t = { fn, due: clock + ms, live: true }; timers.push(t); return t; },
+    clearTimer: (t) => { if (t) t.live = false; },
+  });
+  b.attach();
+  const elapse = (ms) => {
+    clock += ms;
+    for (const t of timers) if (t.live && t.due <= clock) { t.live = false; t.fn(); }
+  };
+  return { chrome, out, b, answer, elapse, real };
+}
+
+for (const step of ["windows.getAll", "tabGroups.query"]) {
+  test(`a snapshot whose ${step} never answers says so at once, and again when it answers`, async () => {
+    const { chrome, out, b, answer, elapse, real } = stuckSetup(step);
+    const done = b.snapshot();
+    await new Promise((r) => setImmediate(r));
+    chrome.tabs.onActivated.fire({ tabId: 10, windowId: 1 });
+    assert.deepEqual(out, [], "held behind the snapshot, as before");
+    elapse(4999);
+    assert.deepEqual(out, []);
+    elapse(1);
+    assert.deepEqual(out, [{ type: "stalled", step, since: 1000, t: 6000 }], "ahead of what the snapshot holds");
+
+    // Asked whether it is running: answered at once, naming the call.
+    await b.handle({ type: "cmd", id: "p1", op: "ping" });
+    assert.deepEqual(out.at(-1), { type: "ack", id: "p1", ok: true, t: 6000, waitingOn: [{ step, since: 1000 }] });
+
+    elapse(60000);
+    answer[step](step === "windows.getAll" ? await real.getAll() : []);
+    await done;
+    assert.deepEqual(out.filter((m) => m.type === "stalled").at(-1), { type: "stalled", step, since: 1000, t: 66000, answered: true });
+    assert.deepEqual(out.filter((m) => m.type !== "stalled" && m.type !== "ack").map((m) => m.type), ["snapshot", "event"],
+      "the snapshot, then what waited behind it");
+  });
+}
+
+test("a snapshot answered in time says nothing about stalling, and ping names nothing", async () => {
+  const { out, b, elapse } = stuckSetup(null);
+  await b.snapshot();
+  elapse(10000);
+  assert.equal(out.filter((m) => m.type === "stalled").length, 0);
+  await b.handle({ type: "cmd", id: "p2", op: "ping" });
+  assert.deepEqual(out.at(-1).waitingOn, []);
+});
+
+test("a copy stuck in a snapshot still reloads into newer files on disk", async () => {
+  // How a release reaches a copy the browser never answered: its reloadSelf.
+  const { chrome, b } = stuckSetup("windows.getAll");
+  b.snapshot();
+  await new Promise((r) => setImmediate(r));
+  await b.handle({ type: "cmd", id: "r9", op: "reloadSelf" });
+  assert.deepEqual(chrome.calls, [["runtime.reload"]]);
+});
+
+test("ping is in the ops every copy says it runs", () => {
+  assert.ok(OPS.includes("ping"));
+});

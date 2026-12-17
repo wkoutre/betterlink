@@ -77,6 +77,8 @@ test: fetch
 	python3 scripts/gen-skill.py --check
 	python3 scripts/gen-skill.py --self-test
 	python3 scripts/check-tour-pr.py --self-test
+	python3 scripts/check-acceptance-pr.py --self-test
+	python3 scripts/acceptance-probe.py --self-test
 	python3 scripts/gen-changelog.py --self-test
 	python3 scripts/amo-version.py --self-test
 	$(SWIFTPM_LOCK) swift test $(SWIFT_JOBS) $(SWIFT_TEST_FLAGS)
@@ -107,6 +109,7 @@ test-browser:
 	$(SWIFTPM_LOCK) swift build --product betterlink-tabs $(SWIFT_JOBS)
 	cd e2e/browser && npm ci && npx playwright install chromium
 	BETTERLINK_BROWSER_E2E=required node --test e2e/browser/browser.e2e.test.mjs
+	BETTERLINK_BROWSER_E2E=required node --test e2e/browser/acceptance.e2e.test.mjs
 
 .build/measure-resources: scripts/measure-resources.swift
 	mkdir -p .build

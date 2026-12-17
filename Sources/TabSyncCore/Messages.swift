@@ -185,6 +185,14 @@ public struct Inbound: Codable, Sendable {
     public var id: String?
     public var ok: Bool?
     public var error: String?
+    /// stalled (0.7): the browser call a snapshot has waited on longer than
+    /// the extension's `STALL_MS` (`windows.getAll`, `tabGroups.query`),
+    /// since when (browser clock, ms), and whether it has answered since.
+    public var step: String?
+    public var since: Double?
+    public var answered: Bool?
+    /// ack of `ping`: every browser call the copy still waits on.
+    public var waitingOn: [BrowserCall]?
     // host
     public var browser: String?
     public var pid: Int?
@@ -193,12 +201,20 @@ public struct Inbound: Codable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case type, kind, seq, t, tab, tabId, removedTabId, windowId, fromIndex, toIndex,
-             isWindowClosing, focused, incognito, windowType, windows, groups, group, groupId, left, top, width, height, instance, changes, favicon, ops, userAgent, brands, acts, result, id, ok, error, browser, pid, browserPid
+             isWindowClosing, focused, incognito, windowType, windows, groups, group, groupId, left, top, width, height, instance, changes, favicon, ops, userAgent, brands, acts, result, id, ok, error, browser, pid, browserPid, step, since, answered, waitingOn
         case protocolVersion = "protocol"
         case extensionVersion = "extension"
     }
 
     public init(type: String) { self.type = type }
+}
+
+/// A browser call a copy of the extension waits on (0.7): which, and since
+/// when on the browser's clock (ms since 1970).
+public struct BrowserCall: Codable, Equatable, Sendable {
+    public var step: String
+    public var since: Double
+    public init(step: String, since: Double) { self.step = step; self.since = since }
 }
 
 /// A command from the app to the browser.
@@ -250,6 +266,10 @@ public struct Command: Codable, Equatable, Sendable {
         case setBounds
         /// The Command Bar's browser actions (0.6): pin, zoom, bookmarks, history…
         case act
+        /// Answered at once, ahead of a snapshot the browser hasn't answered
+        /// (0.7): the copy is running, and which browser calls it waits on
+        /// (`Inbound.waitingOn`).
+        case ping
 
         /// What an extension that sends no list (0.1) runs.
         public static let original: Set<String> = [Op.snapshot, .open, .close, .activate].reduce(into: []) { $0.insert($1.rawValue) }
@@ -275,6 +295,8 @@ public struct Command: Codable, Equatable, Sendable {
     public static func close(_ tabId: Int) -> Command { Command(.close, tabId: tabId) }
     public static func activate(_ tabId: Int) -> Command { Command(.activate, tabId: tabId, focus: true) }
     public static func snapshot() -> Command { Command(.snapshot) }
+    /// Whether a copy is running and what it waits on the browser for (0.7).
+    public static func ping() -> Command { Command(.ping) }
     /// A snapshot to check a list the app already has (`RefreshPacer`): the
     /// tabs and windows only. The store keeps each tab's icon while its
     /// address stays the same, so nothing is fetched again.

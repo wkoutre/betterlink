@@ -59,3 +59,7 @@ Reviewing a pull request, check each of these and say which you checked:
 3. If an existing feature behaves differently, was `revision` raised with a `changed` sentence that names the difference?
 4. Does anything new in the GUI have its `betterlink` command, and does the step show it?
 5. Is the PR's `Tour:` line true?
+
+## Acceptance across browsers
+
+The sidebar supports Chrome, Brave, Dia, Firefox, Zen and Safari, and they all run the same `bridge.js`. [docs/acceptance.md](docs/acceptance.md) lists the flows every one of them must pass (first run, a second profile, a late start, a browser that never answers, a synced Sidebar Profile, updates, restarts) and which check covers each. A PR that touches the extension, the tab helper, TabSyncCore, the sidebar or the tabs model carries an `Acceptance:` line naming each of those browsers with what was checked there, or `Acceptance: none, <why>`; the `acceptance` check fails without it. A new flow or a bug in one gets a case in `e2e/browser/acceptance.e2e.test.mjs` when a real Chromium can show it, and a line in the playbook either way.

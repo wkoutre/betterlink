@@ -1,0 +1,37 @@
+name: acceptance
+# The acceptance playbook (docs/acceptance.md): a pull request that changes
+# how tabs reach the sidebar (the Tabs extension, its helper, SyncHub, the
+# sidebar) says on an "Acceptance:" line in its description what was checked
+# in every browser the sidebar supports, or why none needs checking.
+# scripts/check-acceptance-pr.py has the rules. The flows that run without a
+# Mac (a real Chromium, new profiles, a browser that never answers) are
+# test.yml's browser-e2e job.
+on:
+  pull_request:
+    # edited: the description is part of what is checked.
+    types: [opened, edited, synchronize, reopened]
+permissions: {}
+concurrency:
+  group: acceptance-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # list the PR's files
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the PR against the acceptance playbook
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GH_REPO/pulls/$PR/files?per_page=100" --jq '.[].filename' > "$RUNNER_TEMP/files"
+          python3 scripts/check-acceptance-pr.py --files "$RUNNER_TEMP/files"
