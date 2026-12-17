@@ -1091,6 +1091,10 @@ private struct CommandBarRow: View {
                         // On the highlighted row a tint would sink into its fill (accentTint
                         // and selected are a shade apart in light): raised stands off it.
                         .background(Capsule().fill(chosen ? DS.Palette.raised : DS.Palette.hover))
+                        // Ahead of the title for room: a long title squeezed
+                        // the badge to a sliver ("S" for Saved, MAC-MINI-16).
+                        // Badges are a kind or a browser profile's short name.
+                        .layoutPriority(2)
                 }
                 Image(systemName: "return")
                     .font(DS.TextStyle.caption)
