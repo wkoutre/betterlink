@@ -498,6 +498,7 @@ extension AgentCommand {
             let hub = SyncHub(onChange: { _ in })
             hub.start()
             sessions = waitForSessions(hub)
+            sessions = askSilent(hub, sessions)
         }
         let folderVersion = ExtensionCopy.version(of: ExtensionCopy.folder)
         return browsers.map { b in
@@ -505,12 +506,19 @@ extension AgentCommand {
             let c = ExtensionConnections(
                 running: !NSRunningApplication.runningApplications(withBundleIdentifier: b.bundleId).isEmpty,
                 sessions: mine.map { (name: profileName($0, b), version: $0.extensionVersion) },
-                folderVersion: folderVersion)
+                folderVersion: folderVersion, waiting: mine.map(Self.waiting))
             let helper = helperState(b)
             var row: [String: Any] = [
                 "browser": b.name, "bundleId": b.bundleId, "helper": helper,
                 "extension": c.state.rawValue,
-                "profiles": c.profiles.map { ["profile": $0.name ?? NSNull(), "version": $0.version ?? NSNull(), "outdated": $0.needsReload] as [String: Any] },
+                "profiles": c.profiles.map { p -> [String: Any] in
+                    var row: [String: Any] = ["profile": p.name ?? NSNull(), "version": p.version ?? NSNull(), "outdated": p.needsReload,
+                                              "tabs": p.waiting == nil]
+                    // Said hello and sent no tabs: what it waits on the browser for.
+                    if case .browser(let call)? = p.waiting { row["waitingOn"] = ["step": call.step, "since": ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: call.since / 1000))] }
+                    if case .noAnswer? = p.waiting { row["answers"] = false }
+                    return row
+                },
             ]
             if b.tabRoute == .safariExtension {
                 row["status"] = safariStatus(helper, connected: c.profiles.count)
@@ -626,6 +634,31 @@ extension AgentCommand {
                 ? "Safari Settings is open at Extensions. Turn off betterlink Tabs there: only you can, betterlink can't do it for you."
                 : "Safari Settings is open at Extensions. Turn on betterlink Tabs, then set it to Always Allow on Every Website. Only you can turn it on: betterlink can't do it for you.",
         ])
+    }
+
+    /// Copies that said hello and sent no tabs are asked what they wait on
+    /// (`Command.ping`, extension 0.7): their answer comes at once, ahead of
+    /// the snapshot the browser hasn't answered. A second at most.
+    static func askSilent(_ hub: SyncHub, _ sessions: [BrowserSession]) -> [BrowserSession] {
+        let silent = sessions.filter { !$0.store.hasSnapshot && $0.can(.ping) }
+        guard !silent.isEmpty else { return sessions }
+        for s in silent { hub.send(.ping(), to: s.socketPath) }
+        let ids = Set(silent.map(\.id))
+        let deadline = Date().addingTimeInterval(1)
+        while Date() < deadline {
+            if hub.current.filter({ ids.contains($0.id) }).allSatisfy({ $0.lastCommandRoundTripMs != nil || $0.store.hasSnapshot }) { break }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return hub.current
+    }
+
+    /// What a copy that sent no tabs is waiting for, or nil when it sent them.
+    static func waiting(_ s: BrowserSession) -> ExtensionConnections.Waiting? {
+        guard !s.store.hasSnapshot else { return nil }
+        if let call = s.stall { return .browser(call) }
+        // Asked (a ping) and no answer: the copy isn't running.
+        if s.can(.ping), s.lastCommandRoundTripMs == nil { return .noAnswer }
+        return .tabs
     }
 
     /// Waits until every connected host has said hello and sent its windows,

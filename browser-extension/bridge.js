@@ -13,7 +13,7 @@ export const PROTOCOL = 1;
 
 // Every command this copy runs. Sent in the hello, so the app only offers what
 // the installed extension can do (an older copy keeps working, with less).
-export const OPS = ["snapshot", "open", "close", "activate", "move", "mute", "duplicate", "reload", "navigate", "closeMany", "newWindow", "reloadSelf", "setBounds"];
+export const OPS = ["ping", "snapshot", "open", "close", "activate", "move", "mute", "duplicate", "reload", "navigate", "closeMany", "newWindow", "reloadSelf", "setBounds"];
 // The commands for tab groups (0.4), run only where the browser has
 // chrome.tabGroups: a browser without it is told nothing of groups.
 export const GROUP_OPS = ["group", "ungroup", "updateGroup"];
@@ -25,6 +25,13 @@ export const opsFor = (chrome) => [
   ...(chrome.tabGroups ? GROUP_OPS : []),
   ...(actsFor(chrome).length ? ["act"] : []),
 ];
+
+// How long a browser call the snapshot waits on may take before this copy
+// says so (`stalled`). The browser answers these in milliseconds; a profile
+// whose copy said hello and then nothing at all (Dia, MAC-MINI-24's
+// "Uniswap" profile, Dec 11 and again after a reload on Dec 16) left its
+// sidebar blank with nothing to say which call never came back.
+export const STALL_MS = 5000;
 
 // Chrome's id for "in no group" (chrome.tabGroups.TAB_GROUP_ID_NONE).
 export const NO_GROUP = -1;
@@ -74,7 +81,10 @@ export function bounds(w) {
 // `diskVersion()` resolves to the version in the manifest.json on disk. For a
 // copy loaded unpacked that can be newer than the one running, because the
 // betterlink app replaces the files when it updates.
-export function createBridge(chrome, send, now = () => Date.now(), favicon = async () => "", diskVersion = async () => "") {
+//
+// `timers`: setTimeout and clearTimeout (tests pass fakes), for `stallMs`.
+export function createBridge(chrome, send, now = () => Date.now(), favicon = async () => "", diskVersion = async () => "",
+                             { setTimer = setTimeout, clearTimer = clearTimeout, stallMs = STALL_MS } = {}) {
   let seq = 0;
   const acts = createActs(chrome, { self: (chrome.runtime && chrome.runtime.id) || "" });
   // While a snapshot is being collected, events and acks wait here and go out
@@ -106,6 +116,27 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
   const tabSent = new Map(); // tabId -> the tab as last sent in an update
   const told = new Set(); // windows the app has been sent, by the snapshot or their own event
   let snapped = false;
+
+  // A browser call the snapshot waits on: when it hasn't answered after
+  // `stallMs`, the app hears which one at once, ahead of everything held
+  // behind the snapshot (`stalled`), and again once it answers late.
+  const waitingOn = new Map(); // step -> since, the browser calls not answered yet
+  async function browserCall(step, call) {
+    const since = now();
+    waitingOn.set(step, since);
+    let late = false;
+    const timer = setTimer(() => {
+      late = true;
+      send({ type: "stalled", step, since, t: now() });
+    }, stallMs);
+    try {
+      return await call();
+    } finally {
+      clearTimer(timer);
+      waitingOn.delete(step);
+      if (late) send({ type: "stalled", step, since, t: now(), answered: true });
+    }
+  }
 
   const windowBody = (w) => ({ windowId: w.id, focused: !!w.focused, incognito: !!w.incognito, windowType: w.type || null, ...bounds(w) });
 
@@ -145,7 +176,7 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
     try {
       for (let read = 1; ; read++) {
         const start = waiting.length; // held before this reading began
-        wins = await chrome.windows.getAll({ populate: true, windowTypes: WINDOW_TYPES });
+        wins = await browserCall("windows.getAll", () => chrome.windows.getAll({ populate: true, windowTypes: WINDOW_TYPES }));
         const moved = waiting.slice(start).some(placesATab);
         // This reading began after those, so it shows them.
         waiting = waiting.filter((w, i) => i >= start || !placesATab(w));
@@ -161,7 +192,7 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
     // group to what the browser says, so the order is safe.
     let groups = [];
     if (chrome.tabGroups) {
-      try { groups = (await chrome.tabGroups.query({})).map(serializeGroup); } catch {}
+      try { groups = (await browserCall("tabGroups.query", () => chrome.tabGroups.query({}))).map(serializeGroup); } catch {}
     }
     told.clear();
     for (const w of wins) told.add(w.id);
@@ -417,6 +448,12 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
 
   async function handle(msg) {
     if (!msg || msg.type !== "cmd") return;
+    // Answered at once, ahead of anything held behind a snapshot: this copy
+    // is running, and what it waits on the browser for (0.7).
+    if (msg.op === "ping") {
+      send({ type: "ack", id: msg.id, ok: true, t: now(), waitingOn: [...waitingOn].map(([step, since]) => ({ step, since })) });
+      return;
+    }
     try {
       const { reload, ...extra } = (await run(msg)) || {};
       reply({ type: "ack", id: msg.id, ok: true, t: now(), ...extra });

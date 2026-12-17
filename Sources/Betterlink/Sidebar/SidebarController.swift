@@ -976,7 +976,17 @@ final class SidebarController: ObservableObject {
     private func checkUnseen(_ windows: [WindowPairing.Window], others: [Int: [WindowBounds]], now: Double) {
         // What the sidebar says, not only the pairing: a Dia profile without
         // the extension says so (`missingExtension`), and isn't stuck.
-        let stuck = windows.filter { w in instances[w.id].map { $0.isShown && look(for: $0) == .unseen } ?? false }
+        // A copy that said hello and sent no tabs is stuck too: written up
+        // with what it waits on (`BrowserSession.stall`).
+        let stuck = windows.filter { w in
+            instances[w.id].map { i in
+                guard i.isShown else { return false }
+                switch look(for: i) {
+                case .unseen, .waitingForTabs: return true
+                default: return false
+                }
+            } ?? false
+        }
         unseenSince = unseenSince.filter { id, _ in stuck.contains { $0.id == id } }
         for w in stuck where unseenSince[w.id] == nil { unseenSince[w.id] = now }
         unseenLook?.cancel()

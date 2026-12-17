@@ -32,6 +32,31 @@ struct ConnectionsTests {
         #expect(line.hasSuffix("Reload the Tabs extension in chrome://extensions for Personal (0.2.0), which runs an older copy than betterlink's, or load the folder Show in Finder opens."))
     }
 
+    /// MAC-MINI-24, 2026-12-17: Dia's "Uniswap" copy said hello and never
+    /// sent its tabs, and `tabs helpers` called it connected like the rest.
+    @Test func aCopyThatSentNoTabsSaysWhatItWaitsFor() {
+        let stall = BrowserCall(step: "windows.getAll", since: 1_765_900_000_000)
+        let c = ExtensionConnections(running: true, sessions: [("Uniswap", "0.7.0"), ("Primary", "0.7.0"), ("UTILITY", "0.7.0"), ("Work", "0.7.0")],
+                                     folderVersion: "0.7.0", waiting: [.browser(stall), nil, .noAnswer, .tabs])
+        #expect(c.profiles.map(\.name) == ["Primary", "Uniswap", "UTILITY", "Work"])
+        #expect(c.profiles.map(\.waiting) == [nil, .browser(stall), .noAnswer, .tabs], "each keeps its own, sorted with it")
+        let line = c.line(browser: "Dia", helperSetUp: true) ?? ""
+        #expect(line.hasPrefix("Connected: Primary (0.7.0), Uniswap (0.7.0), UTILITY (0.7.0), Work (0.7.0). "
+                               + "Uniswap (0.7.0) hasn't sent its tabs: Dia hasn't answered the extension's windows.getAll since "))
+        #expect(line.hasSuffix(" UTILITY (0.7.0) hasn't sent its tabs and doesn't answer: Dia may have stopped the extension in that profile."
+                               + " Work (0.7.0) hasn't sent its tabs yet."))
+    }
+
+    /// The extension's words, as they come over the wire.
+    @Test func stalledAndPingAnswersAreRead() throws {
+        let d = JSONDecoder()
+        let stalled = try d.decode(Inbound.self, from: Data(#"{"type":"stalled","step":"windows.getAll","since":1000,"t":6000}"#.utf8))
+        #expect(stalled.step == "windows.getAll" && stalled.since == 1000 && stalled.answered == nil)
+        let ack = try d.decode(Inbound.self, from: Data(#"{"type":"ack","id":"p","ok":true,"t":6000,"waitingOn":[{"step":"tabGroups.query","since":5}]}"#.utf8))
+        #expect(ack.waitingOn == [BrowserCall(step: "tabGroups.query", since: 5)])
+        #expect(Command.ping().op == "ping")
+    }
+
     @Test func aNewerCopyOrNoFolderIsNotOutdated() {
         #expect(ExtensionConnections(running: true, sessions: [("Work", "0.4.0")], folderVersion: "0.3.4").state == .connected)
         #expect(ExtensionConnections(running: true, sessions: [("Work", "0.2.0")], folderVersion: nil).state == .connected)

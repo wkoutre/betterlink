@@ -16,10 +16,17 @@
 //   reload-extension       ask the extension to restart from its files on disk
 //
 // --json prints one JSON object per state change instead (used by the e2e test).
+// --locate <instance> <data folder> prints the profile folder whose extension
+// storage holds that copy's id (ProfileLocator, as the app finds it) and exits.
 import Foundation
 import TabSyncCore
 
 setvbuf(stdout, nil, _IOLBF, 0)
+if let i = CommandLine.arguments.firstIndex(of: "--locate"), CommandLine.arguments.count > i + 2 {
+    let found = ProfileLocator.directory(instance: CommandLine.arguments[i + 1], dataFolder: URL(fileURLWithPath: CommandLine.arguments[i + 2]))
+    print(found ?? "")
+    exit(found == nil ? 1 : 0)
+}
 let jsonMode = CommandLine.arguments.contains("--json")
 
 func emit(_ obj: [String: Any]) {
@@ -40,6 +47,10 @@ func render(_ sessions: [BrowserSession]) -> [[String: Any]] {
             },
             "ops": s.ops.sorted(),
             "extension": s.extensionVersion ?? "",
+            "instance": s.instance ?? "",
+            "hasSnapshot": s.store.hasSnapshot,
+            // What a copy that sent no tabs says it waits on the browser for (0.7).
+            "waitingOn": s.stall.map { ["step": $0.step, "since": $0.since] as [String: Any] } ?? NSNull(),
         ]
     }
 }
@@ -103,6 +114,8 @@ while let line = readLine() {
     case "collapse", "expand": if let id = Int(arg) { hub.send(.updateGroup(id, collapsed: verb == "collapse"), to: target.socketPath) }
     case "list": listAll()
     case "reload-extension": hub.send(.reloadSelf(), to: target.socketPath)
+    // Every connection: whether its copy runs and what it waits on.
+    case "ping": for s in hub.current { hub.send(.ping(), to: s.socketPath) }
     default: print("commands: open <url> | close <tabId> [...] | activate | move <tabId> <index> | mute | unmute | duplicate | reload | navigate <tabId> <url> | group | ungroup | collapse | expand | list | reload-extension")
     }
 }

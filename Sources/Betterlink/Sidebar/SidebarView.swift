@@ -2612,6 +2612,8 @@ struct SidebarView: View {
             missingExtensionState(p)
         } else if case .spaceWithoutExtension(let s) = look {
             missingExtensionState(s, space: true)
+        } else if case .waitingForTabs(let p, let stall) = look {
+            WaitingForTabsNote(app: sidebar.window.target.appName, profile: p, stall: stall)
         } else if let text = emptyText(look) {
             VStack(alignment: .leading, spacing: DS.Space.space3) {
                 Text(text)
@@ -2681,7 +2683,7 @@ struct SidebarView: View {
 
     private func emptyText(_ look: SidebarLook) -> String? {
         switch look {
-        case .window, .connecting, .missingExtension, .spaceWithoutExtension: return nil
+        case .window, .connecting, .missingExtension, .spaceWithoutExtension, .waitingForTabs: return nil
         case .unseen: return "betterlink can't see this window's tabs."
         case .notConnected: return "Tabs aren't set up for \(sidebar.window.target.appName)."
         }
@@ -2710,6 +2712,46 @@ extension SidebarView {
     }
 }
 #endif
+
+/// A window whose profile's copy of the Tabs extension said hello and sent
+/// no tabs (`SidebarLook.waitingForTabs`): says what it waits for instead of
+/// a blank sidebar. Shown only after `delay`: a copy that just connected
+/// sends its tabs within milliseconds, and the note must not flash then.
+struct WaitingForTabsNote: View {
+    let app: String
+    let profile: String?
+    let stall: BrowserCall?
+    static let delay: Duration = .seconds(1.5)
+    @State private var due = false
+    @Environment(\.sidebarColors) private var pal
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.space2) {
+            if due || stall != nil {
+                Text(Self.text(app: app, profile: profile, stall: stall, now: Date()))
+                    .font(DS.TextStyle.caption)
+                    .foregroundStyle(pal.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("sidebar.waitingForTabs")
+            }
+        }
+        .padding(DS.Space.space4)
+        .task { try? await Task.sleep(for: Self.delay); due = true }
+    }
+
+    /// What the note says.
+    static func text(app: String, profile: String?, stall: BrowserCall?, now: Date) -> String {
+        let whose = profile.map { "\(app)'s \u{201C}\($0)\u{201D} profile" } ?? app
+        guard let stall else { return "Waiting for the Tabs extension in \(whose) to send its tabs." }
+        let waited = max(0, now.timeIntervalSince1970 - stall.since / 1000)
+        let f = DateComponentsFormatter()
+        f.unitsStyle = .full
+        f.maximumUnitCount = 1
+        f.allowedUnits = waited < 60 ? [.second] : waited < 3600 ? [.minute] : waited < 86400 ? [.hour] : [.day]
+        let span = f.string(from: waited) ?? ""
+        return "No tabs from \(whose) yet: \(app) hasn't answered the Tabs extension's request for them (\(stall.step)) for \(span)."
+    }
+}
 
 private struct SidebarTabRow: View {
     let tab: BrowserTab

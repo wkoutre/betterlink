@@ -43,7 +43,7 @@ jobs:
             exit 0
           fi
           files=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files?per_page=100" --jq '.[].filename')
-          tested=$(grep -vE '\.md$|^LICENSE$|^docs/|^\.github/(CODEOWNERS|dependabot\.yml|workflows/(release|tour|zizmor)\.yml)$|^scripts/set-(release-secrets|version)\.sh$' <<< "$files" || true)
+          tested=$(grep -vE '\.md$|^LICENSE$|^docs/|^\.github/(CODEOWNERS|dependabot\.yml|workflows/(release|tour|acceptance|zizmor)\.yml)$|^scripts/set-(release-secrets|version)\.sh$' <<< "$files" || true)
           if [ -n "$tested" ]; then
             echo "swift=true" >> "$GITHUB_OUTPUT"
           else
@@ -148,6 +148,12 @@ jobs:
       - run: npm ci && npx playwright install --with-deps chromium
         working-directory: e2e/browser
       - run: node --test e2e/browser/browser.e2e.test.mjs
+        env:
+          BETTERLINK_BROWSER_E2E: required
+      # The acceptance flows (docs/acceptance.md): first run, a second profile
+      # while betterlink runs, betterlink started after the browser, and a
+      # browser that never answers the extension's windows.getAll.
+      - run: node --test e2e/browser/acceptance.e2e.test.mjs
         env:
           BETTERLINK_BROWSER_E2E: required
 

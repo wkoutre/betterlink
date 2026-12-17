@@ -28,6 +28,12 @@ public struct BrowserSession: Identifiable, Sendable {
     public var lastEventKind: String?
     /// App command -> browser ack, round trip.
     public var lastCommandRoundTripMs: Double?
+    /// The browser call its copy has waited on for longer than the
+    /// extension's `STALL_MS` without an answer, while it has sent no tabs
+    /// (0.7, `stalled` or a `ping`'s ack). A copy that said hello and then
+    /// nothing at all (Dia) left its sidebar blank: this says which call the
+    /// browser never answered.
+    public var stall: BrowserCall?
 
     public init(socketPath: String) { self.socketPath = socketPath }
 
@@ -36,6 +42,18 @@ public struct BrowserSession: Identifiable, Sendable {
     public func can(_ op: Command.Op) -> Bool { ops.contains(op.rawValue) }
     /// Whether its copy runs the Command Bar's browser action `name`.
     public func can(act name: String) -> Bool { acts.contains(name) }
+
+    /// Takes in what a copy says it waits on the browser for: a `stalled`
+    /// (cleared when the call answers) or a `ping`'s ack. Only while it has
+    /// sent no tabs: a stall in a later check of the list is not this.
+    public mutating func note(_ m: Inbound) {
+        guard !store.hasSnapshot else { stall = nil; return }
+        if m.type == "stalled", let step = m.step, let since = m.since {
+            stall = m.answered == true ? nil : BrowserCall(step: step, since: since)
+        } else if m.type == "ack", let waiting = m.waitingOn {
+            stall = waiting.min { $0.since < $1.since }
+        }
+    }
 
     /// Takes in the extension's hello.
     public mutating func greet(_ m: Inbound) {
@@ -250,12 +268,16 @@ public final class SyncHub: @unchecked Sendable {
             if let id = m.id, let sent = pending.removeValue(forKey: id) {
                 s.lastCommandRoundTripMs = receivedAt - sent
             }
+            s.note(m)
+        case "stalled":
+            s.note(m)
         default:
             if s.store.apply(m) == .needsSnapshot, let fd = connections[path],
                var data = try? JSONEncoder().encode(Command.snapshot()) {
                 data.append(0x0A)
                 _ = writeAllBytes(fd, data)
             }
+            if m.type == "snapshot" { s.stall = nil }
             if m.type == "event", let t = m.t {
                 s.lastEventLatencyMs = receivedAt - t
                 s.lastEventKind = m.kind
