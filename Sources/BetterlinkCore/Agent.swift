@@ -639,7 +639,7 @@ public enum Agent {
 
     private static func settingsSet(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
         guard let show = try bool(input, "showLog") else {
-            throw fail("Nothing to set: settings.set takes showLog (true or false).")
+            throw fail("Nothing to set: settings.set takes showLog (true or false). The settings folder is changed with folder.set.")
         }
         try store(env).update { $0.showLog = show }
         return .success()

@@ -44,14 +44,6 @@ if args.contains("--import-profiles") { exit(ImportProfilesCommand.run()) }
 // `betterlink agent <command> ['<json>']`: what the bundled CLI calls.
 if isAgent { exit(AgentCommand.run(Array(args.dropFirst(2)))) }
 
-// A settings folder chosen before betterlink kept them in one place comes
-// back to the standard folder, before anything reads or writes settings
-// (SettingsHome). Only the app does this, never the command.
-let settingsMove = SettingsHome.bringBack(
-    defaults: .standard,
-    device: ProcessInfo.processInfo.environment["BETTERLINK_SYNC_DEVICE"] ?? MenuBarIcon.defaults().string(forKey: "sync.device"))
-MainActor.assumeIsolated { AppModel.settingsMove = settingsMove }
-
 let app = NSApplication.shared
 let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate

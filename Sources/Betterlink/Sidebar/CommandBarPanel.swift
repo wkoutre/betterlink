@@ -996,7 +996,7 @@ enum BetterlinkPages {
         .profiles: "browser profiles chrome brave dia firefox safari",
         .defaultApps: "default apps file types md mailto handlers open with",
         .sidebar: "sidebar tabs favorites folders shortcuts keys theme import arc bookmarks tabs extension attach",
-        .sync: "sync macs settings folder dropbox icloud google drive backup",
+        .sync: "sync macs settings folder dropbox icloud drive",
         .general: "general appearance dark light text size privacy updates pro license menu bar login toast",
         .permissions: "permissions accessibility automation allow",
         .config: "config.ts typescript script",

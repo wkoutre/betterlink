@@ -52,7 +52,7 @@ Don't guess commands or options. The command describes itself, and is always cur
 | `profiles` · `browsers` | The browser profiles links can open in, and the browsers installed. |
 | `config` | config.ts, TypeScript rules type-checked exactly as the app checks them. |
 | `default-apps` · `default-browser` | The app each file type or link scheme opens in; making betterlink the default browser. |
-| `sync` | Sync between Macs through one folder a cloud drive keeps in sync, shared by every Mac. |
+| `sync` · `folder` | Sync between Macs through a folder a cloud drive keeps in sync; where the settings live. |
 | `settings` · `login` · `menu-bar` · `text-size` | The Log page, Open at login, the menu bar icon and the text size. |
 | `toast` · `ask` | The toast naming the profile a link opened in; the keys that ask where to open a link. |
 | `updates` · `analytics` | Automatic updates and anonymous usage stats. |

@@ -14,7 +14,7 @@ struct RootView: View {
         case defaultApps = "default-apps"
         /// The sidebar beside the browser. Saved as "tabs", its page's first name.
         case sidebar = "tabs"
-        /// Sharing settings between Macs through the sync folder (SyncPage).
+        /// Sharing settings between Macs, and the settings folder (SyncPage).
         case sync
         case general, permissions
         case config, agents, log

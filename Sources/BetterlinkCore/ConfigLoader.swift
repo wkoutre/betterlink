@@ -16,8 +16,7 @@ public struct SettingsFolder: Equatable, Sendable {
     public static let defaultDirectory = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/betterlink")
 
-    /// The UserDefaults key holding a folder the user chose back when the settings folder could be moved. It
-    /// is honored only until SettingsHome brings that folder's settings back.
+    /// The UserDefaults key holding a folder the user chose.
     public static let defaultsKey = "settingsFolder"
 
     /// `BETTERLINK_HOME` wins (for tests and development), then the folder
@@ -27,24 +26,10 @@ public struct SettingsFolder: Equatable, Sendable {
         if let home = environment["BETTERLINK_HOME"], !home.isEmpty {
             return SettingsFolder(directory: URL(fileURLWithPath: (home as NSString).expandingTildeInPath, isDirectory: true))
         }
-        // A chosen folder that isn't ready (its cloud drive isn't up, or it
-        // is empty) is never used: anything betterlink saved there would
-        // create it and fill it with empty settings, which the next launch
-        // would then bring back over the real ones (live test, PR 257).
-        if let chosen = defaults.string(forKey: defaultsKey), !chosen.isEmpty,
-           isReady(URL(fileURLWithPath: chosen, isDirectory: true)) {
+        if let chosen = defaults.string(forKey: defaultsKey), !chosen.isEmpty {
             return SettingsFolder(directory: URL(fileURLWithPath: chosen, isDirectory: true))
         }
         return SettingsFolder(directory: defaultDirectory)
-    }
-
-    /// A folder that holds settings: it is there, with rules.json or sidebar.json in it.
-    public static func isReady(_ directory: URL) -> Bool {
-        let fm = FileManager.default
-        var isDirectory: ObjCBool = false
-        guard fm.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue else { return false }
-        return fm.fileExists(atPath: directory.appendingPathComponent("rules.json").path)
-            || fm.fileExists(atPath: directory.appendingPathComponent("sidebar.json").path)
     }
 
     /// Before 0.2, config.ts lived in ~/.config/betterlink. Copies it here once
@@ -59,6 +44,43 @@ public struct SettingsFolder: Equatable, Sendable {
         try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try fm.copyItem(at: legacy, to: configFile)
         return true
+    }
+
+    /// Copies rules.json and config.ts into `target` where it has none, so
+    /// switching folders keeps the user's settings. Refuses a folder that
+    /// FileSafety would refuse to read from. A file that is a symlink (into
+    /// a dotfiles repo, say) is linked again, not copied: see below.
+    public func copySettings(to target: SettingsFolder) throws {
+        let fm = FileManager.default
+        let sidebar = directory.appendingPathComponent("sidebar.json")
+        let copies = [(rulesFile, target.rulesFile), (configFile, target.configFile),
+                      (sidebar, target.directory.appendingPathComponent("sidebar.json"))]
+            .filter { fm.fileExists(atPath: $0.0.path) && !fm.fileExists(atPath: $0.1.path) }
+        // Copying must not turn a file betterlink would refuse into one it trusts.
+        for (from, _) in copies {
+            if let problem = FileSafety.problem(with: from) { throw ConfigError.unsafeFile("Didn't switch: \(problem).") }
+        }
+        // Check a folder that already exists before touching it. One betterlink
+        // creates is private to the user (0700), so it passes.
+        if fm.fileExists(atPath: target.directory.path), let problem = FileSafety.folderProblem(target.directory) {
+            throw ConfigError.unsafeFile("Can't use that folder: \(problem).")
+        }
+        try fm.createDirectory(at: target.directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        if let problem = FileSafety.folderProblem(target.directory) {
+            throw ConfigError.unsafeFile("Can't use that folder: \(problem).")
+        }
+        for (from, to) in copies {
+            if (try? fm.destinationOfSymbolicLink(atPath: from.path)) != nil {
+                // Link to the same file, by its full path (a relative link
+                // would point nowhere from the new folder). Never copy what a
+                // link points to: any program can put a link to a file only
+                // betterlink may read (with Full Disk Access) in a settings
+                // folder, and a copy would hand it that file's contents.
+                try fm.createSymbolicLink(at: to, withDestinationURL: from.resolvingSymlinksInPath())
+            } else {
+                try fm.copyItem(at: from, to: to)
+            }
+        }
     }
 }
 

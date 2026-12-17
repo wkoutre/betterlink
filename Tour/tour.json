@@ -661,10 +661,10 @@
       "steps": [
         {
           "id": "sync-folder",
-          "revision": 5,
+          "revision": 4,
           "title": "Sync your setup between Macs",
-          "body": "Pick a folder that Dropbox, Google Drive or iCloud Drive keeps in sync, the same one on every Mac. Each Mac keeps its own copy of your settings, writes its own file there and reads the others', so edits made on any number of Macs all land. Permissions, and which browser profile shows which Sidebar Profile, stay on each Mac.",
-          "changed": "The sync folder is now the only folder to pick. The settings folder setting is gone, and a Mac that had moved its settings brought them back by itself.",
+          "body": "Pick a folder that Dropbox, Google Drive or iCloud Drive keeps in sync. Each Mac writes its own file there and reads the others', so edits made on two Macs both land. Permissions, and which browser profile shows which Sidebar Profile, stay on each Mac.",
+          "changed": "Sync has a page of its own in the window now, instead of a section of General, and the settings folder moved there with it.",
           "status": "syncFolder",
           "control": "chooseSyncFolder",
           "cli": "betterlink sync set --folder ~/Dropbox/betterlink",
@@ -875,6 +875,7 @@
     "commands": {
       "status": "A read-only overview of what the other steps set up.",
       "browsers": "A read-only list of installed browsers.",
+      "folder": "Moving the settings folder is for people who manage their own dotfiles; the Sync page explains it, below Sync, the guided way to share settings.",
       "tour": "The tour's own commands."
     },
     "settings": {}
