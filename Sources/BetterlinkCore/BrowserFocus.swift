@@ -52,3 +52,52 @@ public enum BrowserFocus {
         return .kept
     }
 }
+
+extension BrowserFocus {
+    /// Which followed window has a browser's focus, and which window with a
+    /// sidebar last had it: the one the sidebar shortcuts, the Command Bar
+    /// and the tab takeover act for (`WindowTracker.frontWindow`). Each
+    /// change is one the sidebar must hear of, since it registers the
+    /// shortcuts only while a window in front has a sidebar.
+    ///
+    /// A window can have the focus while it waits for the browser's word on
+    /// whether it is a browser window (`WindowKinds.awaitsWord`), with no
+    /// sidebar yet. It becomes the one with the sidebar when the word comes,
+    /// not only on the next focus move: before, nothing said so, and every
+    /// sidebar shortcut stayed off after betterlink started with Dia open
+    /// until another window took the focus (MAC-MINI-16, 2026-12-17).
+    public struct State: Equatable, Sendable {
+        /// The followed window that has the browser's focus now.
+        public private(set) var has: Int?
+        /// The window with a sidebar that last had the focus, whether or not
+        /// the browser is in front.
+        public private(set) var shown: Int?
+
+        public init() {}
+
+        /// The focus is on `has` (nil: on a window that isn't followed).
+        /// `sidebar`: it has a sidebar, not only awaiting the browser's word.
+        /// True when anything changed.
+        public mutating func moved(to has: Int?, sidebar: Bool) -> Bool {
+            let shown = sidebar ? has ?? self.shown : self.shown
+            guard has != self.has || shown != self.shown else { return false }
+            self.has = has
+            self.shown = shown
+            return true
+        }
+
+        /// Window `id` got its sidebar. True when it has the focus, and so is
+        /// now the one the sidebar acts for.
+        public mutating func gotSidebar(_ id: Int) -> Bool {
+            guard has == id, shown != id else { return false }
+            shown = id
+            return true
+        }
+
+        /// Window `id` is no longer followed.
+        public mutating func removed(_ id: Int) {
+            if has == id { has = nil }
+            if shown == id { shown = nil }
+        }
+    }
+}

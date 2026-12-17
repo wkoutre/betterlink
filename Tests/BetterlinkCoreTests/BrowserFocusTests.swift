@@ -38,3 +38,59 @@ struct BrowserFocusTests {
         #expect(BrowserFocus.answer(focused: nil, main: nil) == .kept)
     }
 }
+
+/// Which window the sidebar acts for, as the focus moves and windows get
+/// their sidebars.
+struct BrowserFocusStateTests {
+    /// The bug (MAC-MINI-16, 2026-12-17): betterlink started with Dia open.
+    /// Dia's window had the focus while it waited for the extension's word,
+    /// so it had no sidebar and was not the one in front. The word came and
+    /// it got its sidebar, but nothing made it the one in front: every
+    /// sidebar shortcut stayed off until another Dia window took the focus.
+    @Test func aWindowWithTheFocusThatGetsItsSidebarIsTheOneInFront() {
+        var s = BrowserFocus.State()
+        #expect(s.moved(to: 7, sidebar: false))
+        #expect(s.has == 7 && s.shown == nil)
+        #expect(s.gotSidebar(7))
+        #expect(s.shown == 7)
+        // Said once: the same word again changes nothing.
+        #expect(!s.gotSidebar(7))
+    }
+
+    /// A window that gets its sidebar in the background leaves the one in
+    /// front as it is.
+    @Test func aWindowInTheBackgroundThatGetsItsSidebarChangesNothing() {
+        var s = BrowserFocus.State()
+        #expect(s.moved(to: 1, sidebar: true))
+        #expect(!s.gotSidebar(2))
+        #expect(s.has == 1 && s.shown == 1)
+    }
+
+    @Test func theFocusMovingBetweenWindowsWithSidebars() {
+        var s = BrowserFocus.State()
+        #expect(s.moved(to: 1, sidebar: true))
+        #expect(!s.moved(to: 1, sidebar: true))
+        #expect(s.moved(to: 2, sidebar: true))
+        #expect(s.has == 2 && s.shown == 2)
+    }
+
+    /// A palette or app window takes the focus: no followed window has it,
+    /// and the window with a sidebar that had it last stays the one.
+    @Test func aWindowNotFollowedKeepsTheLastWindowWithASidebar() {
+        var s = BrowserFocus.State()
+        _ = s.moved(to: 1, sidebar: true)
+        #expect(s.moved(to: nil, sidebar: false))
+        #expect(s.has == nil && s.shown == 1)
+        // A window still awaiting its word takes the focus: the same.
+        #expect(s.moved(to: 3, sidebar: false))
+        #expect(s.has == 3 && s.shown == 1)
+    }
+
+    @Test func aWindowLetGoIsForgotten() {
+        var s = BrowserFocus.State()
+        _ = s.moved(to: 1, sidebar: true)
+        s.removed(1)
+        #expect(s.has == nil && s.shown == nil)
+        #expect(!s.gotSidebar(1))
+    }
+}

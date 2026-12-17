@@ -710,11 +710,12 @@ final class SidebarController: ObservableObject {
         arrange()
     }
 
-    /// A window that waited for the browser's word is a browser window.
+    /// A window that waited for the browser's word is a browser window. If
+    /// it has the focus, the watcher says so next (`focusChanged`), which
+    /// takes over its tabs and turns the shortcuts on.
     private func known(_ w: TrackedWindow) {
         awaiting[w.id] = nil
         added(w)
-        takeOverFront()
     }
 
     /// `closed`: the window is gone; else only no longer followed, and it gets
