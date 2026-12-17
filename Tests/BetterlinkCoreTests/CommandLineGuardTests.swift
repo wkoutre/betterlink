@@ -4,7 +4,7 @@ import Testing
 
 /// Security audit, Nov 2026: started with `open -n -a betterlink.app --args
 /// agent …`, the command ran with the app's own Full Disk Access, and
-/// `folder.set` and `config.check` then read files for a caller that may not.
+/// `folder.set` (since removed) and `config.check` then read files for a caller that may not.
 @Suite struct CommandLineGuardTests {
     @Test func refusesWhenBetterlinkIsResponsibleForItself() {
         // Started through LaunchServices or launchd: the app's own grants apply.

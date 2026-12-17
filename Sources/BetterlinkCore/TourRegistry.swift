@@ -396,10 +396,10 @@ public enum TourRegistry {
         TourTopic(id: "sync", title: "Sync between Macs",
                   summary: "Share rules and Sidebar Profiles through a folder your cloud drive syncs.",
                   symbol: "arrow.triangle.2.circlepath", tile: .accent, tier: .more, page: "sync", steps: [
-            TourStep(id: "sync-folder", revision: 4,
+            TourStep(id: "sync-folder", revision: 5,
                      title: "Sync your setup between Macs",
-                     body: "Pick a folder that Dropbox, Google Drive or iCloud Drive keeps in sync. Each Mac writes its own file there and reads the others', so edits made on two Macs both land. Permissions, and which browser profile shows which Sidebar Profile, stay on each Mac.",
-                     changed: "Sync has a page of its own in the window now, instead of a section of General, and the settings folder moved there with it.", symbol: "arrow.triangle.2.circlepath",
+                     body: "Pick a folder that Dropbox, Google Drive or iCloud Drive keeps in sync, the same one on every Mac. Each Mac keeps its own copy of your settings, writes its own file there and reads the others', so edits made on any number of Macs all land. Permissions, and which browser profile shows which Sidebar Profile, stay on each Mac.",
+                     changed: "The sync folder is now the only folder to pick. The settings folder setting is gone, and a Mac that had moved its settings brought them back by itself.", symbol: "arrow.triangle.2.circlepath",
                      status: .syncFolder, control: .chooseSyncFolder, requires: nil,
                      cli: "betterlink sync set --folder ~/Dropbox/betterlink", cliWhy: nil),
             TourStep(id: "sync-merge", revision: 1,

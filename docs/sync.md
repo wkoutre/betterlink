@@ -8,7 +8,7 @@ betterlink syncs your settings between Macs through a folder that Dropbox, Googl
 
 The Sync page, per Mac:
 
-1. **Sync folder**: any folder (for example `~/Dropbox/betterlink`). Off until one is picked.
+1. **Sync folder**: any folder (for example `~/Dropbox/betterlink`), the same one on every Mac. Off until one is picked. It is the only folder a person chooses: each Mac keeps its own settings in `~/Library/Application Support/betterlink` and never shares those files directly, so any number of Macs can use one sync folder at once and every change goes through the merge below. (Earlier versions also let the settings folder be moved, and two Macs that pointed it at one cloud folder overwrote each other's rules.json and sidebar.json with no merge. `SettingsHome` brings such a folder back once at launch; see the README.)
 2. **Global settings**: one switch. Covers Link Rules, modifier rules, default apps, the fallback profile, Show log, and config.ts. A default app synced from another Mac is listed on the Default Apps page and applied only when someone there asks (macOS confirms each change).
 3. **Sidebar Profiles**: a switch per profile. For each synced profile, choose its parts: **Favorites**, **Folders and saved links**, and **Appearance** (its name and its theme: color, opacity and blur).
 

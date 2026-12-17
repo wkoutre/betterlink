@@ -18,8 +18,11 @@ final class AppModel: ObservableObject {
 
     /// Browsers betterlink knows that are installed on this Mac.
     @Published private(set) var browsers: [Browser] = []
-    /// Where rules.json and config.ts live (Settings › Settings folder).
+    /// Where rules.json, sidebar.json and config.ts live: the standard folder
+    /// (BETTERLINK_HOME for tests). Sync is the only folder a person chooses.
     @Published private(set) var paths = SettingsFolder.resolve()
+    /// What happened to a settings folder chosen when that was still a setting (SettingsHome), for the Log.
+    static var settingsMove: SettingsHome.Outcome = .nothingChosen
     var store: RuleStore { RuleStore(folder: paths) }
     /// True when BETTERLINK_HOME picks the folder, so the window can't change it.
     let folderFromEnvironment = !(ProcessInfo.processInfo.environment["BETTERLINK_HOME"] ?? "").isEmpty
@@ -574,16 +577,14 @@ final class AppModel: ObservableObject {
 
     // MARK: config.ts
 
-    /// The CLI changed something: re-read the settings folder pointer,
-    /// rules.json and config.ts. The notice itself carries nothing.
+    /// The CLI changed something: re-read rules.json and config.ts. The
+    /// notice itself carries nothing.
     private var reloadObserver: NSObjectProtocol?
     func listenForCLIChanges() {
         reloadObserver = DistributedNotificationCenter.default().addObserver(
             forName: AgentCommand.reloadNotice, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                let folder = SettingsFolder.resolve()
-                if folder != self.paths { self.adoptFolder(folder) }
                 self.reloadRules()
                 self.reloadConfig(force: true)
                 SidebarLibraryModel.shared.reload()
@@ -623,6 +624,9 @@ final class AppModel: ObservableObject {
 
     func startConfig(resourceDirectory: URL) {
         defer { SyncController.shared.attach(settings: paths, note: { [weak self] in self?.note($0) }) }
+        if let words = SettingsHome.describe(Self.settingsMove) {
+            if case .notYet = Self.settingsMove { fail(words) } else { note(words) }
+        }
         if paths.directory == SettingsFolder.defaultDirectory {
             do {
                 if try paths.adoptLegacyConfig() { note("Copied config.ts here from ~/.config/betterlink (the old copy is untouched).") }
@@ -687,33 +691,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Switches to another settings folder, copying rules.json and config.ts
-    /// there when it has none. The old folder is left as it is.
-    func useSettingsFolder(_ url: URL?) {
-        let target = url.map { SettingsFolder(directory: $0) } ?? SettingsFolder(directory: SettingsFolder.defaultDirectory)
-        guard target != paths else { return }
-        do {
-            try paths.copySettings(to: target)
-        } catch {
-            launchError = "Didn't switch folders: \(error)"
-            return
-        }
-        if let url { UserDefaults.standard.set(url.path, forKey: SettingsFolder.defaultsKey) }
-        else { UserDefaults.standard.removeObject(forKey: SettingsFolder.defaultsKey) }
-        adoptFolder(target)
-    }
-
-    private func adoptFolder(_ target: SettingsFolder) {
-        paths = target
-        note("Settings folder is now \(target.directory.path).")
-        SyncController.shared.attach(settings: target, note: { [weak self] in self?.note($0) })
-        watchFolder()
-        reloadRules()
-        reloadConfig(force: true)
-        SidebarLibraryModel.shared.reload(folder: target)
-    }
-
-    func revealSettingsFolder() { NSWorkspace.shared.activateFileViewerSelecting([paths.directory]) }
 
     /// Counts config.ts loads, so a late one is dropped (see `reloadConfig`).
     private var configGeneration = 0

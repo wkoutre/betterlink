@@ -29,55 +29,164 @@ import Testing
         #expect(try String(contentsOf: folder.configFile, encoding: .utf8) == "// new")
     }
 
-    /// Review F2 (#14): the sidebar's Favorites and folders move with the rules.
-    @Test func switchingFoldersCarriesTheSidebarLibrary() throws {
-        let a = SettingsFolder(directory: try temp()), b = SettingsFolder(directory: try temp())
-        try SidebarStore(folder: a).update { lib in lib.update(lib.profiles[0].id) { $0.addFolder("Travel") } }
-        try a.copySettings(to: b)
-        #expect(try SidebarStore(folder: b).load().profiles[0].items.count == 1)
+    // MARK: SettingsHome: a chosen folder comes back to the standard one
+
+    func defaults(choosing folder: URL?) throws -> UserDefaults {
+        let d = try #require(UserDefaults(suiteName: "bl-test-\(UUID().uuidString)"))
+        if let folder { d.set(folder.path, forKey: SettingsFolder.defaultsKey) }
+        return d
     }
 
-    @Test func switchingFoldersCopiesSettingsButNeverOverwrites() throws {
-        let a = SettingsFolder(directory: try temp()), b = SettingsFolder(directory: try temp())
-        try RuleStore(folder: a).save(RuleStore.Contents(rules: [Rule(kind: .domain, pattern: "acme.com", profile: "Default")]))
-        try "// a".write(to: a.configFile, atomically: true, encoding: .utf8)
-        try "// b".write(to: b.configFile, atomically: true, encoding: .utf8)
-        try a.copySettings(to: b)
-        #expect(try RuleStore(folder: b).load().rules.count == 1)
-        #expect(try String(contentsOf: b.configFile, encoding: .utf8) == "// b")
+    func write(_ text: String, _ folder: SettingsFolder, _ name: String) throws {
+        try text.write(to: folder.directory.appendingPathComponent(name), atomically: true, encoding: .utf8)
     }
 
-    @Test func refusesAFolderOthersCanWrite() throws {
-        let a = SettingsFolder(directory: try temp()), b = SettingsFolder(directory: try temp())
-        try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: b.directory.path)
-        #expect(throws: (any Error).self) { try a.copySettings(to: b) }
+    func read(_ folder: SettingsFolder, _ name: String) -> String? {
+        try? String(contentsOf: folder.directory.appendingPathComponent(name), encoding: .utf8)
     }
 
-    /// PR #2 review F2: copying never launders a file FileSafety would refuse.
-    @Test func adoptRefusesAnUnsafeOldConfig() throws {
-        let oldDir = try temp()
-        let old = oldDir.appendingPathComponent("config.ts")
-        try "// old".write(to: old, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: oldDir.path)
-        let folder = SettingsFolder(directory: try temp())
-        #expect(throws: (any Error).self) { try folder.adoptLegacyConfig(from: old) }
-        #expect(!FileManager.default.fileExists(atPath: folder.configFile.path))
+    func notes(device: String?, history: Int) throws -> String {
+        var n = SyncLocal()
+        n.device = device
+        n.history = (0..<history).map { i in
+            SyncHistoryEntry(date: Date(), batch: UUID(), entity: "rule:\(i)", kind: .deleted, what: "Rule \(i)", from: "Air", previous: [:])
+        }
+        return String(decoding: try JSONEncoder().encode(n), as: UTF8.self)
     }
 
-    @Test func switchingRefusesUnsafeSourceFiles() throws {
-        let a = SettingsFolder(directory: try temp()), b = SettingsFolder(directory: try temp())
-        try RuleStore(folder: a).save(RuleStore.Contents())
-        try FileManager.default.setAttributes([.posixPermissions: 0o666], ofItemAtPath: a.rulesFile.path)
-        #expect(throws: (any Error).self) { try a.copySettings(to: b) }
-        #expect(!FileManager.default.fileExists(atPath: b.rulesFile.path))
+    @Test func nothingChosenChangesNothing() throws {
+        let standard = SettingsFolder(directory: try temp())
+        try write("{}", standard, "rules.json")
+        #expect(SettingsHome.bringBack(defaults: try defaults(choosing: nil), environment: [:], standard: standard, device: "me") == .nothingChosen)
+        #expect(read(standard, "rules.json") == "{}")
     }
 
-    /// Security audit, Nov 2026: `folder.set` copied whatever a symlinked
-    /// rules.json or config.ts pointed at. Any program can plant such a link
-    /// (and choose the settings folder), so with Full Disk Access betterlink
-    /// would copy a file that program may not read to where it can. The new
-    /// folder gets a link to the same file instead; nothing is read.
-    @Test func switchingFoldersLinksASymlinkedFileInsteadOfCopyingItsTarget() throws {
+    @Test func betterlinkHomeIsNeverMoved() throws {
+        let chosen = SettingsFolder(directory: try temp()), standard = SettingsFolder(directory: try temp())
+        try write("chosen", chosen, "rules.json")
+        let d = try defaults(choosing: chosen.directory)
+        #expect(SettingsHome.bringBack(defaults: d, environment: ["BETTERLINK_HOME": "/tmp/x"], standard: standard, device: "me") == .nothingChosen)
+        #expect(d.string(forKey: SettingsFolder.defaultsKey) != nil)
+        #expect(read(standard, "rules.json") == nil)
+    }
+
+    @Test func choosingTheStandardFolderOnlyForgetsTheChoice() throws {
+        let standard = SettingsFolder(directory: try temp())
+        try write("mine", standard, "rules.json")
+        let d = try defaults(choosing: standard.directory)
+        #expect(SettingsHome.bringBack(defaults: d, environment: [:], standard: standard, device: "me") == .nothingChosen)
+        #expect(d.string(forKey: SettingsFolder.defaultsKey) == nil)
+        #expect(read(standard, "rules.json") == "mine")
+    }
+
+    /// Nick's MacBook Pro, 2026-12-17: settings moved into the Google Drive
+    /// folder Sync uses. They come back whole, with this Mac's sync history;
+    /// the standard folder's older copies go aside, and the Drive folder is
+    /// left as it was.
+    @Test func bringsTheChosenFolderBackAndKeepsWhatItReplaces() throws {
+        let chosen = SettingsFolder(directory: try temp()), standard = SettingsFolder(directory: try temp())
+        for (name, text) in [("rules.json", "new rules"), ("sidebar.json", "new sidebar"), ("config.ts", "// new"),
+                             ("sidebar-history.json", "new undo"), ("config.ts.Air.2026-12-01.bak", "// bak"), ("other.bak", "x")] {
+            try write(text, chosen, name)
+        }
+        try write(try notes(device: "me", history: 50), chosen, "sync-local.json")
+        try write("old rules", standard, "rules.json")
+        try write("new sidebar", standard, "sidebar.json")        // the same: stays, isn't set aside
+        try write(try notes(device: "me", history: 4), standard, "sync-local.json")
+        let d = try defaults(choosing: chosen.directory)
+
+        let outcome = SettingsHome.bringBack(defaults: d, environment: [:], standard: standard, device: "me",
+                                             now: Date(timeIntervalSince1970: 1_797_000_000))
+        guard case .moved(let m) = outcome else { Issue.record("not moved: \(outcome)"); return }
+        #expect(d.string(forKey: SettingsFolder.defaultsKey) == nil)
+        #expect(read(standard, "rules.json") == "new rules")
+        #expect(read(standard, "sidebar.json") == "new sidebar")
+        #expect(read(standard, "config.ts") == "// new")
+        #expect(read(standard, "sidebar-history.json") == "new undo")
+        #expect(read(standard, "config.ts.Air.2026-12-01.bak") == "// bak")
+        #expect(read(standard, "other.bak") == nil)              // only config.ts's own copies
+        #expect(SyncLocalStore(folder: standard).load().history.count == 50)
+        #expect(SyncLocalStore(folder: standard).load().device == "me")
+        #expect(!m.notesLeftBehind)
+        // What it replaced is kept, and only what differed.
+        let earlier = try #require(m.earlier)
+        #expect(earlier.deletingLastPathComponent().standardizedFileURL == standard.directory.standardizedFileURL)
+        #expect(try String(contentsOf: earlier.appendingPathComponent("rules.json"), encoding: .utf8) == "old rules")
+        #expect(!FileManager.default.fileExists(atPath: earlier.appendingPathComponent("sidebar.json").path))
+        #expect(FileManager.default.fileExists(atPath: earlier.appendingPathComponent("sync-local.json").path))
+        // The chosen folder is untouched.
+        #expect(read(chosen, "rules.json") == "new rules")
+        #expect(read(chosen, "config.ts") == "// new")
+        // Run again: nothing is chosen any more.
+        #expect(SettingsHome.bringBack(defaults: d, environment: [:], standard: standard, device: "me") == .nothingChosen)
+        #expect(SettingsHome.describe(outcome)?.contains(chosen.directory.path) == true)
+    }
+
+    /// A file the chosen folder no longer has (config.ts deleted there) must
+    /// not come back to life from the standard folder's older copy.
+    @Test func aFileTheChosenFolderDroppedGoesAside() throws {
+        let chosen = SettingsFolder(directory: try temp()), standard = SettingsFolder(directory: try temp())
+        try write("rules", chosen, "rules.json")
+        try write("// stale", standard, "config.ts")
+        guard case .moved(let m) = SettingsHome.bringBack(defaults: try defaults(choosing: chosen.directory), environment: [:],
+                                                           standard: standard, device: "me") else { Issue.record("not moved"); return }
+        #expect(read(standard, "config.ts") == nil)
+        #expect(try String(contentsOf: try #require(m.earlier).appendingPathComponent("config.ts"), encoding: .utf8) == "// stale")
+    }
+
+    /// A folder two Macs shared holds the other Mac's sync notes: they stay
+    /// behind, and the notes left here make the next sync treat this Mac as
+    /// new (SyncGuard's fresh), so the shared settings win and nothing is deleted.
+    @Test func anotherMacsSyncNotesStayBehind() throws {
+        let chosen = SettingsFolder(directory: try temp()), standard = SettingsFolder(directory: try temp())
+        try write("rules", chosen, "rules.json")
+        try write(try notes(device: "other-mac", history: 3), chosen, "sync-local.json")
+        guard case .moved(let m) = SettingsHome.bringBack(defaults: try defaults(choosing: chosen.directory), environment: [:],
+                                                           standard: standard, device: "me") else { Issue.record("not moved"); return }
+        #expect(m.notesLeftBehind)
+        let here = SyncLocalStore(folder: standard).load()
+        #expect(here.history.isEmpty)
+        #expect(here.device != nil && here.device != "me")
+    }
+
+    /// Google Drive not running yet at login: the folder isn't there, or is
+    /// there empty. Nothing changes, the choice stays, the next launch retries.
+    @Test func aMissingOrEmptyFolderWaits() throws {
+        let standard = SettingsFolder(directory: try temp())
+        try write("mine", standard, "rules.json")
+        let gone = try temp().appendingPathComponent("not-there", isDirectory: true)
+        let empty = try temp()
+        for folder in [gone, empty] {
+            let d = try defaults(choosing: folder)
+            guard case .notYet = SettingsHome.bringBack(defaults: d, environment: [:], standard: standard, device: "me") else {
+                Issue.record("moved from \(folder.path)"); continue
+            }
+            #expect(d.string(forKey: SettingsFolder.defaultsKey) == folder.path)
+        }
+        #expect(read(standard, "rules.json") == "mine")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: standard.directory.path) == ["rules.json"])
+    }
+
+    @Test func refusesAnUnsafeFileAndChangesNothing() throws {
+        let chosen = SettingsFolder(directory: try temp()), standard = SettingsFolder(directory: try temp())
+        try write("rules", chosen, "rules.json")
+        try write("// open to all", chosen, "config.ts")
+        try FileManager.default.setAttributes([.posixPermissions: 0o666], ofItemAtPath: chosen.configFile.path)
+        try write("mine", standard, "rules.json")
+        let d = try defaults(choosing: chosen.directory)
+        guard case .notYet = SettingsHome.bringBack(defaults: d, environment: [:], standard: standard, device: "me") else {
+            Issue.record("moved an unsafe file"); return
+        }
+        #expect(read(standard, "rules.json") == "mine")
+        #expect(read(standard, "config.ts") == nil)
+    }
+
+    /// Security audit, Nov 2026: copying whatever a symlinked rules.json or
+    /// config.ts pointed at would let any program that can name the folder
+    /// have betterlink (with Full Disk Access) copy a file it may not read
+    /// to where it can. The standard folder gets a link to the same file
+    /// instead; nothing is read.
+    @Test func linksASymlinkedFileInsteadOfCopyingItsTarget() throws {
         let fm = FileManager.default
         let elsewhere = try temp()
         let secret = elsewhere.appendingPathComponent("private.txt")
@@ -85,32 +194,19 @@ import Testing
         let dotfiles = elsewhere.appendingPathComponent("rules.json")
         try RuleStore(file: dotfiles).save(RuleStore.Contents(rules: [Rule(kind: .domain, pattern: "acme.com", profile: "Default")]))
 
-        let a = SettingsFolder(directory: try temp()), b = SettingsFolder(directory: try temp())
-        try fm.createSymbolicLink(at: a.configFile, withDestinationURL: secret)
-        // A relative link, as a dotfiles manager makes: it must still resolve from the new folder.
-        try fm.createSymbolicLink(atPath: a.rulesFile.path,
+        let chosen = SettingsFolder(directory: try temp()), standard = SettingsFolder(directory: try temp())
+        try fm.createSymbolicLink(at: chosen.configFile, withDestinationURL: secret)
+        // A relative link, as a dotfiles manager makes: it must still resolve from the standard folder.
+        try fm.createSymbolicLink(atPath: chosen.rulesFile.path,
                                   withDestinationPath: "../\(elsewhere.lastPathComponent)/rules.json")
-        try a.copySettings(to: b)
+        guard case .moved = SettingsHome.bringBack(defaults: try defaults(choosing: chosen.directory), environment: [:],
+                                                   standard: standard, device: "me") else { Issue.record("not moved"); return }
 
-        for (file, target) in [(b.configFile, secret), (b.rulesFile, dotfiles)] {
+        for (file, target) in [(standard.configFile, secret), (standard.rulesFile, dotfiles)] {
             let type = try fm.attributesOfItem(atPath: file.path)[.type] as? FileAttributeType
             #expect(type == .typeSymbolicLink, "\(file.lastPathComponent) must be a link, not a copy")
             #expect(try fm.destinationOfSymbolicLink(atPath: file.path) == target.resolvingSymlinksInPath().path)
         }
-        // The linked rules still load from the new folder, and a save goes to the one shared file.
-        #expect(try RuleStore(folder: b).load().rules.count == 1)
-        try RuleStore(folder: b).update { $0.rules.removeAll() }
-        #expect(try RuleStore(file: dotfiles).load().rules.isEmpty)
-    }
-
-    /// A plain file is still copied, so the two folders stay independent.
-    @Test func switchingFoldersStillCopiesPlainFiles() throws {
-        let a = SettingsFolder(directory: try temp()), b = SettingsFolder(directory: try temp())
-        try "// a".write(to: a.configFile, atomically: true, encoding: .utf8)
-        try a.copySettings(to: b)
-        let type = try FileManager.default.attributesOfItem(atPath: b.configFile.path)[.type] as? FileAttributeType
-        #expect(type == .typeRegular)
-        try "// changed".write(to: a.configFile, atomically: true, encoding: .utf8)
-        #expect(try String(contentsOf: b.configFile, encoding: .utf8) == "// a")
+        #expect(try RuleStore(folder: standard).load().rules.count == 1)
     }
 }
