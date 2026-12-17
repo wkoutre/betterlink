@@ -473,17 +473,14 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     expect(JSON.parse(json)).toEqual({ install: false })
   })
 
-  test('folder reset asks for the standard folder', () => {
-    const d = home()
-    const fake = join(d, 'fake-app')
-    // Saves the JSON input ($3, after `agent <command>`) and answers ok.
-    writeFileSync(fake, `#!/bin/sh\nprintf '%s' "$3" > '${join(d, 'sent.json')}'\necho '{"version":1,"ok":true}'\n`)
-    chmodSync(fake, 0o755)
-    const r = spawnSync('bun', [bin, 'folder', 'reset', '--json'], {
-      encoding: 'utf8', env: { ...process.env, BETTERLINK_HOME: d, BETTERLINK_APP_BINARY: fake },
-    })
-    expect(r.status).toBe(0)
-    expect(JSON.parse(readFileSync(join(d, 'sent.json'), 'utf8'))).toEqual({ standard: true })
+  // One folder setting (PR 257): the settings folder can't be chosen any
+  // more, so there is no folder command; Sync's folder is the only one.
+  test('has no folder command: sync set --folder is the one folder setting', () => {
+    const llms = spawnSync('bun', [bin, '--llms'], { encoding: 'utf8', env: { ...process.env, BETTERLINK_APP_BINARY: app } }).stdout
+    expect(llms).not.toContain('betterlink folder')
+    expect(llms).toContain('betterlink sync set')
+    const r = spawnSync('bun', [bin, 'folder', 'get', '--json'], { encoding: 'utf8', env: { ...process.env, BETTERLINK_HOME: home(), BETTERLINK_APP_BINARY: app } })
+    expect(r.status).not.toBe(0)
   })
 
   // The tour (docs/tour.md): what the window shows, an agent can read, mark
