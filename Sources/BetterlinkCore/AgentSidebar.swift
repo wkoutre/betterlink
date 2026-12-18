@@ -280,7 +280,7 @@ extension Agent {
         }
         let color = try colorWord.map { w -> SidebarTheme.ColorChoice in
             guard let c = SidebarTheme.color(w) else {
-                throw fail("color must be browser (the browser profile's own), none (the standard look) or a color such as #3366CC.")
+                throw fail("color must be browser (the browser profile's own), none (the standard look), a swatch (\(SidebarTheme.swatches.map(\.name).joined(separator: ", "))) or a color such as #3366CC.")
             }
             return c
         }

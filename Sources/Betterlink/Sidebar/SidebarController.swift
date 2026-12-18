@@ -189,7 +189,7 @@ final class SidebarController: ObservableObject {
         tokens.append(NotificationCenter.default.addObserver(forName: ProModel.changed, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                for i in self.instances.values { i.restyle() }
+                self.restyleAll()
                 self.updateFavoriteKeys()
             }
         })
@@ -227,6 +227,9 @@ final class SidebarController: ObservableObject {
     }
 
     func requestTrust() { WindowTracker.requestTrust() }
+
+    /// Every sidebar paints its theme again (Pro began or ended, a theme being tried).
+    func restyleAll() { for i in instances.values { i.restyle() } }
 
     /// Every installed browser the sidebar attaches to until the list is
     /// changed (`Browser.attachesByDefault`).

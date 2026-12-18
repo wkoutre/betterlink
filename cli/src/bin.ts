@@ -426,7 +426,7 @@ const sidebarProfiles = Cli.create('profiles', {
     description: "How a Sidebar Profile's sidebar is drawn: its color, opacity and blur. By default it takes the browser profile's own color, solid; give only what to change",
     options: z.object({
       ...sidebarProfileOption,
-      color: z.string().optional().describe('"browser" (the browser profile\'s color), "none" (the standard look) or a color such as #3366CC'),
+      color: z.string().optional().describe('"browser" (the browser profile\'s color), "none" (the standard look), a swatch (grey, blue, red, yellow, green, pink, purple, cyan, orange) or a color such as #3366CC'),
       opacity: z.number().min(0).max(100).optional().describe('Percent, 0 to 100. Below 100 what is behind the sidebar shows through; raised to what keeps the text readable'),
       blur: onOff('blur what shows through, or show it as it is').optional(),
       reset: z.boolean().optional().describe('Back to the standard theme'),

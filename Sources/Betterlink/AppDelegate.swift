@@ -161,7 +161,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     /// Makes betterlink the active app on purpose, with its window in front.
     func activateSelf() {
-        if !NSApp.isActive { activatingSelf = true }
+        // Not in front, so the activation this asks for is betterlink's own.
+        // `isActive` alone can't tell: after a sidebar menu closes it reads
+        // true while the browser is still in front, and the activation that
+        // follows would put the window away as if a link had caused it
+        // (PR 264, logged on MAC-MINI-16).
+        if !NSApp.isActive || NSWorkspace.shared.frontmostApplication?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            activatingSelf = true
+        }
         keptBehind = nil
         NSApp.activate(ignoringOtherApps: true)
     }

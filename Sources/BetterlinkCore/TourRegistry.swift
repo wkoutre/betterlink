@@ -391,10 +391,10 @@ public enum TourRegistry {
         TourTopic(id: "sidebar-theme", title: "Sidebar looks",
                   summary: "A look for each Sidebar Profile, and icons of your own.",
                   symbol: "paintpalette", tile: .tileViolet, tier: .more, page: "tabs", steps: [
-            TourStep(id: "sidebar-theme", revision: 1,
+            TourStep(id: "sidebar-theme", revision: 2,
                      title: "Give each Sidebar Profile its own look",
-                     body: "The sidebar takes its browser profile's color unless you choose another. Pick a color, lower the opacity to see the windows behind it, and blur them or not. Text stays readable whatever you pick, so opacity stops where it would not be.",
-                     changed: nil, symbol: "paintpalette",
+                     body: "The sidebar takes its browser profile's color unless you choose another. In the sidebar, the gear's Theme menu changes it right there: pick a color, lower the opacity to see the windows behind it, and blur them or not, watching the sidebar as you go. Text stays readable whatever you pick, so opacity stops where it would not be.",
+                     changed: "Theme in the sidebar's gear menu now changes the look right in the menu, with the sidebar showing each change, instead of opening this window.", symbol: "paintpalette",
                      status: nil, control: .sidebarTheme, requires: .sidebarBrowser,
                      cli: "betterlink sidebar profiles theme --opacity 85", cliWhy: nil),
             TourStep(id: "sidebar-own-icons", revision: 2,

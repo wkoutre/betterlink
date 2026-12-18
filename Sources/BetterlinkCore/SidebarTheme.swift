@@ -1,4 +1,5 @@
 import Foundation
+import TabSyncCore
 
 /// How a Sidebar Profile's sidebar is drawn. By default it takes its browser
 /// profile's color, solid, as it always has; a theme changes only what it says.
@@ -25,17 +26,28 @@ public struct SidebarTheme: Equatable, Sendable {
     }
 
     public static let standard = SidebarTheme()
+
+    /// The color this theme paints with beside a browser profile of
+    /// `browserColor`, or nil for the standard material.
+    public func hex(browserColor: UInt32?) -> UInt32? {
+        switch color {
+        case .browser: return browserColor
+        case .custom(let c): return c
+        case .none: return nil
+        }
+    }
+
+    /// The lowest opacity its color can have and keep its text readable over
+    /// anything behind it (1 without a color: nothing to lower).
+    public func lowestOpacity(browserColor: UInt32?) -> Double {
+        hex(browserColor: browserColor).map { SidebarPalette.lowestOpacity(profileColor: $0, blurred: blur) } ?? 1
+    }
     public var isStandard: Bool { self == .standard }
 
     /// What a sidebar showing this theme looks like, beside a browser profile
     /// of `browserColor` (nil: it has none).
     public func style(browserColor: UInt32?) -> SidebarStyle {
-        let hex: UInt32?
-        switch color {
-        case .browser: hex = browserColor
-        case .custom(let c): hex = c
-        case .none: hex = nil
-        }
+        let hex = hex(browserColor: browserColor)
         // Without a color the system's material is the whole background:
         // it stays, blurred, or nothing would be behind the text.
         guard let hex else { return SidebarStyle(palette: nil, blur: true) }
@@ -55,11 +67,20 @@ public struct SidebarTheme: Equatable, Sendable {
 
     public static func hex(_ c: UInt32) -> String { String(format: "#%06X", c & 0xFFFFFF) }
 
-    /// "browser", "none", or a color as #RRGGBB, RRGGBB or #RGB. Nil for anything else.
+    /// The colors offered as swatches (the sidebar's Theme menu): Chrome's tab
+    /// group colors, by name, so a sidebar can match a folder or a tab group.
+    public static var swatches: [(name: String, hex: UInt32)] { TabGroup.colors.map { ($0, TabGroup.rgb($0)) } }
+
+    /// The swatch's name for `hex`, or nil when it is none of them.
+    public static func swatchName(_ hex: UInt32) -> String? { swatches.first { $0.hex == hex }?.name }
+
+    /// "browser", "none", a swatch's name ("blue"), or a color as #RRGGBB,
+    /// RRGGBB or #RGB. Nil for anything else. A swatch is kept as its color.
     public static func color(_ word: String) -> ColorChoice? {
         let w = word.trimmingCharacters(in: .whitespaces).lowercased()
         if w == "browser" { return .browser }
         if w == "none" { return ColorChoice.none }
+        if let s = swatches.first(where: { $0.name == w }) { return .custom(s.hex) }
         var digits = w.hasPrefix("#") ? String(w.dropFirst()) : w
         if digits.count == 3 { digits = digits.map { "\($0)\($0)" }.joined() }
         guard digits.count == 6, digits.allSatisfy(\.isHexDigit), let v = UInt32(digits, radix: 16) else { return nil }

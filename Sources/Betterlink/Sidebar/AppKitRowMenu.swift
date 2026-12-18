@@ -11,16 +11,23 @@ import SwiftUI
 /// the whole sidebar (issue 240). A menu betterlink builds and drops itself
 /// can't be kept by anyone else.
 struct RowMenuItem {
-    enum Kind { case action(() -> Void), submenu([RowMenuItem]), separator }
+    /// `header`: a section's title, not chosen. `view`: controls drawn in the
+    /// menu, used without closing it (the Theme menu's), made when it opens.
+    enum Kind { case action(() -> Void), submenu([RowMenuItem]), separator, header, view(() -> NSView) }
     var title = ""
     var kind: Kind
     var enabled = true
     /// A picture before the title, such as a color's swatch.
     var image: NSImage?
+    /// Drawn with a checkmark: the choice in force.
+    var checked = false
 
-    static func button(_ title: String, enabled: Bool = true, image: NSImage? = nil, _ action: @escaping () -> Void) -> RowMenuItem {
-        RowMenuItem(title: title, kind: .action(action), enabled: enabled, image: image)
+    static func button(_ title: String, enabled: Bool = true, image: NSImage? = nil, checked: Bool = false,
+                       _ action: @escaping () -> Void) -> RowMenuItem {
+        RowMenuItem(title: title, kind: .action(action), enabled: enabled, image: image, checked: checked)
     }
+    static func header(_ title: String) -> RowMenuItem { RowMenuItem(title: title, kind: .header) }
+    static func view(_ make: @escaping () -> NSView) -> RowMenuItem { RowMenuItem(kind: .view(make)) }
     static func menu(_ title: String, _ items: [RowMenuItem]) -> RowMenuItem {
         RowMenuItem(title: title, kind: .submenu(items))
     }
@@ -53,12 +60,19 @@ struct RowMenuItem {
                 ns.representedObject = target
                 ns.isEnabled = item.enabled
                 ns.image = item.image
+                ns.state = item.checked ? .on : .off
                 menu.addItem(ns)
             case .submenu(let children):
                 let ns = NSMenuItem(title: item.title, action: nil, keyEquivalent: "")
                 ns.submenu = nsMenu(children)
                 ns.submenu?.title = item.title
                 ns.isEnabled = item.enabled
+                menu.addItem(ns)
+            case .header:
+                menu.addItem(.sectionHeader(title: item.title))
+            case .view(let make):
+                let ns = NSMenuItem()
+                ns.view = make()
                 menu.addItem(ns)
             }
         }
@@ -86,9 +100,15 @@ struct RowMenuContent: View {
             case .separator: Divider()
             case .action(let run):
                 Button { run() } label: {
-                    if let image = item.image { Label { Text(item.title) } icon: { Image(nsImage: image) } } else { Text(item.title) }
+                    if item.checked { Label(item.title, systemImage: "checkmark") }
+                    else if let image = item.image { Label { Text(item.title) } icon: { Image(nsImage: image) } } else { Text(item.title) }
                 }
                 .disabled(!item.enabled)
+            case .header:
+                Section(item.title) {}
+            case .view:
+                // Controls in a menu are AppKit's alone; a SwiftUI menu leaves them out.
+                EmptyView()
             case .submenu(let children):
                 Menu(item.title) { RowMenuContent(items: children) }.disabled(!item.enabled)
             }
@@ -122,6 +142,43 @@ extension RowMenuItem {
             nsMenu(items).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
         }
     }
+}
+
+/// Where a button's menu opens: under the view `MenuAnchorView` puts behind
+/// the button, on the screen and in no view, for the reason `popUp(_:with:in:)` gives.
+@MainActor
+final class MenuAnchor {
+    fileprivate weak var view: NSView?
+
+    /// Builds the menu, shows it under the button until it closes, then drops it.
+    func popUp(_ items: [RowMenuItem]) {
+        guard !items.isEmpty else { return }
+        let menu = RowMenuItem.nsMenu(items)
+        guard let view, let window = view.window else {
+            menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+            return
+        }
+        menu.appearance = view.effectiveAppearance
+        let r = window.convertToScreen(view.convert(view.bounds, to: nil))
+        menu.popUp(positioning: nil, at: NSPoint(x: r.minX, y: r.minY - 4), in: nil)
+    }
+}
+
+/// Marks where a `MenuAnchor` opens its menu. Never takes a click.
+struct MenuAnchorView: NSViewRepresentable {
+    let anchor: MenuAnchor
+
+    final class Mark: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Mark {
+        let v = Mark()
+        anchor.view = v
+        return v
+    }
+
+    func updateNSView(_ nsView: Mark, context: Context) { anchor.view = nsView }
 }
 
 /// Where each row with a menu is, in the coordinates of the list that holds

@@ -235,8 +235,8 @@ public enum ProLicense {
 
     /// The theme a sidebar is drawn with: its own with Pro, else the
     /// standard one (the browser profile's color).
-    public static func theme(of profile: SidebarProfile, access: ProAccess) -> SidebarTheme {
-        access.isPro ? profile.look : .standard
+    public static func theme(of profile: SidebarProfile, access: ProAccess, trying draft: SidebarTheme? = nil) -> SidebarTheme {
+        access.isPro ? draft ?? profile.look : .standard
     }
 
     /// What a refused Pro action says, in the window and the CLI.
