@@ -19,6 +19,7 @@ struct SidebarSettingsTests {
         #expect(s.side == .right)
         #expect(s.takeOverTabs && s.peekOnEdge && !s.switchToOpenTab && !s.newTabsFirst)
         #expect(s.shortcut == .sidebarDefault && s.findShortcut == .findTabDefault)
+        #expect(s.tabPreviews, "Previous Tab and Next Tab show the tab switcher until turned off")
     }
 
     // `betterlink sidebar settings set --enabled on --browsers chrome` writes
@@ -33,6 +34,7 @@ struct SidebarSettingsTests {
         d.set(false, forKey: "sidebar.peek")
         d.set(true, forKey: RoutedTab.defaultsKey)
         d.set(true, forKey: "sidebar.newTabsFirst")
+        d.set(false, forKey: SidebarSettings.tabPreviewsKey)
         let s = SidebarSettings.load(d)
         // What the app does next (save()) can't change what was read.
         d.set(false, forKey: "sidebar.enabled")
@@ -40,5 +42,6 @@ struct SidebarSettingsTests {
         #expect(s.browsers == ["com.google.Chrome"])
         #expect(s.side == .left)
         #expect(!s.takeOverTabs && !s.peekOnEdge && s.switchToOpenTab && s.newTabsFirst)
+        #expect(!s.tabPreviews)
     }
 }

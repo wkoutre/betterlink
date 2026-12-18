@@ -25,6 +25,11 @@ struct SidebarSettings: Equatable, Sendable {
     var picked: [PickedShortcut: Shortcut]
     /// The note a sidebar shows when one of its shortcuts worked.
     var toasts: ShortcutToasts
+    /// Previous Tab and Next Tab show the tab switcher with page previews (on until turned off).
+    var tabPreviews: Bool
+
+    static let tabPreviewsKey = "sidebar.tabPreviews"
+    static func tabPreviews(in d: UserDefaults) -> Bool { d.object(forKey: tabPreviewsKey) as? Bool ?? true }
 
     static func load(_ d: UserDefaults) -> SidebarSettings {
         SidebarSettings(
@@ -39,6 +44,7 @@ struct SidebarSettings: Equatable, Sendable {
             findShortcut: Shortcut.load(d, key: "sidebar.findShortcut") ?? .findTabDefault,
             favoriteShortcuts: FavoriteShortcuts.load(d),
             picked: PickedShortcut.loadAll(d),
-            toasts: ShortcutToasts.load(d))
+            toasts: ShortcutToasts.load(d),
+            tabPreviews: tabPreviews(in: d))
     }
 }

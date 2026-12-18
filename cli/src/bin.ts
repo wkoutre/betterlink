@@ -488,12 +488,17 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         .string()
         .optional()
         .describe(
-          'Previous Tab: back to the tab the browser profile in front had before. Command, Control or Option with a key ("ctrl+j"), or "none" (the default)',
+          'Previous Tab. With tabPreviews on: moves the tab switcher\'s choice back one card while its keys are held ("ctrl+shift+tab"). Off: back to the tab the browser profile in front had before. Command, Control or Option with a key, or "none" (the default)',
         ),
       recentForwardShortcut: z
         .string()
         .optional()
-        .describe('Next Tab: forward again after Previous Tab. Command, Control or Option with a key, or "none" (the default)'),
+        .describe(
+          'Next Tab. With tabPreviews on: the tab you were on before, and while its keys are held each press moves the tab switcher one card on ("ctrl+tab"). Off: forward again after Previous Tab. Command, Control or Option with a key, or "none" (the default)',
+        ),
+      tabPreviews: onOff(
+        "while Next Tab's or Previous Tab's keys are held, show the window's tabs as cards with a picture of each page, most recent first, and switch to the chosen one when the keys are let go (on by default)",
+      ).optional(),
       tabAboveShortcut: z
         .string()
         .optional()
@@ -549,6 +554,7 @@ const sidebarSettings = Cli.create('settings', { description: 'The sidebar on th
         saveTabShortcut: o.saveTabShortcut,
         recentBackShortcut: o.recentBackShortcut,
         recentForwardShortcut: o.recentForwardShortcut,
+        tabPreviews: o.tabPreviews && isOn(o.tabPreviews),
         tabAboveShortcut: o.tabAboveShortcut,
         tabBelowShortcut: o.tabBelowShortcut,
         undoShortcut: o.undoShortcut,

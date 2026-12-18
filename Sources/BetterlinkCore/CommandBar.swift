@@ -272,6 +272,9 @@ public enum CommandBar {
         /// Previous Tab and Next Tab have a tab to go to.
         public var recentBack = false
         public var recentForward = false
+        /// They are the tab switcher's (previews on): Next Tab goes to the
+        /// tab you were on before, Previous Tab to the one used longest ago.
+        public var tabSwitcher = false
         /// Other browser profiles a tab can be sent to, as the tab menu names them.
         public var sendTo: [String] = []
         public init() {}
@@ -359,8 +362,13 @@ public enum CommandBar {
             if let step = c.undo { add("sidebar.undo", "Undo in the Sidebar", step, "revert take back") }
             if let step = c.redo { add("sidebar.redo", "Redo in the Sidebar", step, "again") }
             if c.hasTab {
-                if c.recentBack { add("tab.recentBack", "Previous Tab", "The tab you were on before", "last recent back switch history") }
-                if c.recentForward { add("tab.recentForward", "Next Tab", "The tab you went back from", "recent forward switch history") }
+                if c.tabSwitcher {
+                    if c.recentForward { add("tab.recentForward", "Next Tab", "The tab you were on before", "last recent forward switch history") }
+                    if c.recentBack { add("tab.recentBack", "Previous Tab", "The tab you used longest ago", "oldest recent back switch history") }
+                } else {
+                    if c.recentBack { add("tab.recentBack", "Previous Tab", "The tab you were on before", "last recent back switch history") }
+                    if c.recentForward { add("tab.recentForward", "Next Tab", "The tab you went back from", "recent forward switch history") }
+                }
                 // They follow the list on screen, so only while it shows.
                 if c.sidebarShown {
                     add("tab.above", "Tab Above", "As the sidebar lists them", "previous up sidebar order")

@@ -29,8 +29,11 @@ const link = createLink({
   hello: () => makeHello({ version: browser.runtime.getManifest().version, userAgent: navigator.userAgent, instance: id }),
 });
 
-// No icons: Safari has no favicon store an extension can read.
-const bridge = createBridge(safariApi(browser, browser.runtime.getURL("safari/placeholder.html")), link.send, () => Date.now(), async () => "");
+// No icons: Safari has no favicon store an extension can read. No pictures
+// for the tab switcher yet: Safari's messages go to the app one at a time
+// (link.js), and a picture would hold up the tab events behind it.
+const bridge = createBridge(safariApi(browser, browser.runtime.getURL("safari/placeholder.html")), link.send, () => Date.now(), async () => "",
+  async () => "", { pictures: false });
 link.attach(bridge);
 bridge.attach();
 

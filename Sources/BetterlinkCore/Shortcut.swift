@@ -114,7 +114,7 @@ public struct Shortcut: Codable, Equatable, Sendable {
 
     /// Reads a shortcut as a person or an agent writes it: "ctrl+opt+f",
     /// "cmd+k", or the menu glyphs "⌃⌥F". Nil for anything else or a
-    /// shortcut that isn't `isValid`. Letters, digits, Space and the arrows
+    /// shortcut that isn't `isValid`. Letters, digits, Space, Tab and the arrows
     /// ("up" or "↑") only.
     public static func parse(_ text: String) -> Shortcut? {
         parseAny(text).flatMap { $0.isValid ? $0 : nil }
@@ -150,6 +150,7 @@ public struct Shortcut: Codable, Equatable, Sendable {
             "9": 25, "7": 26, "8": 28, "0": 29, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40,
             "n": 45, "m": 46, "space": 49,
             "up": 126, "down": 125, "left": 123, "right": 124, "↑": 126, "↓": 125, "←": 123, "→": 124,
+            "tab": 48, "⇥": 48,
         ]
         guard let code = codes[key] else { return nil }
         return Shortcut(keyCode: code, modifiers: mods, key: label(keyCode: code, typed: key))

@@ -22,10 +22,10 @@ fs.writeFileSync(process.argv[1] + "/manifest.json", JSON.stringify(m, null, 2) 
 process.stdout.write(m.version);
 ' "$stage")"
 
-cp browser-extension/background.js browser-extension/bridge.js browser-extension/acts.js browser-extension/reconnect.js "$stage/"
+cp browser-extension/background.js browser-extension/bridge.js browser-extension/acts.js browser-extension/previews.js browser-extension/reconnect.js "$stage/"
 cp -R browser-extension/icons "$stage/icons"
 
 zip="$out/betterlink-tabs-$version.zip"
 rm -f "$zip"
-(cd "$stage" && zip -q -r -X "$zip" manifest.json background.js bridge.js acts.js reconnect.js icons)
+(cd "$stage" && zip -q -r -X "$zip" manifest.json background.js bridge.js acts.js previews.js reconnect.js icons)
 echo "$zip"

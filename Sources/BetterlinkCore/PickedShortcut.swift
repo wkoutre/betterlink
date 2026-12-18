@@ -2,7 +2,8 @@ import Foundation
 
 /// The sidebar's shortcuts of one key each that a person can pick: add the
 /// tab you are on to the Favorites (#30), step back and forward through
-/// recently used tabs (#46), go to the tab above or below in the order
+/// recently used tabs (#46) or, with tab previews on, through the tab
+/// switcher (`TabSwitcher`), go to the tab above or below in the order
 /// the sidebar shows them, and copy the tab's clean link. Like the Favorites' own shortcuts each takes
 /// Command, Control or Option with a key and is registered only while a browser
 /// window with a sidebar is in front. Most are none until picked, so taking

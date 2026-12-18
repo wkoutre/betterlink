@@ -64,8 +64,9 @@ struct CommandTests {
             listed += line.split(separator: "\"").enumerated().filter { $0.offset % 2 == 1 }.map { String($0.element) }
         }
         #expect(listed.count == Set(listed).count)
-        // `act` is listed by opsFor only where the browser has an action's API (acts.js).
-        #expect(Set(listed + ["act"]) == Set(Command.Op.allCases.map(\.rawValue)))
+        // `act` is listed by opsFor only where the browser has an action's API
+        // (acts.js), `capture` only where it can picture a tab (previews.js).
+        #expect(Set(listed + ["act", "capture"]) == Set(Command.Op.allCases.map(\.rawValue)))
     }
 
     @Test func anOlderExtensionRunsOnlyTheOriginalCommands() {

@@ -56,6 +56,16 @@ final class TabsModel: ObservableObject {
         // until `publish()` collects the lists: under churn the main thread
         // hears of what tabs show once per publish, not once per message.
         let hub = SyncHub(holdingContent: true, onLine: { [weak self] path, m in
+            // A page picture for the tab switcher: decoded here, off the main thread.
+            if m.type == "preview" {
+                if let tab = m.tabId, let image = m.image.flatMap(TabPreviews.decode) {
+                    DispatchQueue.main.async { TabPreviews.shared.set(image, tab: tab, session: path) }
+                }
+                return
+            }
+            if m.type == "event", m.kind == "tabRemoved", let tab = m.tabId {
+                DispatchQueue.main.async { TabPreviews.shared.remove(tab: tab, session: path) }
+            }
             // Two things saved links' held tabs need the moment the browser says
             // them: the tab an open made (its ack), and a tab closed on its own.
             if m.type == "ack", let id = m.id {
@@ -161,6 +171,7 @@ final class TabsModel: ObservableObject {
 
     private func changed(_ s: [BrowserSession], urgent: Bool) {
         latest = s
+        TabPreviews.shared.keep(sessions: Set(s.map(\.socketPath)))
         switch pacer.changed(urgent: urgent, now: CACurrentMediaTime(), interval: interval) {
         case .now: publish()
         case .after(let seconds):

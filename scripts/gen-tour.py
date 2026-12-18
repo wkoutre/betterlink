@@ -57,7 +57,9 @@ PERMISSIONS = {
 # The browser shows these when the extension is added, and asks again when one
 # is added later, so the step that has people add it says what it can see.
 EXTENSION_ASKS = {"tabs", "tabGroups", "nativeMessaging", "favicon", "storage", "sessions", "bookmarks", "history", "readingList",
-                  "search", "downloads", "browsingData", "management", "privacy", "contentSettings"}
+                  "search", "downloads", "browsingData", "management", "privacy", "contentSettings",
+                  # Every site: so it may picture each page for the tab switcher (previews.js).
+                  "<all_urls>"}
 # The same for Safari's copy (browser-extension/safari/manifest.json): Safari
 # asks for the websites ("<all_urls>": every tab's address and title) when the
 # extension is turned on, so the step that covers safari-extension says so.

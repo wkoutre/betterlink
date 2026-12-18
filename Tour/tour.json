@@ -318,10 +318,10 @@
         },
         {
           "id": "sidebar-extension",
-          "revision": 5,
-          "changed": "The extension now also runs the Command Bar's actions on bookmarks, history, downloads and site settings. Firefox asks to allow this when it updates.",
+          "revision": 6,
+          "changed": "The extension now pictures each page as it comes to the front, for the tab switcher, in memory only. Firefox asks to allow all websites when it updates.",
           "title": "Add the Tabs extension",
-          "body": "The extension tells betterlink about tabs the moment they change and runs the Command Bar's actions. Open Extensions Page opens chrome://extensions and the extension's folder in Finder. Turn on Developer mode and drag the folder onto the page, once per browser profile, and leave Developer mode on.",
+          "body": "The extension tells betterlink about tabs the moment they change, runs Command Bar actions and pictures pages for the tab switcher. Open Extensions Page opens chrome://extensions and the extension's folder in Finder. Turn on Developer mode and drag the folder onto the page, once per browser profile, and leave Developer mode on.",
           "status": "tabsExtension",
           "control": "showExtension",
           "cli": "betterlink tabs extension --open \"Google Chrome\"",
@@ -494,7 +494,7 @@
     {
       "id": "sidebar-keys",
       "title": "Sidebar keyboard shortcuts",
-      "summary": "Keys for Favorites, saving a tab, recent tabs, clean links and moving.",
+      "summary": "Keys for Favorites, saving a tab, clean links and undo.",
       "symbol": "keyboard",
       "tile": "tileTeal",
       "tier": "more",
@@ -515,7 +515,7 @@
           "id": "sidebar-picked-keys",
           "revision": 2,
           "title": "Shortcuts you pick",
-          "body": "Some shortcuts on the Sidebar page are none until you pick one. Add tab to Favorites saves the tab you are on, and Previous tab and Next tab step through the tabs you had in front lately, like Back and Forward. Any shortcut there may use Command, even ⌘K, and with the browser in front it does the sidebar's job.",
+          "body": "Some shortcuts on the Sidebar page are none until you pick one. Add tab to Favorites saves the tab you are on, and Next tab and Previous tab go through the tabs you had in front lately. Any shortcut there may use Command, even ⌘K, and with the browser in front it does the sidebar's job.",
           "changed": "Every sidebar shortcut can now use Command, even keys the browser or every app uses, such as ⌘K or ⌘C. The Sidebar page notes what such a key replaces.",
           "cli": "betterlink sidebar settings set --saveTabShortcut cmd+d --recentBackShortcut ctrl+j"
         },
@@ -537,19 +537,42 @@
           "cli": "betterlink tabs copy-link"
         },
         {
+          "id": "sidebar-undo",
+          "revision": 1,
+          "title": "Undo what you did in the sidebar",
+          "body": "After you pick rows in the sidebar, ⌘Z takes back the last thing done there, such as a move, a removal or tabs closed, and ⇧⌘Z does it again. With the browser in front, ⌃⌥Z and ⌃⌥⇧Z do the same from anywhere, or keys you pick on the Sidebar page.",
+          "cli": "betterlink sidebar undo"
+        }
+      ]
+    },
+    {
+      "id": "sidebar-switch",
+      "title": "Switch tabs by keyboard",
+      "summary": "See your recent tabs as you switch, or move down the sidebar's list.",
+      "symbol": "rectangle.on.rectangle",
+      "tile": "tileTeal",
+      "tier": "more",
+      "page": "tabs",
+      "requires": "sidebarBrowser",
+      "steps": [
+        {
+          "id": "sidebar-tab-switcher",
+          "revision": 1,
+          "title": "See your tabs while you switch",
+          "body": "Give Next tab a shortcut such as Control Tab, and Previous tab Control Shift Tab. Hold Control and press Tab to see the window's tabs as cards with a picture of each page, most recent first; each press moves one card, and letting go switches to it. With previews off the two step back and forward instead.",
+          "control": "tabPreviews",
+          "cli": "betterlink sidebar settings set --recentForwardShortcut ctrl+tab --recentBackShortcut ctrl+shift+tab --tabPreviews on",
+          "covers": {
+            "settings": ["SidebarPage.sidebar.tabPreviews"]
+          }
+        },
+        {
           "id": "sidebar-order-keys",
           "revision": 2,
           "title": "Move up and down the sidebar's tabs",
           "body": "Tab Above and Tab Below go to the open tab above or below the one you are on, in the sidebar's order rather than the browser's, while a browser window with its sidebar showing is in front. Hidden tabs are skipped and the ends wrap around. They have no keys until you record some on the Sidebar page, such as ⌘↑ and ⌘↓.",
           "changed": "Tab Above and Tab Below no longer start as ⌘↑ and ⌘↓, so those keys stay the browser's until you record keys for them on the Sidebar page.",
           "cli": "betterlink sidebar settings set --tabAboveShortcut cmd+up --tabBelowShortcut cmd+down"
-        },
-        {
-          "id": "sidebar-undo",
-          "revision": 1,
-          "title": "Undo what you did in the sidebar",
-          "body": "After you pick rows in the sidebar, ⌘Z takes back the last thing done there, such as a move, a removal or tabs closed, and ⇧⌘Z does it again. With the browser in front, ⌃⌥Z and ⌃⌥⇧Z do the same from anywhere, or keys you pick on the Sidebar page.",
-          "cli": "betterlink sidebar undo"
         }
       ]
     },

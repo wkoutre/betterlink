@@ -61,6 +61,15 @@ struct PickedShortcutTests {
         #expect(PickedShortcut.parse("up") == nil)
     }
 
+    /// Control-Tab and Control-Shift-Tab, the tab switcher's usual keys.
+    @Test func tabIsReadAsAWordOrGlyph() {
+        #expect(PickedShortcut.parse("ctrl+tab") == .some(Shortcut(keyCode: 48, modifiers: Shortcut.control, key: "⇥")))
+        #expect(PickedShortcut.parse("ctrl+shift+tab") == .some(Shortcut(keyCode: 48, modifiers: Shortcut.control | Shortcut.shift, key: "⇥")))
+        #expect(PickedShortcut.parse("⌃⇧⇥")??.display == "⌃⇧⇥")
+        // Tab alone moves between fields.
+        #expect(PickedShortcut.parse("tab") == nil)
+    }
+
     @Test func takesCommandOrControlWithAKey() throws {
         #expect(PickedShortcut.parse("none") == .some(nil))
         #expect(PickedShortcut.parse("off") == .some(nil))

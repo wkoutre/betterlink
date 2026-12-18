@@ -170,6 +170,10 @@ public struct Inbound: Codable, Sendable {
     public var changes: [String]?
     /// tabFavicon: the icon as a data: URL.
     public var favicon: String?
+    /// preview (0.8): a picture of the tab's page as a JPEG data: URL, for
+    /// the tab switcher (`tabId` names the tab). Not an event: it changes
+    /// nothing in the lists, so the hub hands it only to its listener.
+    public var image: String?
     // hello
     public var protocolVersion: Int?
     public var extensionVersion: String?
@@ -270,6 +274,9 @@ public struct Command: Codable, Equatable, Sendable {
         /// (0.7): the copy is running, and which browser calls it waits on
         /// (`Inbound.waitingOn`).
         case ping
+        /// Pictures the tab in front of a window for the tab switcher (0.8,
+        /// only where the browser can): the picture comes as a `preview`.
+        case capture
 
         /// What an extension that sends no list (0.1) runs.
         public static let original: Set<String> = [Op.snapshot, .open, .close, .activate].reduce(into: []) { $0.insert($1.rawValue) }
@@ -295,6 +302,9 @@ public struct Command: Codable, Equatable, Sendable {
     public static func close(_ tabId: Int) -> Command { Command(.close, tabId: tabId) }
     public static func activate(_ tabId: Int) -> Command { Command(.activate, tabId: tabId, focus: true) }
     public static func snapshot() -> Command { Command(.snapshot) }
+    /// A fresh picture of the tab in front of `windowId` (0.8): the tab
+    /// switcher is opening there.
+    public static func capture(windowId: Int) -> Command { Command(.capture, windowId: windowId) }
     /// Whether a copy is running and what it waits on the browser for (0.7).
     public static func ping() -> Command { Command(.ping) }
     /// A snapshot to check a list the app already has (`RefreshPacer`): the
