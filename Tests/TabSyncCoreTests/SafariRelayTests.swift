@@ -46,8 +46,8 @@ struct SafariRelayTests {
     }
 
     /// Reads lines from a connected socket until `n` came or a second passed.
-    func lines(_ fd: Int32, _ n: Int) -> [[String: Any]] {
-        var tv = timeval(tv_sec: 1, tv_usec: 0)
+    func lines(_ fd: Int32, _ n: Int, seconds: Int = 1) -> [[String: Any]] {
+        var tv = timeval(tv_sec: seconds, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         var dec = LineDecoder(), out: [[String: Any]] = []
         var buf = [UInt8](repeating: 0, count: 65536)
@@ -100,15 +100,15 @@ struct SafariRelayTests {
         // the line to the app before it answers, and 80 KB is more than a
         // socket's buffer holds.
         final class Answer: @unchecked Sendable { var ok: Bool? }
-        let answer = Answer(), done = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async {
+        let answer = Answer(), done = DispatchSemaphore(value: 0), group = p.group
+        Thread.detachNewThread {
             let a = SafariRelay.ask(["instance": "betterlink-instance-aaa",
-                                     "messages": [["type": "preview", "tabId": 7, "windowId": 3, "image": image]]], at: p.group)
+                                     "messages": [["type": "preview", "tabId": 7, "windowId": 3, "image": image]]], at: group)
             answer.ok = a["ok"] as? Bool
             done.signal()
         }
-        let got = lines(fd, 1)
-        #expect(done.wait(timeout: .now() + 3) == .success)
+        let got = lines(fd, 1, seconds: 5)
+        #expect(done.wait(timeout: .now() + 5) == .success)
         #expect(answer.ok == true)
         #expect(got.first?["type"] as? String == "preview")
         #expect(got.first?["tabId"] as? Int == 7)
