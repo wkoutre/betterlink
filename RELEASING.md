@@ -1,6 +1,6 @@
 # Releasing betterlink
 
-Every merge to `main` ships a release. `.github/workflows/release.yml` runs the tests, bumps the version, tags it, builds, signs, notarizes and staples the app, **publishes** the GitHub Release, and updates the Homebrew tap. Nobody tags or clicks anything. See [Cutting a release](#cutting-a-release).
+Every merge to `main` ships a release. `.github/workflows/release.yml` picks the next version from the tags, runs the tests while it builds, signs, notarizes and staples the app, **publishes** the GitHub Release (which tags it), and updates the Homebrew tap. Nobody tags or clicks anything. See [Cutting a release](#cutting-a-release).
 
 Setup happens once, in five parts: Apple (a Developer ID certificate), App Store Connect (an API key for notarization), an update signing key for Sparkle, GitHub (an environment holding seven secrets), and a deploy key for the Homebrew tap. Allow about 20 minutes.
 
@@ -113,18 +113,20 @@ It makes an SSH key on your Mac, adds the public half to the tap as a deploy key
 
 ## Cutting a release
 
-Merge a pull request. That's it. On every push to `main` that changes more than docs, tests or CI (`**/*.md`, `LICENSE`, `.github/**`, `Tests/**`, `cli/test/**` and the two setup scripts `scripts/set-release-secrets.sh` / `scripts/set-version.sh` don't count), the `release` workflow:
+Merge a pull request. That's it. On every push to `main` that changes more than docs, tests or CI (`**/*.md`, `LICENSE`, `.github/**`, `Tests/**`, `cli/test/**` and the setup scripts `scripts/set-release-secrets.sh`, `scripts/set-version.sh` and `scripts/release-version.sh` don't count), the `release` workflow:
 
-1. **test**: runs `make test` and `make test-cli` on `main`.
-2. **version**: reads `CFBundleShortVersionString` from `Info.plist`.
-   - If that version has no tag yet, it is released as is. This is how to ship a minor or major version: set it in your pull request with `scripts/set-version.sh minor` (or `major`, or `0.4.0`).
-   - Otherwise it bumps the patch (`scripts/set-version.sh patch`), commits `betterlink X.Y.Z [skip ci]` to `main` with the release bot's token (a GitHub App kept in the `release-bot` environment, the only non-person the `main` rulesets let push), and tags it `vX.Y.Z`. `[skip ci]` keeps the bump commit from looping back into the workflow.
+1. **pick**: takes `main`'s tip and the version it ships as. Nothing is committed: the version lives in the tags.
+   - `main`'s tip already has a `vX.Y.Z` tag: that version again (a rerun, or a queued run an earlier release already covered; if it's published, the run stops here).
+   - `CFBundleShortVersionString` in `Info.plist` is above every tag: that version. This is how to ship a minor or major version: set it in your pull request with `scripts/set-version.sh minor` (or `major`, or `0.4.0`).
+   - Otherwise: the newest tag's patch plus one. `Info.plist` only holds a floor, so a local `make build` shows that floor, not the latest release.
 
    Don't bump the patch by hand in a pull request; CI does it.
-3. **release**: builds, signs, notarizes and staples the app, uploads `betterlink-<version>.zip`, `betterlink-macos.zip` (the same file under a fixed name, which betterlink.dev/download points at), `SHA256SUMS`, `betterlink.rb` (the Homebrew cask) and `appcast.xml` (the Sparkle feed) to a draft, then publishes it in one step. Installed copies see the update within a day: their feed URL follows GitHub's latest published release. A run without the signing secrets, or with an update key that doesn't match `SUPublicEDKey`, fails instead of shipping.
-4. **tap**: copies `betterlink.rb` into the tap as `Casks/betterlink.rb`.
+2. **test**: runs `make test` and `make test-cli` on that commit, in four parts on four machines at once.
+3. **build**, at the same time as the tests: sets the version, builds, signs, notarizes and staples the app, and uploads `betterlink-<version>.zip`, `betterlink-macos.zip` (the same file under a fixed name, which betterlink.dev/download points at), `SHA256SUMS`, `betterlink.rb` (the Homebrew cask) and `appcast.xml` (the Sparkle feed) to a **draft** release. Nobody's copy sees a draft. A run without the signing secrets, or with an update key that doesn't match `SUPublicEDKey`, fails instead of shipping.
+4. **publish**, once the tests and the build have both passed: publishes the draft in one step, and GitHub creates the `vX.Y.Z` tag on the tested commit. Installed copies see the update within a day: their feed URL follows GitHub's latest published release.
+5. **tap**: copies `betterlink.rb` into the tap as `Casks/betterlink.rb`.
 
-Release notes come from the same place as the app's Changelog page: `scripts/gen-changelog.py` reads the squash commits merged since the previous tag (their titles, or a `Changelog:` line in the commit message) and the release job publishes that entry as the GitHub Release's notes. That is why the release job checks out with `fetch-depth: 0`, and why `scripts/release.sh` refuses to build a version with no entry. Nothing to write by hand.
+Release notes come from the same place as the app's Changelog page: `scripts/gen-changelog.py` reads the squash commits merged since the previous tag (their titles, or a `Changelog:` line in the commit message) and the build job uploads that entry as the GitHub Release's notes. That is why the build job checks out with `fetch-depth: 0`, and why `scripts/release.sh` refuses to build a version with no entry. Nothing to write by hand.
 
 Merges while a release runs wait for it, then release together.
 
@@ -134,8 +136,9 @@ Merges that land while a release runs collapse: GitHub keeps one waiting run, a 
 
 The `release` environment (Settings › Environments › release) decides whether a release waits for a person:
 
-- **Wait timer, no reviewer** (what betterlink uses): each release waits 10 minutes before the signing job, then ships by itself. To ship sooner, open the run and click **Start all waiting jobs** (admins can bypass the timer). To stop one, click **Cancel workflow** during the wait. Nobody has to click anything for a release to go out.
-- **Required reviewer**: each release pauses before the signing job until you click **Approve** in the run. While it waits, it holds the release queue, so every later merge waits too. The tap job uses its own environment, so that is the only click.
+- **No wait, no reviewer** (what betterlink uses since 2026-12-07): a release ships as soon as its tests and build pass.
+- **Wait timer**: each job in the environment waits before it starts. The build and publish jobs are both in `release`, so a timer is paid twice; to stop a release, click **Cancel workflow** during the wait.
+- **Required reviewer**: the build and the publish each pause until you click **Approve** in the run. While it waits, it holds the release queue, so every later merge waits too. The tap job uses its own environment.
 
 Switch to the wait timer (10 minutes, skippable by an admin) from a Mac where `gh` is signed in as the owner:
 
@@ -150,7 +153,7 @@ Change the environment only while no release run is waiting in it: removing a re
 
 To release a docs-only change anyway: **Actions › release › Run workflow**, check **publish**.
 
-When a run fails, fix the cause and click **Re-run failed jobs**. It reuses the version the first attempt tagged, so no number is skipped, and a release that is already published isn't touched again.
+When a run fails, fix the cause and click **Re-run failed jobs**. The tag is made only when a release is published, so a failed run leaves no tag, only a draft; the rerun, or the next merge, ships the same version number and replaces the draft's files. A release that is already published isn't touched again.
 
 ## Dry run
 
