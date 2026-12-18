@@ -172,6 +172,8 @@ final class SidebarThemeMenuView: NSView {
         hue.setAccessibilityLabel("Custom color")
         let hueRow = labeled("Custom", hue)
 
+        opacity.cell = MenuSliderCell()
+        opacity.minValue = 0; opacity.maxValue = 1; opacity.doubleValue = 1
         opacity.isContinuous = true
         opacity.controlSize = .small
         opacity.target = self
@@ -389,9 +391,21 @@ private final class Swatch: NSView {
     }
 }
 
+/// A slider cell that tracks the mouse right inside a menu. With the stock
+/// cell, a slider in this menu jumped to its maximum on the first drag event
+/// and saved it: the action reported 0.80 on mouse down, then 1.0 with the
+/// pointer where it was (measured on macOS 27.2.1, MAC-MINI-16, PR 264). A
+/// cell that draws its own bar is tracked by AppKit's own cell tracking, as
+/// the Custom slider always was, and follows the pointer.
+private class MenuSliderCell: NSSliderCell {
+    override func drawBar(inside rect: NSRect, flipped: Bool) {
+        super.drawBar(inside: rect, flipped: flipped)
+    }
+}
+
 /// The Custom slider's bar: every hue, so the knob sits on the color it picks.
 /// Ringed in the accent color while a custom color is the one chosen.
-private final class HueSliderCell: NSSliderCell {
+private final class HueSliderCell: MenuSliderCell {
     var chosen = false
 
     override func drawBar(inside rect: NSRect, flipped: Bool) {
