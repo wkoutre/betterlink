@@ -69,7 +69,11 @@ SAFARI_EXTENSION_ASKS = {"tabs", "nativeMessaging", "storage", "<all_urls>"}
 # a step in Tour/tour.json.
 NOT_ASKED_TODAY = {
     "screen recording": r"CGRequestScreenCaptureAccess|CGPreflightScreenCaptureAccess|SCShareableContent|CGWindowListCreateImage",
-    "input monitoring": r"IOHIDRequestAccess|IOHIDCheckAccess|CGEvent\.tapCreate|CGEventTapCreate|addGlobalMonitorForEvents\(matching:[^)]*\.key",
+    # A tap that only listens to keys is what Input Monitoring guards. A tap
+    # that filters them (`.defaultTap`, the tab switcher's ArrowTap, made only
+    # when AXIsProcessTrusted) works under the Accessibility access betterlink
+    # already asks for, so it isn't a new prompt.
+    "input monitoring": r"IOHIDRequestAccess|IOHIDCheckAccess|CGEvent\.tapCreate\([^)]*\.listenOnly|kCGEventTapOptionListenOnly|CGEventTapCreate|addGlobalMonitorForEvents\(matching:[^)]*\.key",
     "notifications": r"UNUserNotificationCenter",
     "the camera or microphone": r"AVCaptureDevice",
     "location": r"CLLocationManager",
