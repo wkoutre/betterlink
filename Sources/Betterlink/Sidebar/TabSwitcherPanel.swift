@@ -187,7 +187,7 @@ final class TabSwitcherPanel {
             host.topAnchor.constraint(equalTo: effect.topAnchor), host.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
         ])
         panel.contentView = effect
-        panel.setFrame(frame(over: p.instance.browserFrame, cards: state.cards.count), display: false)
+        panel.setFrame(frame(over: pairFrame(p.instance), cards: state.cards.count), display: false)
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.orderFrontRegardless()
     }
@@ -201,11 +201,23 @@ final class TabSwitcherPanel {
 
     /// Centered over the browser window, as many cards wide as fit in nine
     /// tenths of its screen (the rest scroll into view as the choice moves).
+    /// The browser window and its sidebar, as the person sees them: one window.
+    private func pairFrame(_ instance: SidebarInstance) -> CGRect {
+        var f = instance.browserFrame
+        if instance.isShown, let side = instance.panel, side.isVisible { f = f.union(side.frame) }
+        return f
+    }
+
     private func frame(over window: CGRect, cards: Int) -> CGRect {
-        let screens = NSScreen.screens
-        let screen = screens.filter { $0.frame.intersects(window) }
+        let screen = NSScreen.screens.filter { $0.frame.intersects(window) }
             .max { $0.frame.intersection(window).area < $1.frame.intersection(window).area } ?? NSScreen.main
-        let visible = screen?.visibleFrame ?? window
+        return Self.frame(over: window, visible: screen?.visibleFrame ?? window, cards: cards)
+    }
+
+    /// Centered on `window` (the browser with its sidebar), as many cards
+    /// wide as fit in 90% of the screen, moved only as far as it takes to
+    /// stay on the screen. Cocoa coordinates.
+    static func frame(over window: CGRect, visible: CGRect, cards: Int) -> CGRect {
         let fit = Metrics.cardsFitting(visible.width * 0.9)
         let size = CGSize(width: Metrics.panelWidth(cards: min(cards, fit)), height: Metrics.panelHeight)
         var x = window.midX - size.width / 2

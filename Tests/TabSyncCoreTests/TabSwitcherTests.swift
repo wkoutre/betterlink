@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import TabSyncCore
 
@@ -94,5 +95,18 @@ struct TabSwitcherTests {
         #expect(TabSwitcher.letGo(down: 0, hold: control))
         #expect(!TabSwitcher.letGo(down: option, hold: command | option), "one of ⌘⌥ still down")
         #expect(TabSwitcher.letGo(down: 0, hold: command | option))
+    }
+}
+
+/// A page picture reaches the app: `image` is read off the `preview` line
+/// (it was missing from Inbound's coding keys, so every picture decoded as nil).
+@Suite struct TabPreviewMessageTests {
+    @Test func aPreviewLineKeepsItsPicture() throws {
+        let line = #"{"type":"preview","tabId":7,"windowId":2,"image":"data:image/jpeg;base64,/9j/4AAQ"}"#
+        let m = try JSONDecoder().decode(Inbound.self, from: Data(line.utf8))
+        #expect(m.type == "preview")
+        #expect(m.tabId == 7)
+        #expect(m.windowId == 2)
+        #expect(m.image == "data:image/jpeg;base64,/9j/4AAQ")
     }
 }

@@ -205,7 +205,7 @@ public struct Inbound: Codable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case type, kind, seq, t, tab, tabId, removedTabId, windowId, fromIndex, toIndex,
-             isWindowClosing, focused, incognito, windowType, windows, groups, group, groupId, left, top, width, height, instance, changes, favicon, ops, userAgent, brands, acts, result, id, ok, error, browser, pid, browserPid, step, since, answered, waitingOn
+             isWindowClosing, focused, incognito, windowType, windows, groups, group, groupId, left, top, width, height, instance, changes, favicon, image, ops, userAgent, brands, acts, result, id, ok, error, browser, pid, browserPid, step, since, answered, waitingOn
         case protocolVersion = "protocol"
         case extensionVersion = "extension"
     }
