@@ -8,7 +8,7 @@ import TabSyncCore
 /// Previous Tab or Next Tab are held, the window's tabs show as a row of
 /// cards over the browser, the tab in front first and then the rest most
 /// recent first (`TabRecency`), each with a picture of its page. Each press
-/// of either shortcut moves the choice one card (`TabSwitcher`); letting go
+/// of either shortcut, or ← / →, moves the choice one card (`TabSwitcher`); letting go
 /// of the keys switches to the chosen tab, and Escape closes it without
 /// switching. A quick press and release switches with no cards at all.
 /// Like the sidebar it never takes the browser out of the front: the panel
@@ -37,11 +37,18 @@ final class TabSwitcherPanel {
     private var monitors: [Any] = []
     /// Escape while the keys are held (with and without Shift).
     private let escape = [SidebarHotKey(number: 40), SidebarHotKey(number: 41)]
+    /// ← and → while the keys are held (with and without Shift): one card
+    /// back or on, as in Arc and Dia.
+    private let left = [SidebarHotKey(number: 42), SidebarHotKey(number: 43)]
+    private let right = [SidebarHotKey(number: 44), SidebarHotKey(number: 45)]
+    private var whileOpen: [SidebarHotKey] { escape + left + right }
 
     var isOpen: Bool { switcher != nil }
 
     private init() {
         for hk in escape { hk.onPress = { [weak self] in self?.cancel() } }
+        for hk in left { hk.onPress = { [weak self] in self?.move(forward: false) } }
+        for hk in right { hk.onPress = { [weak self] in self?.move(forward: true) } }
     }
 
     /// A press of Previous Tab (`forward` false) or Next Tab, whose keys are `keys`.
@@ -69,6 +76,15 @@ final class TabSwitcherPanel {
         showTimer = Timer.scheduledTimer(withTimeInterval: Self.showDelay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.showNow() }
         }
+    }
+
+    /// An arrow key while it is open: one card back (←) or on (→).
+    func move(forward: Bool) {
+        guard var s = switcher else { return }
+        s.step(forward: forward)
+        switcher = s
+        state.selected = s.selected
+        showNow()
     }
 
     /// What a quick press does, from the Command Bar: switch with no cards.
@@ -141,7 +157,7 @@ final class TabSwitcherPanel {
         keyTimer?.invalidate(); keyTimer = nil
         for m in monitors { NSEvent.removeMonitor(m) }
         monitors = []
-        for hk in escape { hk.setRegistered(false) }
+        for hk in whileOpen { hk.setRegistered(false) }
         guard on else { return }
         let check: () -> Void = { [weak self] in
             guard let self, self.isOpen, TabSwitcher.letGo(down: Self.modifiersDown(), hold: self.hold) else { return }
@@ -156,9 +172,11 @@ final class TabSwitcherPanel {
         if let l = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged, handler: { e in MainActor.assumeIsolated { check() }; return e }) {
             monitors.append(l)
         }
-        escape[0].shortcut = Shortcut(keyCode: 53, modifiers: hold, key: "⎋")
-        escape[1].shortcut = Shortcut(keyCode: 53, modifiers: hold | Shortcut.shift, key: "⎋")
-        for hk in escape { hk.setRegistered(true) }
+        for (keys, code, glyph) in [(escape, UInt32(53), "⎋"), (left, 123, "←"), (right, 124, "→")] {
+            keys[0].shortcut = Shortcut(keyCode: code, modifiers: hold, key: glyph)
+            keys[1].shortcut = Shortcut(keyCode: code, modifiers: hold | Shortcut.shift, key: glyph)
+        }
+        for hk in whileOpen { hk.setRegistered(true) }
     }
 
     // MARK: - The cards

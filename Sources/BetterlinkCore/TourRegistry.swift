@@ -339,7 +339,7 @@ public enum TourRegistry {
                   symbol: "rectangle.on.rectangle", tile: .tileTeal, tier: .more, page: "tabs", steps: [
             TourStep(id: "sidebar-tab-switcher", revision: 1,
                      title: "See your tabs while you switch",
-                     body: "Give Next tab a shortcut such as Control Tab, and Previous tab Control Shift Tab. Hold Control and press Tab to see the window's tabs as cards with a picture of each page, most recent first; each press moves one card, and letting go switches to it. With previews off the two step back and forward instead.",
+                     body: "Give Next tab a shortcut such as Control Tab, and Previous tab Control Shift Tab. Hold Control and press Tab to see the window's tabs as cards with a picture of each page, most recent first; each press, or an arrow key, moves one card, and letting go switches to it. With previews off the two step back and forward instead.",
                      changed: nil, symbol: "rectangle.on.rectangle",
                      status: nil, control: .tabPreviews, requires: .sidebarBrowser,
                      cli: "betterlink sidebar settings set --recentForwardShortcut ctrl+tab --recentBackShortcut ctrl+shift+tab --tabPreviews on", cliWhy: nil),
