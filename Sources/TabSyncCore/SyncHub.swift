@@ -242,6 +242,9 @@ public final class SyncHub: @unchecked Sendable {
         for line in rest {
             count(decodes: 1)
             guard let m = try? dec.decode(Inbound.self, from: line) else { continue }
+            // A page picture for the tab switcher (0.8): only the listener
+            // wants it, and the lists didn't change, so nothing is published.
+            if m.type == "preview" { onLine?(path, m); continue }
             decoded = true
             onLine?(path, m)
             if !PublishPacer.isContent(m) || Self.movesAddress(m, in: s.store) { atOnce = true }

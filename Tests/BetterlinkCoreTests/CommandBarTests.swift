@@ -135,6 +135,21 @@ struct CommandBarTests {
         #expect(CommandBar.actions(c).contains { $0.id == "tab.unpin" && $0.title == "Unpin Tab" })
     }
 
+    /// With tab previews on, Next Tab and Previous Tab are the tab switcher's
+    /// quick press: the rows say where each goes, Next first.
+    @Test func previousAndNextSayWhereTheyGo() {
+        var c = CommandBar.Context()
+        c.hasTab = true; c.sidebarOn = true
+        c.recentBack = true; c.recentForward = true
+        let history = CommandBar.actions(c).filter { $0.id.hasPrefix("tab.recent") }
+        #expect(history.map(\.id) == ["tab.recentBack", "tab.recentForward"])
+        #expect(history.map(\.detail) == ["The tab you were on before", "The tab you went back from"])
+        c.tabSwitcher = true
+        let switcher = CommandBar.actions(c).filter { $0.id.hasPrefix("tab.recent") }
+        #expect(switcher.map(\.id) == ["tab.recentForward", "tab.recentBack"])
+        #expect(switcher.map(\.detail) == ["The tab you were on before", "The tab you used longest ago"])
+    }
+
     /// What deletes or weakens opens a page that ends in a choice (Traveler's GUARDED).
     @Test func guardedActionsOpenAPage() {
         var c = CommandBar.Context()

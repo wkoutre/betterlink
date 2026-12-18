@@ -8,6 +8,7 @@
 // normal event path, so the app has one source of truth.
 
 import { actsFor, createActs } from "./acts.js";
+import { canPreview, createPreviews, shrink } from "./previews.js";
 
 export const PROTOCOL = 1;
 
@@ -19,11 +20,13 @@ export const OPS = ["ping", "snapshot", "open", "close", "activate", "move", "mu
 export const GROUP_OPS = ["group", "ungroup", "updateGroup"];
 // Every command this copy runs in this browser, for the hello.
 // `act` (0.6) runs the Command Bar's browser actions (acts.js), where the
-// browser has any.
+// browser has any. `capture` (0.8) pictures the tab in front of a window for
+// the tab switcher (previews.js), where the browser can.
 export const opsFor = (chrome) => [
   ...OPS,
   ...(chrome.tabGroups ? GROUP_OPS : []),
   ...(actsFor(chrome).length ? ["act"] : []),
+  ...(canPreview(chrome) ? ["capture"] : []),
 ];
 
 // How long a browser call the snapshot waits on may take before this copy
@@ -83,10 +86,17 @@ export function bounds(w) {
 // betterlink app replaces the files when it updates.
 //
 // `timers`: setTimeout and clearTimeout (tests pass fakes), for `stallMs`.
+// `pictures`: whether tabs are pictured for the tab switcher (previews.js);
+// Safari's copy says no (its messages go one at a time). `small` makes a
+// picture card sized.
 export function createBridge(chrome, send, now = () => Date.now(), favicon = async () => "", diskVersion = async () => "",
-                             { setTimer = setTimeout, clearTimer = clearTimeout, stallMs = STALL_MS } = {}) {
+                             { setTimer = setTimeout, clearTimer = clearTimeout, stallMs = STALL_MS,
+                               pictures = canPreview(chrome), small = shrink } = {}) {
   let seq = 0;
   const acts = createActs(chrome, { self: (chrome.runtime && chrome.runtime.id) || "" });
+  // Sent straight to the app, never held behind a snapshot: a picture names
+  // a tab and changes nothing in the lists.
+  const previews = pictures ? createPreviews(chrome, send, { small, setTimer, clearTimer, now }) : null;
   // While a snapshot is being collected, events and acks wait here and go out
   // right behind it. Sent at once, an event that fired while
   // chrome.windows.getAll was still reading could be missing from the
@@ -275,6 +285,8 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
     if (icons) {
       iconSent.clear();
       tabSent.clear();
+      // A snapshot with icons is what an app that just connected asks for.
+      if (previews) previews.resend();
     }
     for (const w of wins) for (const t of w.tabs || []) sendFavicon(t);
   }
@@ -296,14 +308,19 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
         emit("tabUpdated", { tab: body, changes: Object.keys(changes) });
       }
       if (changes.favIconUrl || changes.status === "complete") sendFavicon(tab);
+      if (previews) previews.updated(tab, changes);
     }],
     [chrome.tabs.onRemoved, (tabId, info) => {
       iconSent.delete(tabId);
+      if (previews) previews.removed(tabId);
       tabSent.delete(tabId);
       emit("tabRemoved", { tabId, windowId: info.windowId, isWindowClosing: !!info.isWindowClosing });
     }],
     [chrome.tabs.onMoved, (tabId, info) => emit("tabMoved", { tabId, windowId: info.windowId, fromIndex: info.fromIndex, toIndex: info.toIndex })],
-    [chrome.tabs.onActivated, (info) => emit("tabActivated", { tabId: info.tabId, windowId: info.windowId })],
+    [chrome.tabs.onActivated, (info) => {
+      emit("tabActivated", { tabId: info.tabId, windowId: info.windowId });
+      if (previews) previews.activated(info);
+    }],
     [chrome.tabs.onDetached, (tabId, info) => emit("tabDetached", { tabId, windowId: info.oldWindowId, fromIndex: info.oldPosition })],
     [chrome.tabs.onAttached, (tabId, info) => {
       emit("tabAttached", { tabId, windowId: info.newWindowId, toIndex: info.newPosition });
@@ -326,7 +343,10 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
       for (const [id, g] of [...groupMap]) if (g.windowId === windowId) dropGroup(id);
       emit("windowRemoved", { windowId });
     }, { windowTypes: EVERY_WINDOW_TYPE }],
-    [chrome.windows.onFocusChanged, (windowId) => emit("windowFocused", { windowId }), windowFilter],
+    [chrome.windows.onFocusChanged, (windowId) => {
+      emit("windowFocused", { windowId });
+      if (previews) previews.focused(windowId);
+    }, windowFilter],
   ];
   // Tab groups: made, renamed, recolored, collapsed or gone. Which tabs are
   // in one comes with each tab (its groupId, on tabUpdated).
@@ -355,6 +375,7 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
   }
   function detach() {
     for (const [ev, fn] of listeners) ev.removeListener(fn);
+    if (previews) previews.stop();
   }
 
   async function targetWindowId(windowId) {
@@ -470,6 +491,13 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
         // The tab leaves its window for a new one of its own.
         await chrome.windows.create({ tabId: tabId(cmd), focused: true });
         return;
+      case "capture": {
+        // The tab switcher is opening: a fresh picture of the tab in front
+        // (it arrives as its own `preview` message). `pictured`: one was sent.
+        if (!previews) throw new Error("this browser can't picture tabs");
+        if (!Number.isInteger(cmd.windowId)) throw new Error("no window id");
+        return { pictured: await previews.captureNow(cmd.windowId) };
+      }
       case "act":
         // The Command Bar's browser actions; `result` is what one read.
         return { result: await acts.run(String(cmd.action || ""), cmd.args) };

@@ -24,12 +24,12 @@ version="$(python3 -c 'import json; print(json.load(open("browser-extension/fire
 mkdir -p "$stage/firefox"
 cp browser-extension/firefox/manifest.json "$stage/manifest.json"
 cp browser-extension/firefox/background.html browser-extension/firefox/firefox-background.js "$stage/firefox/"
-cp browser-extension/bridge.js browser-extension/acts.js browser-extension/reconnect.js "$stage/"
+cp browser-extension/bridge.js browser-extension/acts.js browser-extension/previews.js browser-extension/reconnect.js "$stage/"
 cp -R browser-extension/icons "$stage/icons"
 
 xpi="$out/betterlink-tabs-firefox-$version.xpi"
 rm -f "$xpi"
-(cd "$stage" && zip -q -r -X "$xpi" manifest.json bridge.js acts.js reconnect.js firefox icons)
+(cd "$stage" && zip -q -r -X "$xpi" manifest.json bridge.js acts.js previews.js reconnect.js firefox icons)
 
 if [ -n "${AMO_JWT_ISSUER:-}" ] && [ -n "${AMO_JWT_SECRET:-}" ]; then
   signed="$(mktemp -d)"

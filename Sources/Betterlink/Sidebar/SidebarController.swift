@@ -55,6 +55,12 @@ final class SidebarController: ObservableObject {
     /// Add Tab to Favorites, Previous Tab, Next Tab, Tab Above and Tab Below:
     /// none until picked; registered only while an attached browser is in front.
     @Published var picked: [PickedShortcut: Shortcut] { didSet { save(); updateHotKey() } }
+    /// Previous Tab and Next Tab show the tab switcher: the window's tabs as
+    /// cards with a picture of each page, most recent first, while their keys
+    /// are held; each press moves the choice, and letting go switches
+    /// (`TabSwitcherPanel`). Off: they step back and forward through the tabs
+    /// had in front, like Back and Forward (`TabHistory`). On by default.
+    @Published var tabPreviews: Bool { didSet { save(); if !tabPreviews { TabSwitcherPanel.shared.cancel() } } }
     /// The note a sidebar shows when one of its shortcuts worked: on, at the
     /// top, for every shortcut until changed (`ShortcutToasts`).
     @Published var toasts: ShortcutToasts { didSet { save() } }
@@ -110,6 +116,8 @@ final class SidebarController: ObservableObject {
         PickedShortcut.all.enumerated().map { ($1, SidebarHotKey(number: UInt32(12 + $0))) })
     /// The tabs each browser profile had in front lately, by session.
     private var recent: [String: TabHistory] = [:]
+    /// The same, most recent first and nothing dropped, for the tab switcher.
+    private var recency: [String: TabRecency] = [:]
     /// Where Tab Above or Tab Below last went, in which window and from which
     /// tab: until the browser reports that the tab in front changed, the next
     /// press steps on from there, so pressing ⌘↓ twice quickly moves two rows.
@@ -129,6 +137,7 @@ final class SidebarController: ObservableObject {
         findShortcut = saved.findShortcut
         favoriteShortcuts = saved.favoriteShortcuts
         picked = saved.picked
+        tabPreviews = saved.tabPreviews
         toasts = saved.toasts
         takeOverTabs = saved.takeOverTabs
         peekOnEdge = saved.peekOnEdge
@@ -165,8 +174,8 @@ final class SidebarController: ObservableObject {
         findHotKey.shortcut = findShortcut
         for (n, hk) in favoriteHotKeys.enumerated() { hk.onPress = { [weak self] in self?.visitFavorite(n) } }
         pickedHotKeys[.saveTab]?.onPress = { [weak self] in self?.saveFrontTab() }
-        pickedHotKeys[.recentBack]?.onPress = { [weak self] in self?.stepRecent(back: true) }
-        pickedHotKeys[.recentForward]?.onPress = { [weak self] in self?.stepRecent(back: false) }
+        pickedHotKeys[.recentBack]?.onPress = { [weak self] in self?.previousOrNext(back: true) }
+        pickedHotKeys[.recentForward]?.onPress = { [weak self] in self?.previousOrNext(back: false) }
         pickedHotKeys[.tabAbove]?.onPress = { [weak self] in self?.stepInSidebar(by: -1) }
         pickedHotKeys[.tabBelow]?.onPress = { [weak self] in self?.stepInSidebar(by: 1) }
         pickedHotKeys[.undo]?.onPress = { [weak self] in self?.undo(forward: false) }
@@ -241,6 +250,7 @@ final class SidebarController: ObservableObject {
         if saved.findShortcut != findShortcut { findShortcut = saved.findShortcut }
         if saved.favoriteShortcuts != favoriteShortcuts { favoriteShortcuts = saved.favoriteShortcuts }
         if saved.picked != picked { picked = saved.picked }
+        if saved.tabPreviews != tabPreviews { tabPreviews = saved.tabPreviews }
         if saved.toasts != toasts { toasts = saved.toasts }
         if saved.enabled != enabled { enabled = saved.enabled }
         // `betterlink tabs rename` names tabs from another process.
@@ -364,13 +374,58 @@ final class SidebarController: ObservableObject {
             guard let w = s.store.orderedWindows.first(where: \.window.focused),
                   let tab = w.tabs.first(where: \.active) else { continue }
             recent[s.socketPath, default: TabHistory()].visited(tab.id)
+            recency[s.socketPath, default: TabRecency()].visited(tab.id)
         }
         let live = Set(sessions.map(\.socketPath))
         recent = recent.filter { live.contains($0.key) }
+        recency = recency.filter { live.contains($0.key) }
     }
+
+    /// A press of Previous Tab or Next Tab: the tab switcher with previews
+    /// on, else a step back or forward.
+    private func previousOrNext(back: Bool) {
+        guard tabPreviews else { return stepRecent(back: back) }
+        guard let keys = picked[back ? .recentBack : .recentForward] else { return }
+        TabSwitcherPanel.shared.press(forward: !back, keys: keys)
+    }
+
+    /// Where the tab switcher opens: the window in front, its browser
+    /// profile, and its tabs in the order the switcher shows them
+    /// (`TabRecency.order`), each as the browser last said with the name you
+    /// gave it, if any.
+    struct SwitcherPlace {
+        var instance: SidebarInstance
+        var session: BrowserSession
+        var windowId: Int
+        var tabs: [BrowserTab]
+        var names: [Int: String]
+    }
+
+    func switcherPlace() -> SwitcherPlace? {
+        guard enabled, let i = front, let f = favorites(of: i), let w = f.match.window else { return nil }
+        let s = f.match.session
+        let order = (recency[s.socketPath] ?? TabRecency()).order(window: w.tabs.map(\.id), active: w.tabs.first(where: \.active)?.id)
+        let byId = Dictionary(w.tabs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let tabs = order.compactMap { byId[$0] }
+        var names: [Int: String] = [:]
+        for t in tabs { if let n = i.name(of: t) { names[t.id] = n } }
+        return SwitcherPlace(instance: i, session: s, windowId: w.id, tabs: tabs, names: names)
+    }
+
+    /// The tab switcher switched without showing itself (the keys were let go
+    /// at once): the note says so, as Previous Tab and Next Tab always did.
+    func switched(to tab: BrowserTab, back: Bool, in i: SidebarInstance, fromBar: Bool = false) {
+        tell(ShortcutToasts.kind(back ? .recentBack : .recentForward), in: i, back ? "Previous tab" : "Next tab",
+             detail: i.name(of: tab) ?? i.current(tab).title, fromBar: fromBar)
+    }
+
+    /// Whether `i` is still the window in front (the tab switcher closes
+    /// when another window or app comes forward).
+    func isFront(_ i: SidebarInstance) -> Bool { front === i }
 
     /// Previous or Next Tab has a tab to go to in `s`, for the Command Bar's rows.
     func canStepRecent(back: Bool, in s: BrowserSession) -> Bool {
+        if tabPreviews { return (switcherPlace()?.tabs.count ?? 0) >= 2 }
         let open = Set(s.store.orderedWindows.flatMap { $0.tabs.map(\.id) })
         var h = recent[s.socketPath] ?? TabHistory()
         return (back ? h.back(open: open) : h.forward(open: open)) != nil
@@ -379,6 +434,8 @@ final class SidebarController: ObservableObject {
     /// Previous or Next Tab: the tab the browser profile of the window in
     /// front had before or after, skipping closed tabs.
     func stepRecent(back: Bool, fromBar: Bool = false) {
+        // A pick in the Command Bar does what a quick press of the keys does.
+        if tabPreviews, fromBar { return TabSwitcherPanel.shared.switchAtOnce(forward: !back) }
         guard enabled, let i = front, let f = favorites(of: i) else { return }
         let s = f.match.session
         let open = Set(s.store.orderedWindows.flatMap { $0.tabs.map(\.id) })
@@ -684,6 +741,7 @@ final class SidebarController: ObservableObject {
         findShortcut.save(defaults, key: "sidebar.findShortcut")
         favoriteShortcuts.save(defaults)
         for p in PickedShortcut.all { p.save(picked[p], defaults) }
+        defaults.set(tabPreviews, forKey: SidebarSettings.tabPreviewsKey)
         toasts.save(defaults)
         defaults.set(takeOverTabs, forKey: "sidebar.takeOverTabs")
         defaults.set(peekOnEdge, forKey: "sidebar.peek")
@@ -787,6 +845,7 @@ final class SidebarController: ObservableObject {
     }
 
     private func focusChanged() {
+        TabSwitcherPanel.shared.frontChanged()
         pair(countingWindows: true)
         takeOverFront()
         updateHotKey()

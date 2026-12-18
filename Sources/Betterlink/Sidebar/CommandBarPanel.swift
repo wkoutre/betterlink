@@ -361,6 +361,7 @@ final class CommandBarPanel {
         c.redo = history.redo.last?.label
         c.recentBack = sidebar.canStepRecent(back: true, in: p.session)
         c.recentForward = sidebar.canStepRecent(back: false, in: p.session)
+        c.tabSwitcher = sidebar.tabPreviews
         return c
     }
 

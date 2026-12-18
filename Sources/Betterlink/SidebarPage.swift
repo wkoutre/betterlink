@@ -224,10 +224,16 @@ struct SidebarPage: View {
     private var tabShortcuts: some View {
         DSSection {
             FavoriteShortcutsRow(sidebar: sidebar)
-            PickedShortcutRow(sidebar: sidebar, which: .recentBack, label: "Previous tab",
-                              note: "The tab you had in front before, in the same browser profile.")
             PickedShortcutRow(sidebar: sidebar, which: .recentForward, label: "Next tab",
-                              note: "Forward again after Previous tab.")
+                              note: sidebar.tabPreviews ? "The tab you were on before. Keep holding the keys and press again to go further back, such as ⌃⇥."
+                                                        : "Forward again after Previous tab.")
+            PickedShortcutRow(sidebar: sidebar, which: .recentBack, label: "Previous tab",
+                              note: sidebar.tabPreviews ? "Moves the other way, such as ⌃⇧⇥. Its first press goes to the tab you used longest ago."
+                                                        : "The tab you had in front before, in the same browser profile.")
+            Toggle(isOn: $sidebar.tabPreviews) {
+                CaptionedLabel("Show tab previews",
+                               "While you hold the keys of Next tab or Previous tab, the window's tabs show as cards with a picture of each page, most recent first. Let go to switch to the one chosen, or press Esc.")
+            }
             PickedShortcutRow(sidebar: sidebar, which: .tabAbove, label: "Tab above",
                               note: "In the sidebar's order rather than the browser's. From the top it goes to the bottom.")
             PickedShortcutRow(sidebar: sidebar, which: .tabBelow, label: "Tab below",

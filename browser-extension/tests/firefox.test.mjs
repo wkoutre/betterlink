@@ -19,7 +19,9 @@ test("the add-on keeps the Chromium extension's version, icons and permissions",
   // such thing for, and the add-on keeps nothing in storage (its id is its
   // moz-extension:// host; storage holds only the site rules contentSettings sets).
   const chromeOnly = ["favicon", "storage", "readingList", "contentSettings"];
-  assert.deepEqual(firefox.permissions, chromium.permissions.filter((p) => !chromeOnly.includes(p)));
+  // Manifest V2 has no host_permissions: the pages the tab switcher pictures
+  // (previews.js) are asked for among the permissions there.
+  assert.deepEqual(firefox.permissions, [...chromium.permissions.filter((p) => !chromeOnly.includes(p)), ...chromium.host_permissions]);
 });
 
 test("the add-on id is the one betterlink's helper file allows", () => {
@@ -39,7 +41,7 @@ test("the package holds the manifest, the background page, the shared scripts an
     const names = execFileSync("unzip", ["-Z1", xpi], { encoding: "utf8" }).trim().split("\n").filter((n) => !n.endsWith("/")).sort();
     assert.deepEqual(names, [
       "acts.js", "bridge.js", "firefox/background.html", "firefox/firefox-background.js",
-      "icons/128.png", "icons/16.png", "icons/32.png", "icons/48.png", "manifest.json", "reconnect.js",
+      "icons/128.png", "icons/16.png", "icons/32.png", "icons/48.png", "manifest.json", "previews.js", "reconnect.js",
     ]);
     assert.deepEqual(JSON.parse(execFileSync("unzip", ["-p", xpi, "manifest.json"], { encoding: "utf8" })), firefox);
     // The page loads the script the package has, which imports the shared files from the root.

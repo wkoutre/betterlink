@@ -1154,6 +1154,8 @@ extension AgentCommand {
             "saveTabShortcut": PickedShortcut.saveTab.load(d)?.display ?? "none",
             "recentBackShortcut": PickedShortcut.recentBack.load(d)?.display ?? "none",
             "recentForwardShortcut": PickedShortcut.recentForward.load(d)?.display ?? "none",
+            // Previous Tab and Next Tab show the window's tabs as cards with page pictures while held (on by default).
+            "tabPreviews": SidebarSettings.tabPreviews(in: d),
             // The open tab above or below in the sidebar's order: none until picked.
             "tabAboveShortcut": PickedShortcut.tabAbove.load(d)?.display ?? "none",
             "tabBelowShortcut": PickedShortcut.tabBelow.load(d)?.display ?? "none",
@@ -1187,8 +1189,8 @@ extension AgentCommand {
         }
         guard let enabled = bool("enabled"), let shown = bool("shown"), let take = bool("takeOverTabs"),
               let peek = bool("peekOnEdge"), let first = bool("newTabsFirst"), let reuse = bool("switchToOpenTab"),
-              let toastsOn = bool("shortcutToasts") else {
-            return AgentResponseJSON.failure("enabled, shown, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab and shortcutToasts must be true or false.")
+              let toastsOn = bool("shortcutToasts"), let previews = bool("tabPreviews") else {
+            return AgentResponseJSON.failure("enabled, shown, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab, tabPreviews and shortcutToasts must be true or false.")
         }
         var toasts = ShortcutToasts.load(d)
         var toastsGiven = false
@@ -1269,7 +1271,7 @@ extension AgentCommand {
         for p in PickedShortcut.all {
             guard let v = input[p.name] else { continue }
             guard let text = v as? String, let s = PickedShortcut.parse(text) else {
-                return AgentResponseJSON.failure("\(p.name) must be none, or Command, Control or Option with a letter, digit, Space or arrow (\"cmd+d\", \"cmd+up\" or \"⌃⌥D\").")
+                return AgentResponseJSON.failure("\(p.name) must be none, or Command, Control or Option with a letter, digit, Space, Tab or arrow (\"cmd+d\", \"ctrl+tab\" or \"⌃⌥D\").")
             }
             picked[p] = s
             pickedGiven = true
@@ -1283,8 +1285,8 @@ extension AgentCommand {
             }
         }
         if enabled == nil, shown == nil, take == nil, peek == nil, first == nil, reuse == nil, side == nil, width == nil, browsers == nil, toggle == nil, find == nil, favorites == nil,
-           !pickedGiven, !toastsGiven {
-            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut, tabAboveShortcut, tabBelowShortcut, undoShortcut, redoShortcut, copyCleanLinkShortcut, shortcutToasts, shortcutToastsPosition, shortcutToastsOff.")
+           previews == nil, !pickedGiven, !toastsGiven {
+            return AgentResponseJSON.failure("Give any of enabled, shown, side, width, takeOverTabs, peekOnEdge, newTabsFirst, switchToOpenTab, browsers, shortcut, findShortcut, favoriteShortcuts, saveTabShortcut, recentBackShortcut, recentForwardShortcut, tabPreviews, tabAboveShortcut, tabBelowShortcut, undoShortcut, redoShortcut, copyCleanLinkShortcut, shortcutToasts, shortcutToastsPosition, shortcutToastsOff.")
         }
         if toastsGiven { toasts.save(d) }
         toggle?.save(d, key: "sidebar.shortcut")
@@ -1298,6 +1300,7 @@ extension AgentCommand {
         if let take { d.set(take, forKey: "sidebar.takeOverTabs") }
         if let peek { d.set(peek, forKey: "sidebar.peek") }
         if let first { d.set(first, forKey: "sidebar.newTabsFirst") }
+        if let previews { d.set(previews, forKey: SidebarSettings.tabPreviewsKey) }
         if let reuse { d.set(reuse, forKey: RoutedTab.defaultsKey) }
         if let side { d.set(side, forKey: "sidebar.side") }
         if let width { d.set(width, forKey: "sidebar.width"); d.set(true, forKey: "sidebar.widthForAll") }
