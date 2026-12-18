@@ -730,7 +730,7 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
     run: (c) => core('tabs.extension', c.options.open === undefined ? {} : { open: c.options.open }),
   })
   .command('helpers', {
-    description: "Each installed browser the sidebar can attach to, whether its tab helper is set up (for Safari, whether its extension is on), and which of its profiles have the Tabs extension connected, and whether each sent its tabs (tabs: false names what it still waits for: waitingOn, the browser call that hasn't answered, or answers: false when the copy doesn't answer at all)",
+    description: "Each installed browser the sidebar can attach to, whether its tab helper is set up (for Safari, whether its extension is on), and which of its profiles have the Tabs extension connected, and whether each sent its tabs (tabs: false names what it still waits for: waitingOn, the browser call that hasn't answered, or answers: false when the copy doesn't answer at all). For Safari, otherCopies lists other copies of betterlink's extension registered on this Mac, which Safari may reach instead; the running betterlink takes the extension back",
     run: () => core('tabs.helper.list'),
   })
   .command('setup', {

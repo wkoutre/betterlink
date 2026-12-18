@@ -31,6 +31,7 @@ Each flow ends the same way: within 1.5 s of the browser answering, the sidebar 
 | G | The browser restarts, or betterlink restarts | tabs back without a click | `browser.e2e`, live |
 | H | Dia: switch profiles in one window | the sidebar follows the title's profile | `WindowPairingTests`, live |
 | I | A profile without the extension | the sidebar says the extension isn't in that profile, with Set Up | `SidebarLookTests` |
+| J | Safari, with another copy of betterlink (an old download, a build elsewhere) registered | the running betterlink takes the extension back at launch and on `SFErrorNoExtensionFound`; `tabs helpers` says the same state every run and commands reach Safari | `SafariCopiesTests`; live: `pluginkit -mADvvv -i com.wkoutre.betterlink.safari` lists one copy |
 
 ## On every pull request
 

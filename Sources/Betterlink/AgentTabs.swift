@@ -521,7 +521,14 @@ extension AgentCommand {
                 },
             ]
             if b.tabRoute == .safariExtension {
-                row["status"] = safariStatus(helper, connected: c.profiles.count)
+                // Other copies of the extension registered: Safari may take the
+                // identifier to one of them (SafariCopies), and this copy's
+                // betterlink takes it back when it opens.
+                let others = SafariBridge.ownExtensionPath.map { own in
+                    SafariCopies.others(SafariCopies.paths(inPluginkitOutput: SafariBridge.pluginkit(SafariCopies.listArguments) ?? ""), own: own)
+                } ?? []
+                if !others.isEmpty { row["otherCopies"] = others }
+                row["status"] = safariStatus(helper, connected: c.profiles.count, otherCopies: others.count)
             } else if let line = c.line(browser: b.name, helperSetUp: helper == "setUp", addOn: b.family == .firefox) { row["status"] = line }
             return row
         }
@@ -594,7 +601,11 @@ extension AgentCommand {
     }
 
     /// What `tabs helpers` says under Safari.
-    private static func safariStatus(_ state: String, connected: Int) -> String {
+    private static func safariStatus(_ state: String, connected: Int, otherCopies: Int = 0) -> String {
+        if otherCopies > 0, state != "unsigned" {
+            let copies = otherCopies == 1 ? "another copy" : "\(otherCopies) other copies"
+            return "Safari also has \(copies) of betterlink's extension registered (otherCopies), and may reach one of those instead of this one. Open this betterlink: it takes the extension back."
+        }
         switch state {
         case "unsigned": return "This betterlink is signed ad hoc, so Safari's extension can't reach it. Safari needs a signed betterlink."
         case "notFound": return "Safari doesn't list betterlink Tabs yet. Open betterlink from Applications once, then run tabs setup --browser Safari."

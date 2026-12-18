@@ -13,7 +13,7 @@ final class SafariBridge: ObservableObject {
     static let shared = SafariBridge()
 
     /// The Safari extension's bundle id (browser-extension/safari/Info.plist).
-    nonisolated static let extensionId = "com.wkoutre.betterlink.safari"
+    nonisolated static let extensionId = SafariCopies.extensionId
     private nonisolated static let log = Logger(subsystem: "com.wkoutre.betterlink", category: "safari")
 
     enum State: Equatable {
@@ -106,9 +106,73 @@ final class SafariBridge: ObservableObject {
             Self.log.error("relay: \(why, privacy: .public)")
         }
         self.relay = relay
-        // An extension already running waits out its backoff otherwise. Only
-        // while Safari is open: a message to its extension would open Safari.
-        if problem == nil, Self.safariRunning { send(name: "host", userInfo: [:]) }
+        guard problem == nil else { return }
+        // This copy holds the group socket, so it is the one Safari's
+        // extension reaches: it takes the extension back from any other copy
+        // registered (SafariCopies says why), then says it is here.
+        claimExtension { _ in
+            // An extension already running waits out its backoff otherwise. Only
+            // while Safari is open: a message to its extension would open Safari.
+            if Self.safariRunning { SafariBridge.shared.send(name: "host", userInfo: [:]) }
+        }
+    }
+
+    /// This copy's Safari extension, inside the app.
+    nonisolated static var ownExtensionPath: String? {
+        guard let url = Bundle.main.builtInPlugInsURL?.appendingPathComponent("betterlink-tabs.appex"),
+              FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return url.path
+    }
+
+    private var claiming = false
+    private var afterClaim: [(Bool) -> Void] = []
+
+    /// Takes every other registered copy of the extension out of PlugInKit's
+    /// registry, off the main thread (pluginkit asks pkd), then refreshes the
+    /// state and calls `then(removedAny)` on the main thread. A test or dev
+    /// build run with BETTERLINK_HOME leaves the registry alone, so it never
+    /// takes Safari from the installed betterlink.
+    private func claimExtension(then: @escaping (Bool) -> Void) {
+        afterClaim.append(then)
+        guard !claiming else { return }
+        claiming = true
+        let devHome = !(ProcessInfo.processInfo.environment["BETTERLINK_HOME"] ?? "").isEmpty
+        let own = Self.ownExtensionPath
+        DispatchQueue.global(qos: .utility).async {
+            var removed: [String] = []
+            if !devHome, let own {
+                removed = SafariCopies.claim(own: own, pluginkit: Self.pluginkit)
+                for path in removed { Self.log.notice("took Safari's extension back from \(path, privacy: .public)") }
+            }
+            DispatchQueue.main.async {
+                let bridge = SafariBridge.shared
+                bridge.claiming = false
+                let waiting = bridge.afterClaim
+                bridge.afterClaim = []
+                bridge.refreshState(claimIfLost: false)
+                for f in waiting { f(!removed.isEmpty) }
+            }
+        }
+    }
+
+    /// Runs /usr/bin/pluginkit and returns what it printed, or nil.
+    nonisolated static func pluginkit(_ args: [String]) -> String? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/pluginkit")
+        p.arguments = args
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return nil }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return p.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
+    }
+
+    /// Safari answered "no extension found": the identifier led it to another copy.
+    nonisolated static func noExtensionFound(_ error: Error?) -> Bool {
+        guard let error = error as NSError? else { return false }
+        return error.domain == SFErrorDomain && error.code == SFError.Code.noExtensionFound.rawValue
     }
 
     /// Closes the relay and its sockets (the app is quitting).
@@ -119,12 +183,20 @@ final class SafariBridge: ObservableObject {
         relay = nil
     }
 
-    /// Asks Safari whether the extension is on.
-    func refreshState() {
+    /// Asks Safari whether the extension is on. When Safari answers that it
+    /// found no extension and `claimIfLost`, another copy was registered since
+    /// (it was opened), so this copy takes the extension back and asks again.
+    func refreshState(claimIfLost: Bool = true) {
         guard Self.appGroup != nil else { state = .unsigned; return }
         SFSafariExtensionManager.getStateOfSafariExtension(withIdentifier: Self.extensionId) { s, error in
             let next: State = error != nil || s == nil ? .notFound : (s!.isEnabled ? .on : .off)
-            DispatchQueue.main.async { if SafariBridge.shared.state != next { SafariBridge.shared.state = next } }
+            let lost = Self.noExtensionFound(error)
+            DispatchQueue.main.async {
+                let bridge = SafariBridge.shared
+                if bridge.state != next { bridge.state = next }
+                // Another copy registered since (it was opened): take the extension back.
+                if lost, claimIfLost, bridge.relay != nil, bridge.problem == nil, !bridge.claiming { bridge.claimExtension { _ in } }
+            }
         }
     }
 
@@ -141,11 +213,24 @@ final class SafariBridge: ObservableObject {
         send(name: "cmd", userInfo: ["instance": instance, "cmd": text])
     }
 
-    private func send(name: String, userInfo: [String: Any]) {
+    private func send(name: String, userInfo: [String: Any], again: Bool = true) {
+        let box = UncheckedBox(userInfo)
         SFSafariApplication.dispatchMessage(withName: name, toExtensionWithIdentifier: Self.extensionId, userInfo: userInfo) { error in
-            if let error { Self.log.error("dispatch \(name, privacy: .public): \(error.localizedDescription, privacy: .public)") }
+            guard let error else { return }
+            Self.log.error("dispatch \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            // Safari took the identifier to another copy of betterlink. Take
+            // the extension back, and send it once more only if a copy went.
+            guard again, Self.noExtensionFound(error) else { return }
+            DispatchQueue.main.async {
+                SafariBridge.shared.claimExtension { removedAny in
+                    if removedAny { SafariBridge.shared.send(name: name, userInfo: box.value, again: false) }
+                }
+            }
         }
     }
+
+    /// Carries a [String: Any] across to the main thread.
+    private struct UncheckedBox: @unchecked Sendable { let value: [String: Any]; init(_ v: [String: Any]) { value = v } }
 
     /// The line under Safari's row on the Sidebar page.
     func line(connected: Int, version: String?) -> String {
