@@ -51,7 +51,7 @@ function fullApi() {
       remove: async (id) => calls.push(["tabs.remove", id]),
     },
     windows: {
-      create: async (o) => calls.push(["windows.create", o]),
+      create: async (o) => { calls.push(["windows.create", o]); return { id: 60, incognito: !!o.incognito }; },
       update: async (id, o) => calls.push(["windows.update", id, o]),
       get: async () => ({ id: 1, state: "fullscreen" }),
       remove: async (id) => calls.push(["windows.remove", id]),
@@ -180,6 +180,17 @@ test("windows, downloads and browsing data", async () => {
   ]);
   api.downloads.search = async () => [];
   assert.deepEqual(await acts.run("downloads", { what: "showLatest" }), { none: true });
+});
+
+test("a private window the browser opens as a plain one is closed again, and the bar told", async () => {
+  const api = fullApi();
+  api.windows.create = async (o) => { api.calls.push(["windows.create", o]); return { id: 61, incognito: false }; };
+  await assert.rejects(createActs(api).run("newWindow", { incognito: true }), /can't open a private window/);
+  assert.deepEqual(api.calls, [["windows.create", { incognito: true, focused: true }], ["windows.remove", 61]]);
+  // A plain window asked for is left open.
+  api.calls.length = 0;
+  await createActs(api).run("newWindow", {});
+  assert.deepEqual(api.calls, [["windows.create", { incognito: false, focused: true }]]);
 });
 
 test("extensions: every other extension by name, never itself", async () => {
