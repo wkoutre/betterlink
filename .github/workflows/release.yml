@@ -1,23 +1,29 @@
 name: release
 # Every merge to main ships a release, end to end:
-#   test     make test + make test-cli on the merged commit (no secrets),
-#            in parallel parts (see the job)
-#   version  picks the version and tags it (no secrets, can push):
-#              - Info.plist's version has no tag yet (a PR set it, e.g. 0.4.0):
-#                release it as is, no bump commit
-#              - it is already tagged: bump the patch, commit "betterlink X.Y.Z"
-#                to main, tag that commit
-#   release  builds, signs, notarizes, staples, then PUBLISHES the GitHub
-#            Release (zip, SHA256SUMS, cask, appcast.xml). Publishing is what
-#            makes installed copies offer the update (their feed follows
-#            releases/latest).
+#   pick     main's tip and the version it ships as (no secrets, pushes
+#            nothing):
+#              - main's tip already has a vX.Y.Z tag: that version again (a
+#                rerun, or a queued run whose changes an earlier release
+#                shipped; nothing to do once it's published)
+#              - Info.plist's version is above every tag (a PR set it, e.g.
+#                1.1.0): that version
+#              - otherwise: the newest tag's patch plus one
+#   test     make test + make test-cli on that commit (no secrets), in
+#            parallel parts (see the job)
+#   build    AT THE SAME TIME as test: builds with that version, signs,
+#            notarizes, staples, and uploads everything to a DRAFT release
+#            (zip, SHA256SUMS, cask, appcast.xml). A draft is invisible to
+#            installed copies (their feed follows releases/latest).
+#   publish  once test and build both pass: publishes the draft, which
+#            creates the vX.Y.Z tag on the tested commit. Publishing is what
+#            makes installed copies offer the update.
 #   tap      copies the filled-in cask to wkoutre/homebrew-tap.
 #
-# Why one workflow: a tag or commit pushed with GITHUB_TOKEN never starts
-# another workflow run. The bump commit is pushed by the release bot (a GitHub
-# App the main rulesets let through), whose pushes would start workflows, so
-# it says [skip ci]; that is what stops it looping back into this workflow
-# (the actor check below is a second guard).
+# Nothing is committed to main. The version lives in the tags: Info.plist
+# holds only a floor, which a PR raises to ship a minor or major version
+# (scripts/set-version.sh minor). Because no bump commit has to land before
+# the build, the build doesn't wait for the tests, and the tag always sits on
+# a commit that is on main.
 #
 # Merges that touch only docs, tests, CI or the setup scripts don't release
 # (paths-ignore).
@@ -31,7 +37,9 @@ name: release
 # tags), because these jobs run from main, not from a tag. Only people who
 # can push to main can reach it.
 #
-# A failed run: fix the cause, then "Re-run failed jobs". A rerun reuses the
+# A failed run: fix the cause, then "Re-run failed jobs". The tag is made only
+# when the release is published, so a failed run leaves no tag and the rerun
+# (or the next merge) ships the same version number.
 # version the first attempt tagged, so no version is skipped.
 on:
   push:
@@ -44,6 +52,7 @@ on:
       - "cli/test/**"
       - "scripts/set-release-secrets.sh" # setup helpers, not in the app
       - "scripts/set-version.sh"
+      - "scripts/release-version.sh"
   workflow_dispatch:
     inputs:
       publish:
@@ -92,6 +101,11 @@ jobs:
           GIT_CONFIG_KEY_1: credential.helper
           GIT_CONFIG_VALUE_1: ""
         run: swift package resolve --only-use-versions-from-resolved-file
+      - name: Set the version a release would ship
+        run: |
+          version=$(./scripts/release-version.sh | sed -n 's/^version=//p')
+          ./scripts/set-version.sh "$version"
+          git rev-parse -q --verify "refs/tags/v$version" >/dev/null || git tag "v$version"
       - run: make test
       - run: make test-cli
       - run: ./scripts/release.sh
@@ -104,9 +118,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # main's tip, picked once, so every part of the tests below and the
-  # version job see the same commit. Not the pushed commit: a merge that
-  # queued behind an earlier release must see that release's bump commit.
+  # main's tip and its version, picked once, so every part of the tests, the
+  # build and the publish see the same commit. Not the pushed commit: a merge
+  # that queued behind an earlier release ships main's tip, with every change
+  # merged in the meantime.
   pick:
     if: >-
       github.ref == 'refs/heads/main' &&
@@ -117,20 +132,26 @@ jobs:
     permissions:
       contents: read
     outputs:
-      sha: ${{ steps.sha.outputs.sha }}
+      sha: ${{ steps.pick.outputs.sha }}
+      version: ${{ steps.pick.outputs.version }}
+      shipped: ${{ steps.pick.outputs.shipped }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          fetch-depth: 0 # the tags
           persist-credentials: false
-      - id: sha
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/release-version.sh >> "$GITHUB_OUTPUT"
 
   # make test + make test-cli, split into parts that run on separate
   # machines at once (.github/test-part.sh says what each runs and why).
   # Every guard case still runs, and each guard part checks it ran its share.
   test:
     needs: pick
+    if: needs.pick.outputs.shipped != 'true'
     strategy:
       matrix:
         part: [app, cli, guard-1, guard-2]
@@ -171,88 +192,20 @@ jobs:
           PART: ${{ matrix.part }}
           GUARD_PARTS: 2 # the guard-K parts in the matrix above
 
-  version:
-    needs: [pick, test]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    environment: release-bot # holds the release bot's key; main only
-    env:
-      BOT_CLIENT_ID: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
-    permissions:
-      contents: write # push the bump commit and the tag
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      sha: ${{ steps.version.outputs.sha }}
-    steps:
-      # The release bot is a GitHub App that the "main: review" and "main:
-      # checks" rulesets let push to main; GITHUB_TOKEN can't be a bypass actor
-      # on a personal account's repo. Until its secrets exist (in the
-      # release-bot environment, main only) this falls back to GITHUB_TOKEN.
-      - name: Release bot token
-        id: bot
-        if: env.BOT_CLIENT_ID != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ env.BOT_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
-          permission-contents: write
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.pick.outputs.sha }} # exactly what the tests passed on
-          fetch-depth: 0 # tags, and main's history for the retry below
-          token: ${{ steps.bot.outputs.token || github.token }}
-          persist-credentials: true # zizmor: ignore[artipacked] this job pushes the bump commit and tag
-
-      - name: Pick the version, commit, tag, push
-        id: version
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          current=$(./scripts/set-version.sh current)
-
-          # Already tagged (a queued run whose changes an earlier release
-          # already shipped, or a rerun): release that tag again, which is a
-          # no-op once it's published.
-          for tag in $(git tag --points-at HEAD -l 'v*'); do
-            echo "HEAD is already $tag; nothing new to version."
-            echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
-            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-            exit 0
-          done
-
-          if git rev-parse -q --verify "refs/tags/v$current" >/dev/null; then
-            version=$(./scripts/set-version.sh patch)
-            git add Info.plist
-            git commit -m "betterlink $version [skip ci]"
-            git tag "v$version"
-            # Someone may have merged docs while this ran; replay on top, retry once.
-            if ! git push --atomic origin HEAD:main "v$version"; then
-              git pull --rebase origin main
-              git tag -f "v$version"
-              git push --atomic origin HEAD:main "v$version"
-            fi
-            echo "Bumped $current -> $version"
-          else
-            version=$current
-            git tag "v$version"
-            git push origin "v$version"
-            echo "Info.plist's $version had no tag yet; releasing it as is."
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-  release:
-    needs: version
+  # Runs beside the tests, not after them: everything up to a draft release,
+  # which nobody's copy sees until publish below.
+  build:
+    needs: pick
+    if: needs.pick.outputs.shipped != 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     environment: release
     permissions:
-      contents: write # create and publish the release
+      contents: write # upload the draft release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.version.outputs.sha }}
+          ref: ${{ needs.pick.outputs.sha }}
           persist-credentials: false
           fetch-depth: 0 # tags and history: the app's changelog and these release notes
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -260,14 +213,7 @@ jobs:
           bun-version: 1.4.4
           no-cache: true # a release build must not restore a cache others can write
       - run: ./scripts/check-bun.sh # the build of Bun we pinned, by checksum
-      # GitHub may refuse an anonymous clone of a public repository (Sparkle)
-      # while it sees unusual traffic ("could not read Username"; see
-      # github.blog/changelog/2026-10-19-some-git-over-https-may-temporarily-require-authentication).
-      # So the packages are fetched once here with this run's token, for this
-      # step only, and the build after it finds them checked out. No
-      # credential helper: macOS git would save the token in the keychain,
-      # where SwiftPM then finds it for github.com and waits on a keychain
-      # prompt nobody answers while downloading Sparkle's binary.
+      # See the test job's step of the same name.
       - name: Fetch the Swift packages
         timeout-minutes: 10 # it takes under a minute; a hang shouldn't burn the job's 30
         env:
@@ -278,15 +224,15 @@ jobs:
           GIT_CONFIG_VALUE_1: ""
         run: swift package resolve --only-use-versions-from-resolved-file
 
-      - name: Check the version matches Info.plist
+      # The tag exists only on this machine until publish: the app's
+      # changelog (scripts/gen-changelog.py) reads releases from tags, and
+      # this one has to have an entry.
+      - name: Set the version
         env:
-          VERSION: ${{ needs.version.outputs.version }}
+          VERSION: ${{ needs.pick.outputs.version }}
         run: |
-          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)
-          if [ "$VERSION" != "$version" ]; then
-            echo "Release $VERSION doesn't match Info.plist version $version." >&2
-            exit 1
-          fi
+          ./scripts/set-version.sh "$VERSION"
+          git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null || git tag "v$VERSION"
 
       - name: Import the Developer ID certificate
         env:
@@ -336,10 +282,11 @@ jobs:
           rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/update.key"
           security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
 
-      - name: Publish the GitHub Release
+      - name: Upload to a draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.version.outputs.version }}
+          VERSION: ${{ needs.pick.outputs.version }}
+          SHA: ${{ needs.pick.outputs.sha }}
         run: |
           tag="v$VERSION"
           # The notes are this release's entry in the changelog the app shows
@@ -351,24 +298,71 @@ jobs:
           for xpi in browser-extension/firefox/signed/*.xpi; do
             [ -f "$xpi" ] && files="$files $xpi"
           done
-          # Upload everything to a draft first, then publish in one step, so
-          # the appcast never goes live before the zip it points at. Each try
-          # starts from what GitHub has now, so a call that answered 500 but
-          # did create the draft is picked up, not repeated.
-          publish() {
-            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null | grep -qx false; then
-              echo "$tag is already published; nothing to do."
-              return 0
-            elif gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber $files || return 1
-            else
-              gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-                --title "betterlink $VERSION" --notes-file "$RUNNER_TEMP/notes.md" $files || return 1
-            fi
-            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          # A draft for this tag can be left from a run that failed later
+          # (its tests, say); this build replaces its files, notes and commit.
+          # Each try starts from what GitHub has now, so a call that answered
+          # 500 but did create the draft is picked up, not repeated.
+          draft() {
+            state=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || true)
+            case "$state" in
+              false) echo "::error::$tag is already published; pick should have skipped this run."; exit 1 ;;
+              true)
+                gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber $files || return 1
+                gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --target "$SHA" \
+                  --title "betterlink $VERSION" --notes-file "$RUNNER_TEMP/notes.md" ;;
+              *)
+                gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --target "$SHA" \
+                  --title "betterlink $VERSION" --notes-file "$RUNNER_TEMP/notes.md" $files ;;
+            esac
           }
           # GitHub's API sometimes answers 500 (0.3.5's run failed that way
           # after signing and notarizing). Try again rather than lose the run.
+          for attempt in 1 2 3 4; do
+            draft && break
+            if [ "$attempt" = 4 ]; then
+              echo "Uploading the $tag draft failed 4 times; re-run the failed job." >&2
+              exit 1
+            fi
+            echo "::warning::Uploading the $tag draft failed (try $attempt); retrying in $((attempt * 20))s."
+            sleep $((attempt * 20))
+          done
+          {
+            echo "### Built betterlink $VERSION (draft until the tests pass)"
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Only now, with the tests and the build both green: the draft goes live,
+  # and GitHub makes the vX.Y.Z tag on the commit the tests passed on.
+  publish:
+    needs: [pick, test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write # publish the release, which creates its tag
+    steps:
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.pick.outputs.version }}
+          SHA: ${{ needs.pick.outputs.sha }}
+        run: |
+          tag="v$VERSION"
+          publish() {
+            json=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish) || return 1
+            if [ "$(jq -r .isDraft <<<"$json")" = false ]; then
+              echo "$tag is already published; nothing to do."
+              return 0
+            fi
+            target=$(jq -r .targetCommitish <<<"$json")
+            if [ "$target" != "$SHA" ]; then
+              echo "::error::The $tag draft is for $target, not the tested $SHA."
+              exit 1
+            fi
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          }
           for attempt in 1 2 3 4; do
             publish && break
             if [ "$attempt" = 4 ]; then
@@ -378,15 +372,16 @@ jobs:
             echo "::warning::Publishing $tag failed (try $attempt); retrying in $((attempt * 20))s."
             sleep $((attempt * 20))
           done
-          {
-            echo "### Published betterlink $VERSION"
-            echo '```'
-            cat dist/SHA256SUMS
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          # The tag GitHub made must be on the tested commit.
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          if [ "$tagged" != "$SHA" ]; then
+            echo "::error::$tag points at $tagged, not the tested $SHA."
+            exit 1
+          fi
+          echo "### Published betterlink $VERSION" >> "$GITHUB_STEP_SUMMARY"
 
   tap:
-    needs: [version, release]
+    needs: [pick, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Holds HOMEBREW_TAP_DEPLOY_KEY: a deploy key with write access to
@@ -399,7 +394,7 @@ jobs:
       - name: Update Casks/betterlink.rb in wkoutre/homebrew-tap
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.version.outputs.version }}
+          VERSION: ${{ needs.pick.outputs.version }}
           DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
         run: |
           if [ -z "$DEPLOY_KEY" ]; then
