@@ -2,7 +2,7 @@
 
 The sidebar is only right when every browser profile that has the Tabs extension sends its tabs, in every browser we support, however the person got there: a first install, a second profile, a profile synced from another Mac, betterlink started before or after the browser, an update. This page is the list of those flows, what each must do, and which check covers it. A pull request that changes how tabs reach the sidebar says on its `Acceptance:` line what was checked in each browser (`acceptance` check, below).
 
-Why it exists: on 2026-12-17 a Dia profile ("UTILITY") with a freshly loaded extension showed a blank sidebar with a greyed settings button. The copy had said hello and then sent nothing: its first `chrome.windows.getAll` never answered, and the extension holds every event behind that first snapshot, so the app heard nothing more. The sidebar had no state for "connected, no tabs yet" and drew an empty list. Nothing tested a second profile, a browser call that never returns, or Dia at all.
+Why it exists: on 2026-12-17 a Dia profile ("UTILITY") with a freshly loaded extension showed a blank sidebar with a greyed settings button. The copy had said hello and then sent nothing: a browser call its first snapshot waited on never answered (on MAC-MINI-24's Dia "Uniswap" profile, extension 0.7.0 showed it was `tabGroups.query`), and the extension holds every event behind that first snapshot, so the app heard nothing more. The sidebar had no state for "connected, no tabs yet" and drew an empty list. Nothing tested a second profile, a browser call that never returns, or Dia at all.
 
 ## Supported browsers
 
@@ -26,6 +26,7 @@ Each flow ends the same way: within 1.5 s of the browser answering, the sidebar 
 | B | A second profile of the same browser, while the first is connected | its own instance and its own tabs; the first unchanged | `acceptance.e2e` B |
 | C | betterlink starts after the browsers | every connected profile's tabs | `acceptance.e2e` C |
 | D | The browser never answers the extension's `windows.getAll` (or `tabGroups.query`) | the copy reports `stalled` with the step; `tabs helpers` gives `waitingOn`; other profiles unaffected; `ping` still answered | `acceptance.e2e` D, `bridge.test.mjs` |
+| D2 | The browser never answers `tabGroups.query` (Dia 1.61, one profile on MAC-MINI-24) | the tabs arrive at once; the groups follow as events when the browser lists them | `acceptance.e2e` D2, `bridge.test.mjs` |
 | E | A Sidebar Profile synced from another Mac, then the extension loaded in the matching browser profile | the window shows that browser profile's tabs; linking stays a person's choice (never automatic) | live; `SidebarLookTests` for each state |
 | F | The extension updates (betterlink ships a newer copy) | the copy reloads into the new files, even mid-snapshot | `bridge.test.mjs` ("a copy stuck in a snapshot still reloads") |
 | G | The browser restarts, or betterlink restarts | tabs back without a click | `browser.e2e`, live |

@@ -120,10 +120,16 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
   // A browser call the snapshot waits on: when it hasn't answered after
   // `stallMs`, the app hears which one at once, ahead of everything held
   // behind the snapshot (`stalled`), and again once it answers late.
-  const waitingOn = new Map(); // step -> since, the browser calls not answered yet
+  // step -> { since, count }: the browser calls not answered yet. Two calls of
+  // one step at once (a second snapshot asked while the first still waits)
+  // keep the first one's time, so `since` says how long the browser has
+  // left that step unanswered, not when the latest call began.
+  const waitingOn = new Map();
   async function browserCall(step, call) {
     const since = now();
-    waitingOn.set(step, since);
+    const open = waitingOn.get(step);
+    if (open) open.count++;
+    else waitingOn.set(step, { since, count: 1 });
     let late = false;
     const timer = setTimer(() => {
       late = true;
@@ -133,8 +139,58 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
       return await call();
     } finally {
       clearTimer(timer);
-      waitingOn.delete(step);
+      const left = waitingOn.get(step);
+      if (left && --left.count === 0) waitingOn.delete(step);
       if (late) send({ type: "stalled", step, since, t: now(), answered: true });
+    }
+  }
+
+  // The windows' tab groups, as this copy last heard them: from its own
+  // tabGroups.query and the group events since. A snapshot carries these and
+  // never waits for the browser to list its groups: in one Dia profile
+  // (Dia 1.61) chrome.tabGroups.query never answers, and a snapshot that
+  // waited for it was never sent, so that profile's sidebar stayed empty.
+  // Tabs come from windows.getAll alone; the groups follow as group events
+  // whenever the browser lists them.
+  const groupMap = new Map(); // group id -> group, as sent
+  let groupsReading = false;
+  let groupChanges = 0; // group events heard; a reading that saw one begin is read again
+  const GROUP_READS = 3;
+  function setGroup(g) {
+    groupChanges++;
+    groupMap.set(g.id, g);
+  }
+  function dropGroup(id) {
+    groupChanges++;
+    groupMap.delete(id);
+  }
+  async function readGroups() {
+    if (!chrome.tabGroups || groupsReading) return;
+    groupsReading = true;
+    try {
+      for (let read = 1; read <= GROUP_READS; read++) {
+        const before = groupChanges;
+        let listed;
+        try { listed = (await browserCall("tabGroups.query", () => chrome.tabGroups.query({}))).map(serializeGroup); } catch { return; }
+        // A group event came while the browser was listing them: the list may
+        // be older than the event, so it is read again rather than undo it.
+        if (groupChanges !== before && read < GROUP_READS) continue;
+        const seen = new Set();
+        for (const g of listed) {
+          seen.add(g.id);
+          const was = groupMap.get(g.id);
+          groupMap.set(g.id, g);
+          if (snapped && JSON.stringify(was) !== JSON.stringify(g)) emit("groupUpdated", { group: g });
+        }
+        for (const [id, g] of [...groupMap]) {
+          if (seen.has(id)) continue;
+          groupMap.delete(id);
+          if (snapped) emit("groupRemoved", { groupId: id, windowId: g.windowId });
+        }
+        return;
+      }
+    } finally {
+      groupsReading = false;
     }
   }
 
@@ -172,6 +228,8 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
   // for tabs still at the same address.
   async function snapshot({ icons = true } = {}) {
     collecting++;
+    // The groups are listed alongside, not waited for (see groupMap).
+    readGroups();
     let wins;
     try {
       for (let read = 1; ; read++) {
@@ -187,13 +245,9 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
       flush();
       throw e;
     }
-    // The windows' tab groups, read after the tabs that name them. A group
-    // event that fired meanwhile waits behind the snapshot and sets its
-    // group to what the browser says, so the order is safe.
-    let groups = [];
-    if (chrome.tabGroups) {
-      try { groups = (await browserCall("tabGroups.query", () => chrome.tabGroups.query({}))).map(serializeGroup); } catch {}
-    }
+    // The groups as last heard. A group listed or changed meanwhile goes out
+    // as an event right behind the snapshot.
+    const groups = [...groupMap.values()];
     told.clear();
     for (const w of wins) told.add(w.id);
     snapped = true;
@@ -269,6 +323,7 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
     // gone as well.
     [chrome.windows.onRemoved, (windowId) => {
       told.delete(windowId);
+      for (const [id, g] of [...groupMap]) if (g.windowId === windowId) dropGroup(id);
       emit("windowRemoved", { windowId });
     }, { windowTypes: EVERY_WINDOW_TYPE }],
     [chrome.windows.onFocusChanged, (windowId) => emit("windowFocused", { windowId }), windowFilter],
@@ -277,9 +332,9 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
   // in one comes with each tab (its groupId, on tabUpdated).
   if (chrome.tabGroups) {
     listeners.push(
-      [chrome.tabGroups.onCreated, (g) => emit("groupUpdated", { group: serializeGroup(g) })],
-      [chrome.tabGroups.onUpdated, (g) => emit("groupUpdated", { group: serializeGroup(g) })],
-      [chrome.tabGroups.onRemoved, (g) => emit("groupRemoved", { groupId: g.id, windowId: g.windowId })],
+      [chrome.tabGroups.onCreated, (g) => { setGroup(serializeGroup(g)); emit("groupUpdated", { group: serializeGroup(g) }); }],
+      [chrome.tabGroups.onUpdated, (g) => { setGroup(serializeGroup(g)); emit("groupUpdated", { group: serializeGroup(g) }); }],
+      [chrome.tabGroups.onRemoved, (g) => { dropGroup(g.id); emit("groupRemoved", { groupId: g.id, windowId: g.windowId }); }],
     );
   }
   // Where each window is on screen, so the app can tell which browser profile
@@ -451,7 +506,7 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
     // Answered at once, ahead of anything held behind a snapshot: this copy
     // is running, and what it waits on the browser for (0.7).
     if (msg.op === "ping") {
-      send({ type: "ack", id: msg.id, ok: true, t: now(), waitingOn: [...waitingOn].map(([step, since]) => ({ step, since })) });
+      send({ type: "ack", id: msg.id, ok: true, t: now(), waitingOn: [...waitingOn].map(([step, w]) => ({ step, since: w.since })) });
       return;
     }
     try {

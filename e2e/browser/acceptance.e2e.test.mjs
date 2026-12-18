@@ -7,11 +7,14 @@
 //   A  first run: betterlink is running, the extension goes into a profile
 //   B  a second profile gets the extension while the browser and betterlink run
 //   C  betterlink starts after the browser
+//   D2 the browser never answers tabGroups.query: the tabs still arrive
 //   D  the browser never answers the extension's request for its tabs
 //
 // D is how Nick's Dia "UTILITY" profile left its sidebar blank (Dec 17):
 // the copy said hello and nothing else. It must say which call the browser
 // hasn't answered, and answer a ping, so the sidebar and `tabs helpers` can.
+// D2 is what that call was, read off MAC-MINI-24's Dia "Uniswap" profile with
+// extension 0.7.0 (Dec 18): tabGroups.query, which the snapshot no longer waits for.
 //
 //   make test-browser    (CI: test.yml's browser-e2e, on Linux)
 import { test } from "node:test";
@@ -61,6 +64,16 @@ test("acceptance: first run, a second profile, a late start and a browser that n
   const late = startApp(sockets);
   t.after(() => late.app.kill());
   s = await late.until((s) => withTabs(s).length === 2, "C: a late start sees both profiles' tabs", 15000);
+
+  // D2: the browser never answers tabGroups.query (Dia 1.61's "Uniswap"
+  // profile on MAC-MINI-24). The tabs still arrive: the snapshot doesn't
+  // wait for the groups.
+  await first.worker.evaluate(() => { chrome.tabGroups.query = () => new Promise(() => {}); });
+  const noGroups = startApp(sockets);
+  t.after(() => noGroups.app.kill());
+  s = await noGroups.until((s) => s.sessions.some((x) => x.instance === a && x.hasSnapshot && x.windows.length > 0),
+    "D2: tabs arrive although tabGroups.query never answers", 15000);
+  noGroups.app.kill();
 
   // D: the browser never answers windows.getAll. A new connection asks for
   // a snapshot; the copy says which call is stuck within STALL_MS and
