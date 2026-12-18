@@ -621,15 +621,13 @@ struct SidebarView: View {
         Button {
             gearMenu.popUp(profileMenu(match: match, profile: profile))
         } label: {
-            Image(systemName: "gearshape")
-                .font(DS.TextStyle.body)
-                .foregroundStyle(pal.textSecondary)
-                .frame(width: DS.scaled(24), height: DS.scaled(24))
-                .contentShape(Rectangle())
+            // Drawn like its neighbours, so it grows with the text size as they do.
+            headerIcon("gearshape")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .background(MenuAnchorView(anchor: gearMenu))
         .disabled(!known)
+        .opacity(known ? 1 : 0.4) // PressStyle doesn't dim a disabled button
         .help(known ? "Sidebar Profile settings" : "Waiting to learn this window's Browser Profile")
         .accessibilityLabel("Sidebar Profile settings")
     }
