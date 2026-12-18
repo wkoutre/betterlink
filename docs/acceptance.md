@@ -23,7 +23,7 @@ Each flow ends the same way: within 1.5 s of the browser answering, the sidebar 
 | | Flow | Expected | Automated |
 | --- | --- | --- | --- |
 | A | First run: a new browser profile loads the extension while betterlink runs | tabs in the sidebar; the profile is located by its own folder | `acceptance.e2e` A |
-| B | A second profile of the same browser, while the first is connected | its own instance and its own tabs; the first unchanged | `acceptance.e2e` B |
+| B | A second profile of the same browser, while the first is connected | its own instance and its own tabs, the instance arriving before (never after) the tabs; the first unchanged | `acceptance.e2e` B, `background.test.mjs` |
 | C | betterlink starts after the browsers | every connected profile's tabs | `acceptance.e2e` C |
 | D | The browser never answers the extension's `windows.getAll` (or `tabGroups.query`) | the copy reports `stalled` with the step; `tabs helpers` gives `waitingOn`; other profiles unaffected; `ping` still answered | `acceptance.e2e` D, `bridge.test.mjs` |
 | D2 | The browser never answers `tabGroups.query` (Dia 1.61, one profile on MAC-MINI-24) | the tabs arrive at once; the groups follow as events when the browser lists them | `acceptance.e2e` D2, `bridge.test.mjs` |
