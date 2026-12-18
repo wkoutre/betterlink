@@ -16,15 +16,24 @@
 // waiting for the backoff); "cmd" carries one command for one copy of this
 // extension (one per Safari profile), so a copy runs only its own.
 //
+// Page pictures for the tab switcher (`preview`, 0.9) go on a lane of their
+// own beside it: a picture is some 30 KB and names a tab, so it never holds
+// up a tab event and needs no place in their order. At most one picture is
+// out at a time, and only while no events are: an event that comes meanwhile
+// waits for one picture at most, never for a row of them. A newer picture of
+// a tab replaces one of it still waiting.
+//
 // Nothing here polls: the only timer is reconnect.js's backoff after a failed
 // request, and a browser event while not connected tries again at once.
-import { OPS, PROTOCOL } from "../bridge.js";
+import { opsFor, PROTOCOL } from "../bridge.js";
+import { actsFor } from "../acts.js";
 import { createReconnector } from "../reconnect.js";
 
-// What Safari runs of the bridge's commands: all but reloadSelf, since Safari
-// updates the extension with the app. Each was run live on Safari 27
-// (docs/tabs.md); move works within a window and into another.
-export const SAFARI_OPS = OPS.filter((op) => op !== "reloadSelf");
+// What Safari runs of the bridge's commands: what the bridge runs with
+// Safari's API (opsFor, as in Chrome and Firefox), less reloadSelf, since
+// Safari updates the extension with the app. The core commands were run live
+// on Safari 27 (docs/tabs.md); move works within a window and into another.
+export const safariOps = (api) => opsFor(api).filter((op) => op !== "reloadSelf");
 
 // The browser API as the bridge sees it in Safari: Safari's own, except that
 // a window made for a tab (windows.create with tabId, the newWindow command)
@@ -55,6 +64,7 @@ export function safariApi(api, placeholderUrl) {
       get: (...a) => w.get(...a),
       getLastFocused: (...a) => w.getLastFocused(...a),
       update: (...a) => w.update(...a),
+      remove: (...a) => w.remove(...a),
       create: (opts) => (opts && Number.isInteger(opts.tabId) ? windowForTab(opts.tabId, opts.focused) : w.create(opts)),
       onCreated: w.onCreated,
       onRemoved: w.onRemoved,
@@ -72,6 +82,8 @@ export function createLink({ sendNative, instance, hello, reconnectOptions }) {
   let inFlight = false;
   let queue = [];
   let bridge = null;
+  const pictures = new Map(); // tabId -> the newest picture of it not sent yet
+  let pictureOut = false;
   const reconnect = createReconnector(() => connect(), reconnectOptions);
 
   async function pump() {
@@ -100,12 +112,41 @@ export function createLink({ sendNative, instance, hello, reconnectOptions }) {
       }
     }
     pump();
+    pumpPictures();
+  }
+
+  // One picture, when nothing else is out or waiting. A picture the app
+  // didn't take is dropped with the rest waiting: the event lane notices
+  // when betterlink is gone, and the extension sends its kept pictures again
+  // when it reconnects (previews.resend).
+  async function pumpPictures() {
+    if (!up || pictureOut || inFlight || queue.length || pictures.size === 0) return;
+    const [tabId, msg] = pictures.entries().next().value;
+    pictures.delete(tabId);
+    pictureOut = true;
+    let ok = false;
+    try {
+      const answer = await sendNative({ instance: await instance, messages: [msg] });
+      ok = !!answer && answer.ok === true;
+    } catch {
+      ok = false;
+    }
+    pictureOut = false;
+    if (!ok) { pictures.clear(); return; }
+    pump();
+    pumpPictures();
   }
 
   // Every message the bridge sends. Not connected: this event is the moment
   // to try again (reconnect.nudge), and the snapshot then heals the gap.
   function send(msg) {
     if (!up) { reconnect.nudge(); return; }
+    if (msg && msg.type === "preview") {
+      pictures.delete(msg.tabId);
+      pictures.set(msg.tabId, msg);
+      pumpPictures();
+      return;
+    }
     queue.push(msg);
     pump();
   }
@@ -115,6 +156,7 @@ export function createLink({ sendNative, instance, hello, reconnectOptions }) {
   function connect() {
     generation++;
     up = true;
+    pictures.clear();
     queue = [hello()];
     pump();
     if (bridge) bridge.snapshot().catch(() => {});
@@ -150,10 +192,13 @@ export function createLink({ sendNative, instance, hello, reconnectOptions }) {
     get connected() { return up; },
     get waiting() { return queue.length; },
     get inFlight() { return inFlight; },
+    get picturesWaiting() { return pictures.size; },
+    get pictureOut() { return pictureOut; },
   };
 }
 
-// The hello the app sees, as the Chromium extension's, with Safari's ops.
-export function makeHello({ version, userAgent, instance }) {
-  return { type: "hello", protocol: PROTOCOL, extension: version, ops: SAFARI_OPS, userAgent, brands: [], instance };
+// The hello the app sees, as the Chromium extension's: Safari's commands and
+// the Command Bar actions Safari's API has (`api`, as the bridge gets it).
+export function makeHello({ version, userAgent, instance, api }) {
+  return { type: "hello", protocol: PROTOCOL, extension: version, ops: safariOps(api), acts: actsFor(api), userAgent, brands: [], instance };
 }

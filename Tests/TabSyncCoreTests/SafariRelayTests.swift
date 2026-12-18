@@ -46,8 +46,8 @@ struct SafariRelayTests {
     }
 
     /// Reads lines from a connected socket until `n` came or a second passed.
-    func lines(_ fd: Int32, _ n: Int) -> [[String: Any]] {
-        var tv = timeval(tv_sec: 1, tv_usec: 0)
+    func lines(_ fd: Int32, _ n: Int, seconds: Int = 1) -> [[String: Any]] {
+        var tv = timeval(tv_sec: seconds, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         var dec = LineDecoder(), out: [[String: Any]] = []
         var buf = [UInt8](repeating: 0, count: 65536)
@@ -82,6 +82,37 @@ struct SafariRelayTests {
                                                            ["type": "event", "kind": "tabUpdated", "seq": 3]]))
         let got = lines(fd, 2)
         #expect(got.map { $0["kind"] as? String } == ["tabCreated", "tabUpdated"])
+    }
+
+    /// A page picture for the tab switcher (`preview`, extension 0.9) comes
+    /// in a request of its own, some 30 to 60 KB: it reaches the app whole,
+    /// through the app extension's ask as through `receive`.
+    @Test func aPagePictureReachesTheAppWhole() throws {
+        let p = Place(), c = Commands(), r = relay(p, c)
+        defer { r.stop() }
+        #expect(r.start() == .listening)
+        _ = r.receive(request("betterlink-instance-aaa", [["type": "hello", "protocol": 1, "extension": "0.9.0", "instance": "betterlink-instance-aaa"]]))
+        let fd = connectUnix(try #require(r.hostSocketPath("betterlink-instance-aaa")))
+        defer { close(fd) }
+        _ = lines(fd, 2) // the host's hello and the extension's
+        let image = "data:image/jpeg;base64," + Data((0..<60_000).map { UInt8($0 % 251) }).base64EncodedString()
+        // Asked while the app reads, as a hub always does: the relay writes
+        // the line to the app before it answers, and 80 KB is more than a
+        // socket's buffer holds.
+        final class Answer: @unchecked Sendable { var ok: Bool? }
+        let answer = Answer(), done = DispatchSemaphore(value: 0), group = p.group
+        Thread.detachNewThread {
+            let a = SafariRelay.ask(["instance": "betterlink-instance-aaa",
+                                     "messages": [["type": "preview", "tabId": 7, "windowId": 3, "image": image]]], at: group)
+            answer.ok = a["ok"] as? Bool
+            done.signal()
+        }
+        let got = lines(fd, 1, seconds: 5)
+        #expect(done.wait(timeout: .now() + 5) == .success)
+        #expect(answer.ok == true)
+        #expect(got.first?["type"] as? String == "preview")
+        #expect(got.first?["tabId"] as? Int == 7)
+        #expect(got.first?["image"] as? String == image)
     }
 
     @Test func anAppIsGreetedLikeTheTabHelperGreetsIt() throws {

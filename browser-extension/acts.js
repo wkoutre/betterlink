@@ -10,7 +10,7 @@
 // can't do: Firefox has no reading list or site settings, for one.
 
 // Every action, with the API it needs (a path into the API object).
-const NEEDS = {
+export const NEEDS = {
   pin: "tabs.update",
   hardReload: "tabs.reload",
   back: "tabs.goBack",
@@ -238,8 +238,15 @@ export function createActs(api, { self = "" } = {}) {
       if (Number.isInteger(tab.windowId)) await api.windows.update(tab.windowId, { focused: true }).catch(() => {});
       return { tabId: tab.id };
     },
+    // A private window only where the browser makes one: a browser that
+    // opens a plain window for {incognito: true} (Safari's API can't open a
+    // private window) has that window closed again, and the bar is told.
     async newWindow({ incognito }) {
-      await api.windows.create({ incognito: incognito === true, focused: true });
+      const win = await api.windows.create({ incognito: incognito === true, focused: true });
+      if (incognito === true && win && win.incognito !== true) {
+        if (Number.isInteger(win.id) && api.windows.remove) await api.windows.remove(win.id).catch(() => {});
+        throw new Error("this browser can't open a private window for betterlink");
+      }
     },
     // state: "fullscreen" (toggles it) or "minimized".
     async windowState({ windowId, state }) {

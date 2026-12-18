@@ -41,6 +41,12 @@ TABS = re.compile(
     r"|Sources/Betterlink/Sidebar/"
     r"|Sources/Betterlink/(TabsModel|AgentTabs|SafariBridge|TabsSetupSheet)\.swift$)")
 
+# A browser left without a feature "for now" (Safari's tab previews shipped
+# that way, 2026-12-18). A browser that can't run a feature says which API it
+# lacks (browser-extension/parity.json); one that only wasn't built for has
+# to be built for.
+DEFERRED = re.compile(r"\b(not yet|yet to|for now|later|follow[- ]?up|todo|not supported yet|no \w+ yet)\b", re.I)
+
 NO_CHANGE = re.compile(r"^(none|n/a|not needed)\b[\s,.:;()\-–—]*(.*)$", re.I | re.S)
 MIN_REASON_WORDS = 3
 
@@ -93,6 +99,11 @@ def check(files, body):
     if missing:
         return [f"The \"Acceptance:\" line doesn't name {', '.join(missing)}. Say for each supported browser what was "
                 "checked, or why it isn't affected (docs/acceptance.md)."]
+    deferred = DEFERRED.search(text)
+    if deferred:
+        return [f"The \"Acceptance:\" line puts a browser off (\"{deferred.group(0)}\"). Every supported browser gets the "
+                "feature in this PR, or the line names the browser API it lacks, as browser-extension/parity.json does "
+                "(docs/acceptance.md, \"Same features in every browser\")."]
     return []
 
 
@@ -121,6 +132,12 @@ def self_test():
     expect("the sidebar counts", check(["Sources/Betterlink/Sidebar/SidebarLook.swift"], ""), True)
     expect("the tabs model counts", check(["Sources/Betterlink/TabsModel.swift"], ""), True)
     expect("other app code doesn't", check(["Sources/Betterlink/RulesEditor.swift"], ""), False)
+    expect("a browser put off for later fails",
+           check(ext, "Acceptance: Chrome, Brave, Dia, Firefox, Zen: e2e pass. Safari: no pictures yet, follow-up."), True)
+    expect("a browser put off 'for now' fails",
+           check(ext, "Acceptance: Chrome, Brave, Dia, Firefox, Zen: e2e pass. Safari: skipped for now."), True)
+    expect("a browser that lacks the API passes",
+           check(ext, "Acceptance: Chrome, Brave, Dia, Firefox, Zen: e2e pass. Safari: no tabGroups API, so no groups (parity.json)."), False)
     expect("a whole word only", check(ext, "Acceptance: Chromes, Braves, Diana, Firefox, Zen, Safari."), True)
     if ok:
         print("check-acceptance-pr self-test: ok")

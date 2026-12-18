@@ -1,0 +1,67 @@
+{
+  "source": "@mdn/browser-compat-data 8.1.14",
+  "current": {
+    "chrome": "159",
+    "firefox": "162",
+    "safari": "27.3"
+  },
+  "apis": {
+    "chrome": [
+      "bookmarks.create",
+      "browsingData.remove",
+      "contentSettings",
+      "downloads.search",
+      "management.getAll",
+      "management.setEnabled",
+      "privacy",
+      "readingList.addEntry",
+      "search.query",
+      "sessions.restore",
+      "tabGroups",
+      "tabs.captureVisibleTab",
+      "tabs.discard",
+      "tabs.goBack",
+      "tabs.goForward",
+      "tabs.query",
+      "tabs.reload",
+      "tabs.setZoom",
+      "tabs.update",
+      "windows.create",
+      "windows.remove",
+      "windows.update"
+    ],
+    "firefox": [
+      "bookmarks.create",
+      "browsingData.remove",
+      "downloads.search",
+      "management.getAll",
+      "privacy",
+      "search.query",
+      "sessions.restore",
+      "tabGroups",
+      "tabs.captureVisibleTab",
+      "tabs.discard",
+      "tabs.goBack",
+      "tabs.goForward",
+      "tabs.query",
+      "tabs.reload",
+      "tabs.setZoom",
+      "tabs.update",
+      "windows.create",
+      "windows.remove",
+      "windows.update"
+    ],
+    "safari": [
+      "tabs.captureVisibleTab",
+      "tabs.goBack",
+      "tabs.goForward",
+      "tabs.query",
+      "tabs.reload",
+      "tabs.setZoom",
+      "tabs.update",
+      "windows.create",
+      "windows.remove",
+      "windows.update"
+    ]
+  }
+}
