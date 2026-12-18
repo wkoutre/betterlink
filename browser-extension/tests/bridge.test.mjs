@@ -612,7 +612,7 @@ function stuckSetup(stuck) {
   return { chrome, out, b, answer, elapse, real };
 }
 
-for (const step of ["windows.getAll", "tabGroups.query"]) {
+for (const step of ["windows.getAll"]) {
   test(`a snapshot whose ${step} never answers says so at once, and again when it answers`, async () => {
     const { chrome, out, b, answer, elapse, real } = stuckSetup(step);
     const done = b.snapshot();
@@ -636,6 +636,64 @@ for (const step of ["windows.getAll", "tabGroups.query"]) {
       "the snapshot, then what waited behind it");
   });
 }
+
+test("a tabGroups.query that never answers holds nothing back: the tabs go at once, the groups when listed", async () => {
+  // Dia 1.61, MAC-MINI-24, profile "Uniswap": tabGroups.query never answered
+  // (read live from extension 0.7.0's stalled line), and the snapshot that
+  // waited for it was never sent.
+  const { chrome, out, b, answer, elapse } = stuckSetup("tabGroups.query");
+  await b.snapshot();
+  assert.deepEqual(out.map((m) => m.type), ["snapshot"], "the tabs, without waiting for the groups");
+  assert.deepEqual(out[0].groups, []);
+  assert.ok(out[0].windows[0].tabs.length > 0);
+  chrome.tabs.onActivated.fire({ tabId: 10, windowId: 1 });
+  assert.equal(out.at(-1).kind, "tabActivated", "events go straight out");
+  elapse(5000);
+  assert.deepEqual(out.at(-1), { type: "stalled", step: "tabGroups.query", since: 1000, t: 6000 });
+
+  // A second snapshot while the first listing still waits doesn't ask again,
+  // and the stall keeps its first time.
+  await b.snapshot();
+  assert.equal(out.filter((m) => m.type === "snapshot").length, 2);
+  await b.handle({ type: "cmd", id: "p3", op: "ping" });
+  assert.deepEqual(out.at(-1).waitingOn, [{ step: "tabGroups.query", since: 1000 }]);
+
+  // Listed at last: each group goes out as an event, numbered after the snapshots.
+  answer["tabGroups.query"]([{ id: 7, windowId: 1, title: "Work", color: "blue", collapsed: false }]);
+  await new Promise((r) => setImmediate(r));
+  const g = out.filter((m) => m.kind === "groupUpdated");
+  assert.deepEqual(g.map((m) => m.group), [{ id: 7, windowId: 1, title: "Work", color: "blue", collapsed: false }]);
+  assert.ok(g[0].seq > out.filter((m) => m.type === "snapshot").at(-1).seq);
+  // And the next snapshot carries it.
+  await b.snapshot();
+  assert.deepEqual(out.filter((m) => m.type === "snapshot").at(-1).groups.map((x) => x.id), [7]);
+});
+
+test("a group listed before a change it missed doesn't undo the change", async () => {
+  const { chrome, out, b, answer } = stuckSetup("tabGroups.query");
+  await b.snapshot();
+  chrome.tabGroups.onUpdated.fire({ id: 7, windowId: 1, title: "New", color: "red", collapsed: false });
+  // The listing that began before the rename answers with the old title: read again.
+  let again = 0;
+  const first = answer["tabGroups.query"];
+  chrome.tabGroups.query = async () => { again++; return [{ id: 7, windowId: 1, title: "New", color: "red", collapsed: false }]; };
+  first([{ id: 7, windowId: 1, title: "Old", color: "red", collapsed: false }]);
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(again, 1);
+  assert.ok(!out.some((m) => m.group && m.group.title === "Old"), "the old title never goes out");
+});
+
+test("a group gone from the browser's list goes out as removed", async () => {
+  const { chrome, out, b } = stuckSetup(null);
+  chrome.tabGroups.query = async () => [{ id: 7, windowId: 1, title: "W", color: "blue", collapsed: false }];
+  await b.snapshot();
+  await new Promise((r) => setImmediate(r));
+  chrome.tabGroups.query = async () => [];
+  await b.snapshot();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(out.filter((m) => m.kind === "groupRemoved").map((m) => m.groupId), [7]);
+});
 
 test("a snapshot answered in time says nothing about stalling, and ping names nothing", async () => {
   const { out, b, elapse } = stuckSetup(null);
