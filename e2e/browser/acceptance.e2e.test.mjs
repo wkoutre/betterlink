@@ -35,6 +35,8 @@ test("acceptance: first run, a second profile, a late start and a browser that n
   const app = startApp(sockets);
   t.after(() => app.app.kill());
   const withTabs = (s) => s.sessions.filter((x) => x.hasSnapshot && x.windows.length > 0);
+  // Every state in which the app held a profile's tabs under no id.
+  const untagged = (app) => app.states.flatMap((st) => st.sessions.filter((x) => x.hasSnapshot && !x.instance));
 
   // A: first run.
   const first = await launchProfile(join(work, "first"), sockets);
@@ -52,11 +54,17 @@ test("acceptance: first run, a second profile, a late start and a browser that n
   t.after(() => second.context.close());
   await second.context.newPage().then((p) => p.goto(url("/second")));
   s = await app.until((s) => withTabs(s).length === 2, "B: the second profile's tabs", 30000);
+  // Read once its tabs came: the copy writes its id before its hello.
   const b = await second.instance();
   assert.notEqual(a, b, "B: each profile's copy has its own id");
+  // The page's address can come in an event after the copy's first snapshot.
+  const hasSecond = (x) => x.windows.flatMap((w) => w.tabs).some((t) => t.url === url("/second"));
+  s = await app.until((s) => withTabs(s).some((x) => x.instance === b && hasSecond(x)), "B: the second profile's own tabs", 15000);
   assert.deepEqual(new Set(withTabs(s).map((x) => x.instance)), new Set([a, b]));
-  assert.ok(withTabs(s).find((x) => x.instance === b).windows.flatMap((w) => w.tabs).some((x) => x.url === url("/second")),
-    "B: the second profile's own tabs");
+  // A copy's hello, with its id, comes before its tabs: the app never held a
+  // profile's tabs under no id, not even for one state (CI runs 50369811102
+  // and 50162612846 caught the snapshot answered ahead of the hello).
+  assert.deepEqual(untagged(app), [], "A, B: no session ever had tabs before its id");
   assert.equal(await poll(() => locate(b, join(work, "second")), "B: the app finds the second copy's folder"), "Default");
   assert.equal(locate(b, join(work, "first")), "", "B: and not in the first profile's folder");
 
@@ -64,6 +72,7 @@ test("acceptance: first run, a second profile, a late start and a browser that n
   const late = startApp(sockets);
   t.after(() => late.app.kill());
   s = await late.until((s) => withTabs(s).length === 2, "C: a late start sees both profiles' tabs", 15000);
+  assert.deepEqual(untagged(late), [], "C: each copy's id came before its tabs");
 
   // D2: the browser never answers tabGroups.query (Dia 1.61's "Uniswap"
   // profile on MAC-MINI-24). The tabs still arrive: the snapshot doesn't

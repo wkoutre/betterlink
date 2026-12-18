@@ -64,7 +64,7 @@ export function startApp(sockets) {
     waiters.push({ pred, resolve });
     setTimeout(() => reject(new Error(`timed out waiting for: ${label}\nlast state: ${JSON.stringify(states.at(-1))}`)), ms).unref();
   });
-  return { app, until, cmd: (line) => app.stdin.write(line + "\n") };
+  return { app, until, states, cmd: (line) => app.stdin.write(line + "\n") };
 }
 
 // A browser profile folder of its own, set up to start the real host, and

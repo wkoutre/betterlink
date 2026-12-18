@@ -55,10 +55,18 @@ async function instanceId() {
     return "";
   }
 }
-const instance = instanceId();
+// The id once read; null until then. No port opens before it is known, so
+// the hello, which carries it, is always the first message on a port. A port
+// opened sooner let the host's snapshot request (sent the moment an app
+// joins) and tab events go out ahead of the hello, and the app held this
+// profile's tabs under no id: on a profile's first run the id is still being
+// written then (acceptance flow B). Safari's link waits the same way; Firefox
+// reads its id without waiting.
+let instance = null;
+instanceId().then((id) => { instance = id; connect(); });
 
 function connect() {
-  if (port) return;
+  if (port || instance === null) return;
   let p;
   try {
     p = chrome.runtime.connectNative(HOST);
@@ -76,20 +84,19 @@ function connect() {
     port = null;
     reconnect.failed();
   });
-  instance.then((id) => {
-    if (port !== p) return;
-    send({
-      type: "hello",
-      protocol: PROTOCOL,
-      extension: chrome.runtime.getManifest().version,
-      ops: opsFor(chrome),
-      acts: actsFor(chrome),
-      userAgent: navigator.userAgent,
-      brands: (navigator.userAgentData && navigator.userAgentData.brands || []).map((b) => b.brand),
-      instance: id,
-    });
-    bridge.snapshot();
+  // Sent before this returns: the port's messages and the browser's events
+  // can only reach it after.
+  send({
+    type: "hello",
+    protocol: PROTOCOL,
+    extension: chrome.runtime.getManifest().version,
+    ops: opsFor(chrome),
+    acts: actsFor(chrome),
+    userAgent: navigator.userAgent,
+    brands: (navigator.userAgentData && navigator.userAgentData.brands || []).map((b) => b.brand),
+    instance,
   });
+  bridge.snapshot();
 }
 
 chrome.runtime.onStartup.addListener(connect);
