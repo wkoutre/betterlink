@@ -96,10 +96,20 @@ struct SafariRelayTests {
         defer { close(fd) }
         _ = lines(fd, 2) // the host's hello and the extension's
         let image = "data:image/jpeg;base64," + Data((0..<60_000).map { UInt8($0 % 251) }).base64EncodedString()
-        let answer = SafariRelay.ask(["instance": "betterlink-instance-aaa",
-                                      "messages": [["type": "preview", "tabId": 7, "windowId": 3, "image": image]]], at: p.group)
-        #expect(answer["ok"] as? Bool == true)
+        // Asked while the app reads, as a hub always does: the relay writes
+        // the line to the app before it answers, and 80 KB is more than a
+        // socket's buffer holds.
+        final class Answer: @unchecked Sendable { var ok: Bool? }
+        let answer = Answer(), done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            let a = SafariRelay.ask(["instance": "betterlink-instance-aaa",
+                                     "messages": [["type": "preview", "tabId": 7, "windowId": 3, "image": image]]], at: p.group)
+            answer.ok = a["ok"] as? Bool
+            done.signal()
+        }
         let got = lines(fd, 1)
+        #expect(done.wait(timeout: .now() + 3) == .success)
+        #expect(answer.ok == true)
         #expect(got.first?["type"] as? String == "preview")
         #expect(got.first?["tabId"] as? Int == 7)
         #expect(got.first?["image"] as? String == image)
