@@ -345,21 +345,24 @@ private final class Swatch: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let ring = bounds.insetBy(dx: 1, dy: 1)
         let dot = bounds.insetBy(dx: 4, dy: 4)
-        let alpha: CGFloat = isEnabled ? 1 : 0.4
+        // Dimmed when off: each color's own alpha times this, so the system's
+        // see-through greys keep theirs.
+        let dim: CGFloat = isEnabled ? 1 : 0.4
+        func shade(_ c: NSColor) -> NSColor { c.withAlphaComponent(c.alphaComponent * dim) }
         if selected {
-            NSColor.controlAccentColor.withAlphaComponent(alpha).setStroke()
+            shade(.controlAccentColor).setStroke()
             let p = NSBezierPath(ovalIn: ring)
             p.lineWidth = 2
             p.stroke()
         }
         let circle = NSBezierPath(ovalIn: dot)
-        (fill ?? NSColor.quaternaryLabelColor).withAlphaComponent(alpha).setFill()
+        shade(fill ?? .quaternaryLabelColor).setFill()
         circle.fill()
         NSColor.separatorColor.setStroke()
         circle.lineWidth = 0.5
         circle.stroke()
         if slashed {
-            NSColor.systemRed.withAlphaComponent(alpha).setStroke()
+            shade(.systemRed).setStroke()
             let s = NSBezierPath()
             s.move(to: NSPoint(x: dot.minX + 2, y: dot.minY + 2))
             s.line(to: NSPoint(x: dot.maxX - 2, y: dot.maxY - 2))
@@ -367,7 +370,7 @@ private final class Swatch: NSView {
             s.stroke()
         }
         if globe {
-            let tint = (fill == nil ? NSColor.secondaryLabelColor : NSColor.white).withAlphaComponent(alpha)
+            let tint = shade(fill == nil ? .secondaryLabelColor : .white)
             let config = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
                 .applying(NSImage.SymbolConfiguration(paletteColors: [tint]))
             if let g = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)?.withSymbolConfiguration(config) {

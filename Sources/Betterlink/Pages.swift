@@ -8,8 +8,29 @@ struct PageForm<Content: View>: View {
     /// Changelog's 100 and more releases took about 300 ms to show, all made
     /// at once).
     var lazy = false
+    /// A section to scroll to the top of the page (one marked `.id(_:)`),
+    /// asked for once: `revealed` is called when it has been.
+    var reveal: AnyHashable? = nil
+    var revealed: () -> Void = {}
     @ViewBuilder let content: Content
     var body: some View {
+        ScrollViewReader { proxy in
+            scroll
+                .onAppear { show(proxy) }
+                .onChange(of: reveal) { _, _ in show(proxy) }
+        }
+    }
+
+    private func show(_ proxy: ScrollViewProxy) {
+        guard let reveal else { return }
+        // After the page is laid out, or there is nowhere to scroll to yet.
+        DispatchQueue.main.async {
+            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(reveal, anchor: .top) }
+            revealed()
+        }
+    }
+
+    private var scroll: some View {
         ScrollView {
             stack
                 .padding(.horizontal, DS.Space.space8)

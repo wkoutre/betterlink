@@ -43,6 +43,7 @@ struct SidebarPage: View {
     @ObservedObject private var sidebar = SidebarController.shared
     @ObservedObject private var lib = SidebarLibraryModel.shared
     @ObservedObject private var pro = ProModel.shared
+    @ObservedObject private var themeFocus = SidebarThemeFocus.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var plan: SidebarPagePlan {
@@ -52,12 +53,14 @@ struct SidebarPage: View {
 
     var body: some View {
         let plan = self.plan
-        PageForm {
+        PageForm(reveal: themeFocus.reveal ? AnyHashable(SidebarPagePlan.Section.appearance) : nil,
+                 revealed: { themeFocus.reveal = false }) {
             PageHeader(title: "Sidebar",
                        subtitle: "A sidebar for your browser: Favorites, folders and this window's tabs.")
             if let problem = lib.problem { Banner(text: problem, style: .error) }
             ForEach(plan.sections, id: \.self) { section in
                 self.section(section, plan: plan)
+                    .id(section)
                     .transition(Motion.reveal(reduceMotion))
             }
         }

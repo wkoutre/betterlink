@@ -8,6 +8,8 @@ import SwiftUI
 final class SidebarThemeFocus: ObservableObject {
     static let shared = SidebarThemeFocus()
     @Published var profile: UUID?
+    /// The Sidebar page should scroll to the theme (More Theme Settings…).
+    @Published var reveal = false
 }
 
 /// Themes being tried and not yet saved, by Sidebar Profile: the opacity

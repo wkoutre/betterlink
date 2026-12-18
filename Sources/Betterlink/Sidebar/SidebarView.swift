@@ -669,6 +669,7 @@ struct SidebarView: View {
                 .divider,
                 .button("More Theme Settings…") {
                     SidebarThemeFocus.shared.profile = p.id
+                    SidebarThemeFocus.shared.reveal = true
                     BetterlinkWindow.open(.sidebar)
                 },
             ]))
