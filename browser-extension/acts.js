@@ -10,7 +10,7 @@
 // can't do: Firefox has no reading list or site settings, for one.
 
 // Every action, with the API it needs (a path into the API object).
-const NEEDS = {
+export const NEEDS = {
   pin: "tabs.update",
   hardReload: "tabs.reload",
   back: "tabs.goBack",

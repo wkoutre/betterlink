@@ -32,11 +32,21 @@ Each flow ends the same way: within 1.5 s of the browser answering, the sidebar 
 | G | The browser restarts, or betterlink restarts | tabs back without a click | `browser.e2e`, live |
 | H | Dia: switch profiles in one window | the sidebar follows the title's profile | `WindowPairingTests`, live |
 | I | A profile without the extension | the sidebar says the extension isn't in that profile, with Set Up | `SidebarLookTests` |
+| K | The tab switcher opens over a window of any supported browser | its cards carry page pictures (`capture`, `preview`) in Chrome, Brave, Dia, Firefox, Zen and Safari alike; in Safari a tab event sent while pictures flow arrives no later than without them | `previews.test.mjs`, `safari-link.test.mjs`, `SafariRelayTests`; live: `betterlink-tabs --browser Safari`, `capture <windowId>` |
 | J | Safari, with another copy of betterlink (an old download, a build elsewhere) registered | the running betterlink takes the extension back at launch and on `SFErrorNoExtensionFound`; `tabs helpers` says the same state every run and commands reach Safari | `SafariCopiesTests`; live: `pluginkit -mADvvv -i com.wkoutre.betterlink.safari` lists one copy |
+
+## Same features in every browser
+
+A feature of the Tabs extension ships to every supported browser whose API can run it, never to Chrome alone. Safari once went without page pictures for the tab switcher and without the Command Bar's browser actions, though its API has `tabs.captureVisibleTab`, `tabs.update`, `tabs.setZoom` and the rest, because its hello listed a fixed set of commands and its background turned pictures off. So:
+
+- Each background works out its features from its browser's API, with the same functions (`opsFor` and `actsFor`; Safari's `safariOps`), never a hand-kept list, and never turns off one its API has.
+- `browser-extension/tests/parity.test.mjs` builds each engine's API from MDN's data for its current release (`tests/browser-apis.json`, written by `scripts/gen-browser-apis.mjs`), works out what each hello would offer, and fails when Firefox or Safari lacks a feature Chrome gets that isn't listed in `browser-extension/parity.json` with the API that browser lacks, or when one listed there is no longer missing. Brave and Dia follow Chrome, Zen follows Firefox.
+- A new feature in the extension means either it works in every browser, or `parity.json` names the API a browser lacks. "Not built yet" is not a reason (the test refuses one).
+- A feature on the app's side only (the sidebar, the Command Bar, the switcher) is weighed the same way on the PR's `Acceptance:` line: each browser either has it, checked, or the line says which browser API it lacks.
 
 ## On every pull request
 
-1. `make test` (`SidebarLookTests`, `ConnectionsTests`, the extension's node tests, the self-tests of the two scripts below).
+1. `make test` (`SidebarLookTests`, `ConnectionsTests`, the extension's node tests with the parity check above, the self-tests of the two scripts below).
 2. CI's `browser-e2e` job runs `e2e/browser/browser.e2e.test.mjs` and `acceptance.e2e.test.mjs` in a real Chromium on Linux, with the real `betterlink-tabhost` and SyncHub. Locally: `make test-browser`.
 3. The `acceptance` check (`scripts/check-acceptance-pr.py`) reads the description. A PR that touches `browser-extension/`, `Sources/TabSyncCore/`, the tab helper, `Sources/Betterlink/Sidebar/` or the tabs model needs a line naming every browser in the table above:
 
@@ -45,7 +55,7 @@ Each flow ends the same way: within 1.5 s of the browser answering, the sidebar 
    Firefox, Zen: bridge.js node tests. Safari: same bridge.js, safari-link.test.mjs.
    ```
 
-   or `Acceptance: none, <why in a few words>` when nothing a browser runs changed.
+   or `Acceptance: none, <why in a few words>` when nothing a browser runs changed. A line that puts a browser off ("not yet", "for now", "follow-up") fails: the browser gets the feature in the same PR, or the line names the API it lacks.
 
 ## On a Mac
 

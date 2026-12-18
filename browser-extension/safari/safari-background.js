@@ -23,17 +23,18 @@ const instance = instanceId();
 let id = "";
 instance.then((v) => { id = v; });
 
+const api = safariApi(browser, browser.runtime.getURL("safari/placeholder.html"));
+
 const link = createLink({
   sendNative: (body) => browser.runtime.sendNativeMessage(APP, body),
   instance,
-  hello: () => makeHello({ version: browser.runtime.getManifest().version, userAgent: navigator.userAgent, instance: id }),
+  hello: () => makeHello({ version: browser.runtime.getManifest().version, userAgent: navigator.userAgent, instance: id, api }),
 });
 
-// No icons: Safari has no favicon store an extension can read. No pictures
-// for the tab switcher yet: Safari's messages go to the app one at a time
-// (link.js), and a picture would hold up the tab events behind it.
-const bridge = createBridge(safariApi(browser, browser.runtime.getURL("safari/placeholder.html")), link.send, () => Date.now(), async () => "",
-  async () => "", { pictures: false });
+// No icons: Safari has no favicon store an extension can read. Pictures for
+// the tab switcher, as in Chrome and Firefox (tabs.captureVisibleTab); link.js
+// sends them on a lane of their own, so they never hold up a tab event.
+const bridge = createBridge(api, link.send, () => Date.now(), async () => "", async () => "");
 link.attach(bridge);
 bridge.attach();
 

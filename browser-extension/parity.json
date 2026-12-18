@@ -1,0 +1,30 @@
+{
+  "about": "What the Tabs extension can't do in a supported browser that it does in Chrome, and why. tests/parity.test.mjs works out each browser's features from its real API (tests/browser-apis.json, from MDN) the way its hello does, and fails when a browser lacks one not listed here, or one listed here is no longer missing. A reason names the browser API that isn't there; 'not built yet' is never a reason. Brave and Dia run Chrome's engine and Zen runs Firefox's, so they follow those rows.",
+  "Firefox": {
+    "act:readLater": "Firefox has no reading list API (readingList).",
+    "act:setExtension": "Firefox's management.setEnabled turns only themes on and off.",
+    "act:site": "Firefox has no site settings API (contentSettings).",
+    "act:setSite": "Firefox has no site settings API (contentSettings).",
+    "act:resetSite": "Firefox has no site settings API (contentSettings)."
+  },
+  "Safari": {
+    "reloadSelf": "Safari updates the extension with the app, so it never reloads itself.",
+    "group": "Safari has no tab groups API (tabGroups).",
+    "ungroup": "Safari has no tab groups API (tabGroups).",
+    "updateGroup": "Safari has no tab groups API (tabGroups).",
+    "act:discardBackground": "Safari has no tabs.discard.",
+    "act:bookmark": "Safari has no bookmarks API.",
+    "act:readLater": "Safari has no reading list API (readingList).",
+    "act:restoreClosed": "Safari has no sessions API.",
+    "act:search": "Safari has no search API.",
+    "act:downloads": "Safari has no downloads API.",
+    "act:deleteData": "Safari has no browsingData API.",
+    "act:extensions": "Safari has no management API.",
+    "act:setExtension": "Safari has no management API.",
+    "act:privacy": "Safari has no privacy API.",
+    "act:flipPrivacy": "Safari has no privacy API.",
+    "act:site": "Safari has no site settings API (contentSettings).",
+    "act:setSite": "Safari has no site settings API (contentSettings).",
+    "act:resetSite": "Safari has no site settings API (contentSettings)."
+  }
+}

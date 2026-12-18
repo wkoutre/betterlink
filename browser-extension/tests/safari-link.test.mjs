@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createLink, makeHello, SAFARI_OPS, safariApi } from "../safari/link.js";
+import { createLink, makeHello, safariOps, safariApi } from "../safari/link.js";
 import { OPS } from "../bridge.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -146,17 +146,115 @@ test("a command while down connects first, so its ack has somewhere to go", asyn
   assert.deepEqual(handled.map((c) => c.id), ["b"]);
 });
 
-test("Safari's hello lists only what Safari runs", () => {
-  assert.ok(!SAFARI_OPS.includes("reloadSelf"));
+test("Safari's hello lists what the bridge runs with Safari's API, less reloadSelf", () => {
+  const fn = async () => {};
+  const api = safariApi({
+    runtime: {},
+    tabs: { query: fn, update: fn, reload: fn, goBack: fn, goForward: fn, setZoom: fn, captureVisibleTab: fn },
+    windows: { create: fn, update: fn, remove: fn, getAll: fn, get: fn, getLastFocused: fn },
+  }, "p.html");
+  const ops = safariOps(api);
+  assert.ok(!ops.includes("reloadSelf"));
   // Run live on Safari 27: within a window and into another.
-  assert.ok(SAFARI_OPS.includes("move"));
-  assert.ok(SAFARI_OPS.includes("newWindow"));
-  for (const op of SAFARI_OPS) assert.ok(OPS.includes(op));
-  const h = makeHello({ version: "1.2.3", userAgent: "UA", instance: "i" });
+  assert.ok(ops.includes("move"));
+  assert.ok(ops.includes("newWindow"));
+  // Page pictures and the Command Bar's actions, as in Chrome and Firefox.
+  assert.ok(ops.includes("capture"));
+  assert.ok(ops.includes("act"));
+  for (const op of OPS) if (op !== "reloadSelf") assert.ok(ops.includes(op), op);
+  const h = makeHello({ version: "1.2.3", userAgent: "UA", instance: "i", api });
   assert.equal(h.type, "hello");
-  assert.deepEqual(h.ops, SAFARI_OPS);
+  assert.deepEqual(h.ops, ops);
+  assert.deepEqual(h.acts, ["pin", "hardReload", "back", "forward", "zoom", "recent", "find", "newWindow", "windowState", "closeWindow"]);
   assert.equal(h.instance, "i");
   assert.equal(h.extension, "1.2.3");
+});
+
+const picture = (tabId, image = "data:image/jpeg;base64,AA") => ({ type: "preview", tabId, windowId: 1, image });
+
+test("a picture goes in a request of its own, only once no events are out or waiting", async () => {
+  const { n, link } = setup();
+  link.connect();
+  await tick();
+  // The hello is out and the snapshot waits: the picture waits too.
+  link.send(picture(7));
+  await tick();
+  assert.equal(n.requests.length, 1);
+  assert.equal(link.picturesWaiting, 1);
+  n.answer(0);
+  await tick(); await tick();
+  // The snapshot goes first, then the picture once it is answered.
+  assert.deepEqual(n.requests[1].body.messages.map((m) => m.type), ["snapshot"]);
+  assert.equal(n.requests.length, 2);
+  n.answer(1);
+  await tick(); await tick();
+  assert.deepEqual(n.requests[2].body, { instance: "betterlink-instance-me", messages: [picture(7)] });
+  assert.equal(link.pictureOut, true);
+});
+
+test("an event never waits behind a picture: it goes at once, beside the one picture out", async () => {
+  const { n, link } = setup();
+  link.connect();
+  await tick();
+  n.answer(0); await tick(); await tick();
+  n.answer(1); await tick(); await tick();
+  link.send(picture(7));
+  link.send(picture(8));
+  await tick();
+  assert.equal(n.requests.length, 3);
+  assert.equal(link.pictureOut, true);
+  link.send({ type: "event", kind: "tabActivated" });
+  await tick();
+  assert.equal(n.requests.length, 4);
+  assert.deepEqual(n.requests[3].body.messages, [{ type: "event", kind: "tabActivated" }]);
+  // The second picture waits for the event and the first picture.
+  n.answer(2); await tick(); await tick();
+  assert.equal(n.requests.length, 4);
+  n.answer(3); await tick(); await tick();
+  assert.deepEqual(n.requests[4].body.messages, [picture(8)]);
+});
+
+test("a newer picture of a tab replaces one still waiting", async () => {
+  const { n, link } = setup();
+  link.connect();
+  await tick();
+  link.send(picture(7, "data:old"));
+  link.send(picture(9));
+  link.send(picture(7, "data:new"));
+  assert.equal(link.picturesWaiting, 2);
+  n.answer(0); await tick(); await tick();
+  n.answer(1); await tick(); await tick();
+  assert.deepEqual(n.requests[2].body.messages, [picture(9)]);
+  n.answer(2); await tick(); await tick();
+  assert.deepEqual(n.requests[3].body.messages, [picture(7, "data:new")]);
+});
+
+test("a picture the app didn't take drops the pictures waiting and leaves the connection to the events", async () => {
+  const { n, link } = setup();
+  link.connect();
+  await tick();
+  n.answer(0); await tick(); await tick();
+  n.answer(1); await tick(); await tick();
+  link.send(picture(7));
+  link.send(picture(8));
+  await tick();
+  n.answer(2, { ok: false });
+  await tick(); await tick();
+  assert.equal(link.picturesWaiting, 0);
+  assert.equal(link.connected, true);
+  assert.equal(n.requests.length, 3);
+});
+
+test("pictures wait for no connection: none is sent while down, and a new connection starts clean", async () => {
+  const { n, link } = setup();
+  link.send(picture(7));
+  assert.equal(link.picturesWaiting, 0);
+  link.connect();
+  await tick();
+  link.send(picture(7));
+  link.connect();
+  assert.equal(link.picturesWaiting, 0);
+  assert.ok(n.requests.every((r) => r.body.messages.every((m) => m.type !== "preview")));
 });
 
 test("Safari's manifest keeps the Chromium extension's version and icons", () => {
