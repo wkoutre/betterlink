@@ -172,7 +172,7 @@ final class SafariBridge: ObservableObject {
     /// Safari answered "no extension found": the identifier led it to another copy.
     nonisolated static func noExtensionFound(_ error: Error?) -> Bool {
         guard let error = error as NSError? else { return false }
-        return error.domain == SFErrorDomain && error.code == SFError.Code.noExtensionFound.rawValue
+        return error.domain == SFErrorDomain && error.code == SFErrorCode.noExtensionFound.rawValue
     }
 
     /// Closes the relay and its sockets (the app is quitting).
