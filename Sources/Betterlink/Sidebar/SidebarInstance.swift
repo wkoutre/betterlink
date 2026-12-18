@@ -1738,8 +1738,11 @@ final class SidebarInstance: ObservableObject {
         let lib = library ?? SidebarLibraryModel.shared.library
         let browser = look.match?.profile
         // Until the window's tabs are known, which Sidebar Profile it shows isn't either.
+        // A theme being tried (a slider held) shows before it is saved.
         let theme = look.match == nil ? .standard
-            : lib.profile(for: browser?.ref).map { ProLicense.theme(of: $0, access: ProModel.shared.access) } ?? .standard
+            : lib.profile(for: browser?.ref).map { p in
+                ProLicense.theme(of: p, access: ProModel.shared.access, trying: SidebarThemeDraft.shared.themes[p.id])
+            } ?? .standard
         let inputs = StyleInputs(browserColor: browser?.color, theme: theme)
         guard inputs != styledFrom else { return }
         styledFrom = inputs

@@ -121,7 +121,26 @@ struct SidebarThemeTests {
         #expect(SidebarTheme.color("#3366cc") == .custom(0x3366CC))
         #expect(SidebarTheme.color("3366CC") == .custom(0x3366CC))
         #expect(SidebarTheme.color("#36c") == .custom(0x3366CC))
-        for bad in ["", "blue", "#12345", "#GGGGGG", "#1234567"] { #expect(SidebarTheme.color(bad) == nil, "\(bad)") }
+        // A swatch by name is kept as its color, so an older betterlink reads it.
+        #expect(SidebarTheme.color("Blue") == .custom(0x1A73E8))
+        for (name, hex) in SidebarTheme.swatches {
+            #expect(SidebarTheme.color(name) == .custom(hex))
+            #expect(SidebarTheme.swatchName(hex) == name)
+            #expect(SidebarTheme(color: .custom(hex)).colorWord == SidebarTheme.hex(hex))
+        }
+        #expect(SidebarTheme.swatches.count == 9)
+        #expect(SidebarTheme.swatchName(0x123456) == nil)
+        for bad in ["", "bleu", "#12345", "#GGGGGG", "#1234567"] { #expect(SidebarTheme.color(bad) == nil, "\(bad)") }
+    }
+
+    @Test func theLowestOpacityFollowsTheColorShown() {
+        // No color: the material alone, nothing to lower.
+        #expect(SidebarTheme(color: .none).lowestOpacity(browserColor: 0x1565C0) == 1)
+        #expect(SidebarTheme(color: .browser).lowestOpacity(browserColor: nil) == 1)
+        #expect(SidebarTheme(color: .browser, blur: false).lowestOpacity(browserColor: 0x1565C0)
+            == SidebarPalette.lowestOpacity(profileColor: 0x1565C0, blurred: false))
+        #expect(SidebarTheme(color: .custom(0xD93025), blur: true).lowestOpacity(browserColor: 0x1565C0)
+            == SidebarPalette.lowestOpacity(profileColor: 0xD93025, blurred: true))
     }
 
     @Test func theSyncLineRoundTrips() {
@@ -272,10 +291,16 @@ struct SidebarThemeTests {
         #expect(abs(saved - SidebarPalette.lowestOpacity(profileColor: 0x1565C0, blurred: true)) < 0.0001)
     }
 
+    @Test func aSwatchIsSavedAsItsColor() throws {
+        let f = try folder()
+        #expect(call(["color": "purple"], in: f).ok)
+        #expect(try SidebarStore(folder: f).load().profiles[0].look.color == .custom(0x9334E6))
+    }
+
     @Test func badInputIsRefused() throws {
         let f = try folder()
         #expect(call([:], in: f).error?.contains("Give color") == true)
-        #expect(call(["color": "blue"], in: f).error?.contains("color must be") == true)
+        #expect(call(["color": "bleu"], in: f).error?.contains("color must be") == true)
         #expect(call(["opacity": 150], in: f).error?.contains("0 to 100") == true)
         #expect(call(["opacity": true], in: f).error?.contains("0 to 100") == true)
         #expect(call(["reset": true, "blur": false], in: f).error?.contains("reset alone") == true)

@@ -10,6 +10,31 @@ final class SidebarThemeFocus: ObservableObject {
     @Published var profile: UUID?
 }
 
+/// Themes being tried and not yet saved, by Sidebar Profile: the opacity
+/// while its slider is held, so every sidebar showing the profile follows the
+/// slider and the file is written once, when it is let go.
+@MainActor
+final class SidebarThemeDraft {
+    static let shared = SidebarThemeDraft()
+    private(set) var themes: [UUID: SidebarTheme] = [:]
+
+    /// Shows `theme` on the profile's sidebars without saving it; nil stops.
+    func set(_ theme: SidebarTheme?, for profile: UUID) {
+        guard themes[profile] != theme else { return }
+        themes[profile] = theme
+        SidebarController.shared.restyleAll()
+    }
+
+    /// The browser profile color a Sidebar Profile is shown with: that of the
+    /// first browser profile linked to it that has one.
+    static func browserColor(of profile: UUID) -> UInt32? {
+        let lib = SidebarLibraryModel.shared.library
+        return TabsModel.shared.profiles.values.filter { lib.profile(for: $0.ref)?.id == profile }
+            .sorted { ($0.ref.browser, $0.ref.directory) < ($1.ref.browser, $1.ref.directory) }
+            .compactMap(\.color).first
+    }
+}
+
 /// A Sidebar Profile's theme: its color, opacity and blur, on the Sidebar page
 /// and in the tour. Each row is its own, so a section draws them as rows.
 /// Every change is saved at once, and every sidebar showing the profile
@@ -68,7 +93,11 @@ struct SidebarThemeEditor: View {
             LabeledContent("Opacity") {
                 HStack(spacing: DS.Space.space2) {
                     Slider(value: opacity, in: min(lowest, 0.99)...1, onEditingChanged: { editing in
-                        if !editing, let d = dragging { save { $0.opacity = d }; dragging = nil }
+                        if !editing, let d = dragging {
+                            save { $0.opacity = d }
+                            dragging = nil
+                            SidebarThemeDraft.shared.set(nil, for: profile.id)
+                        }
                     })
                     .frame(width: DS.scaled(160))
                     .accessibilityLabel("Opacity")
@@ -106,10 +135,8 @@ struct SidebarThemeEditor: View {
     /// The browser profile color this Sidebar Profile is shown with: that of
     /// the first browser profile linked to it that has one.
     private var browserColor: UInt32? {
-        guard let profile else { return nil }
-        return tabs.profiles.values.filter { lib.library.profile(for: $0.ref)?.id == profile.id }
-            .sorted { ($0.ref.browser, $0.ref.directory) < ($1.ref.browser, $1.ref.directory) }
-            .compactMap(\.color).first
+        _ = tabs.profiles // redrawn when the browser profiles change
+        return profile.flatMap { SidebarThemeDraft.browserColor(of: $0.id) }
     }
 
     /// The style as saved, beside its browser profile.
@@ -123,15 +150,7 @@ struct SidebarThemeEditor: View {
     }
 
     /// The lowest opacity the color shown can have and keep its text readable.
-    private var lowest: Double {
-        let hex: UInt32?
-        switch theme.color {
-        case .browser: hex = browserColor
-        case .custom(let c): hex = c
-        case .none: hex = nil
-        }
-        return hex.map { SidebarPalette.lowestOpacity(profileColor: $0, blurred: theme.blur) } ?? 1
-    }
+    private var lowest: Double { theme.lowestOpacity(browserColor: browserColor) }
 
     private var blurNote: String {
         if shown.palette == nil { return "Without a color the sidebar is the system's blurred material." }
@@ -188,7 +207,12 @@ struct SidebarThemeEditor: View {
     }
 
     private var opacity: Binding<Double> {
-        Binding(get: { dragging ?? max(theme.opacity, lowest) }, set: { dragging = ($0 * 100).rounded() / 100 })
+        Binding(get: { dragging ?? max(theme.opacity, lowest) }, set: { v in
+            let d = (v * 100).rounded() / 100
+            dragging = d
+            // The sidebars follow the slider; the file waits for it to be let go.
+            if let id = profile?.id { var t = theme; t.opacity = d; SidebarThemeDraft.shared.set(t, for: id) }
+        })
     }
 
     private var blur: Binding<Bool> {

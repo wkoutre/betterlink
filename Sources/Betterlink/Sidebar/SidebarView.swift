@@ -20,6 +20,8 @@ struct SidebarView: View {
     private let holds = SidebarHoldsModel.shared
     @State private var newURL = ""
     @State private var renaming: UUID?
+    /// Where the ⚙'s menu opens.
+    @State private var gearMenu = MenuAnchor()
     /// The open name field edits a saved link's address instead (Edit Address, #42).
     @State private var editingAddress = false
     /// The folder whose icon is being typed, and which kind.
@@ -612,33 +614,24 @@ struct SidebarView: View {
         return nil
     }
 
+    /// The ⚙: the Sidebar Profile's menu, which AppKit builds when it opens
+    /// (`RowMenuItem`), so its Theme submenu can hold controls that change
+    /// the sidebar while the menu stays open.
     private func profileMenuButton(match: Match?, profile: SidebarProfile?, known: Bool) -> some View {
-        Menu {
-            profileMenu(match: match, profile: profile)
+        Button {
+            gearMenu.popUp(profileMenu(match: match, profile: profile))
         } label: {
-            // A borderless menu draws its label's image at the image's
-            // own size, whatever the font: so the gear is made at the
-            // size its neighbours' symbols are drawn at.
-            Image(nsImage: Self.menuSymbol("gearshape", points: DS.text(13)))
+            Image(systemName: "gearshape")
+                .font(DS.TextStyle.body)
                 .foregroundStyle(pal.textSecondary)
                 .frame(width: DS.scaled(24), height: DS.scaled(24))
                 .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        .buttonStyle(.plain)
+        .background(MenuAnchorView(anchor: gearMenu))
         .disabled(!known)
         .help(known ? "Sidebar Profile settings" : "Waiting to learn this window's Browser Profile")
         .accessibilityLabel("Sidebar Profile settings")
-    }
-
-    /// An SF Symbol as an image of `points`, a template so it takes the
-    /// colour it is drawn in.
-    static func menuSymbol(_ name: String, points: CGFloat) -> NSImage {
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: points, weight: .regular)) ?? NSImage()
-        image.isTemplate = true
-        return image
     }
 
     private func headerIcon(_ symbol: String) -> some View {
@@ -649,37 +642,43 @@ struct SidebarView: View {
             .contentShape(Rectangle())
     }
 
-    @ViewBuilder
-    private func profileMenu(match: Match?, profile: SidebarProfile?) -> some View {
+    private func profileMenu(match: Match?, profile: SidebarProfile?) -> [RowMenuItem] {
+        var items: [RowMenuItem] = []
         if let m = match, let known = m.profile {
-            Section("Show for \(m.session.browser) · \(known.name)") {
-                ForEach(sidebar.shelf.names) { sp in
-                    Button { animate { lib.change(undoable: true) { $0.link(known.ref, to: sp.id) } } } label: {
-                        if sp.id == profile?.id { Label(sp.name, systemImage: "checkmark") } else { Text(sp.name) }
-                    }
-                }
-                // Only its tabs (`betterlink sidebar profiles unassign`).
-                Button { animate { lib.change(undoable: true) { $0.unlink(known.ref) } } } label: {
-                    if profile?.isNoProfile == true { Label("None", systemImage: "checkmark") } else { Text("None") }
-                }
+            items.append(.header("Show for \(m.session.browser) · \(known.name)"))
+            for sp in sidebar.shelf.names {
+                items.append(.button(sp.name, checked: sp.id == profile?.id) {
+                    animate { lib.change(undoable: true) { $0.link(known.ref, to: sp.id) } }
+                })
             }
-            Button("New Sidebar Profile…") {
+            // Only its tabs (`betterlink sidebar profiles unassign`).
+            items.append(.button("None", checked: profile?.isNoProfile == true) {
+                animate { lib.change(undoable: true) { $0.unlink(known.ref) } }
+            })
+            items.append(.divider)
+            items.append(.button("New Sidebar Profile…") {
                 renaming = nil; iconEditing = nil; renamingProfile = nil; profileNameProblem = nil
                 profileDraft = ""; creatingProfileFor = known.ref
-            }
+            })
         }
         if let p = profile, !p.isNoProfile {
-            Divider()
-            Button("Rename…") { renaming = nil; iconEditing = nil; profileDraft = p.name; renamingProfile = p.id }
-            Button("Theme…") {
-                SidebarThemeFocus.shared.profile = p.id
-                BetterlinkWindow.open(.sidebar)
-            }
-            Button("Delete…", role: .destructive) { confirmProfileDelete = p }
-                .disabled(sidebar.shelf.names.count <= 1)
+            items.append(.divider)
+            items.append(.button("Rename…") { renaming = nil; iconEditing = nil; profileDraft = p.name; renamingProfile = p.id })
+            // Changed right here, with the sidebar showing each change
+            // (`betterlink sidebar profiles theme` does the same).
+            items.append(.menu("Theme", [
+                .view { SidebarThemeMenuView(profile: p.id) },
+                .divider,
+                .button("More Theme Settings…") {
+                    SidebarThemeFocus.shared.profile = p.id
+                    BetterlinkWindow.open(.sidebar)
+                },
+            ]))
+            items.append(.button("Delete…", enabled: sidebar.shelf.names.count > 1) { confirmProfileDelete = p })
         }
-        Divider()
-        Button("Sidebar Settings…") { BetterlinkWindow.open(.sidebar) }
+        items.append(.divider)
+        items.append(.button("Sidebar Settings…") { BetterlinkWindow.open(.sidebar) })
+        return items
     }
 
     private func renameProfile(_ id: UUID) {
