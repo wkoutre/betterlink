@@ -110,3 +110,26 @@ struct TabSwitcherTests {
         #expect(m.image == "data:image/jpeg;base64,/9j/4AAQ")
     }
 }
+
+/// ⌃← and ⌃→ while ⌃⇥ holds it open (Nick, 2026-12-18). macOS takes those
+/// keys for its Space shortcuts before any registered hot key, so the app
+/// reads them from an event tap while the switcher is open and asks this.
+@Suite struct TabSwitcherArrowTests {
+    let control: UInt32 = 4096, shift: UInt32 = 512, option: UInt32 = 2048
+
+    @Test func leftGoesBackAndRightGoesOn() {
+        #expect(TabSwitcher.arrow(keyCode: 123, down: control, hold: control) == false)
+        #expect(TabSwitcher.arrow(keyCode: 124, down: control, hold: control) == true)
+    }
+
+    @Test func shiftMayComeAndGo() {
+        #expect(TabSwitcher.arrow(keyCode: 124, down: control | shift, hold: control) == true)
+    }
+
+    @Test func otherKeysAndOtherModifiersAreLeftAlone() {
+        #expect(TabSwitcher.arrow(keyCode: 125, down: control, hold: control) == nil, "↓")
+        #expect(TabSwitcher.arrow(keyCode: 0, down: control, hold: control) == nil)
+        #expect(TabSwitcher.arrow(keyCode: 124, down: control | option, hold: control) == nil)
+        #expect(TabSwitcher.arrow(keyCode: 124, down: 0, hold: control) == nil, "keys already let go")
+    }
+}

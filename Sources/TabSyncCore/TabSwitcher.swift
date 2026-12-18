@@ -79,4 +79,15 @@ public struct TabSwitcher: Equatable, Sendable {
     /// Every one of the keys that keep it open is up: time to switch.
     /// `down`: the modifier keys down now (Carbon masks).
     public static func letGo(down: UInt32, hold: UInt32) -> Bool { down & hold == 0 }
+
+    /// Which way an arrow key moves the choice while it is open: back for ←
+    /// (key code 123), on for → (124), nil for any other key, or when the
+    /// keys that keep it open aren't all down with it (Shift may come and go;
+    /// no other modifier may join). `down`: Carbon masks.
+    public static func arrow(keyCode: Int, down: UInt32, hold: UInt32) -> Bool? {
+        guard keyCode == 123 || keyCode == 124 else { return nil }
+        let shift: UInt32 = 512
+        guard down & ~shift == hold else { return nil }
+        return keyCode == 124
+    }
 }
