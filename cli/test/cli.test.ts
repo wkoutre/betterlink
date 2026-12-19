@@ -603,7 +603,9 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
   })
 
   // Read only: setting a helper up writes into the browser's own folder,
-  // which BETTERLINK_HOME does not move.
+  // which BETTERLINK_HOME does not move. Signed with a certificate, the app
+  // also asks Safari and macOS about its extension, 3 to 4 seconds each time
+  // (ad hoc it answers "unsigned" at once), past the 5 second default.
   test('tab helpers: lists the browsers, and refuses one it does not know', () => {
     const d = home()
     const list = run(d, 'tabs', 'helpers').json.browsers
@@ -624,8 +626,11 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
       expect(r.code).not.toBe(0)
       expect(r.stdout + r.stderr).toContain('BETTERLINK_HOME')
     }
-    expect(run(d, 'tabs', 'helpers').json.browsers).toEqual(list)
-  })
+    // Nothing was written. Not Safari: its live answer can change from one call
+    // to the next.
+    const files = (l: { bundleId: string }[]) => l.filter((b) => b.bundleId !== 'com.apple.Safari')
+    expect(files(run(d, 'tabs', 'helpers').json.browsers)).toEqual(files(list))
+  }, 30_000)
 
   test('an app that is not there gives APP_NOT_FOUND and its hint', async () => {
     const { core, appNotFoundHint } = await import('../src/bin')
@@ -641,6 +646,16 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
       if (saved === undefined) delete process.env.BETTERLINK_APP_BINARY
       else process.env.BETTERLINK_APP_BINARY = saved
     }
+  })
+
+  // macOS would answer for this test's shell, not for betterlink, so a
+  // "granted" here would be wrong (scripts/check-permissions.sh uses open).
+  test('--permissions started from a shell refuses instead of answering for the shell', () => {
+    const r = spawnSync(app, ['--permissions'], { encoding: 'utf8', env: { ...process.env, BETTERLINK_HOME: home() } })
+    expect(r.status).toBe(2)
+    expect(r.stdout).toBe('')
+    // The words check-permissions.sh looks for in a build to know it has this mode.
+    expect(r.stderr).toContain('Start --permissions with open (scripts/check-permissions.sh)')
   })
 
   test('a missing app is a clear error, not a crash', () => {

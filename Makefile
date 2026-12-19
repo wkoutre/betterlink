@@ -51,7 +51,7 @@ endif
 # started in local builds, while release builds, which name the right SDK, worked.
 LINK_SDK = -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc $(shell xcrun --show-sdk-path 2>/dev/null)
 
-.PHONY: fetch tokens tour skill icon cli build test test-cli test-tabs test-browser check-idle install run clean
+.PHONY: fetch tokens tour skill icon cli build test test-cli test-tabs test-browser check-idle check-permissions install run clean
 
 # The TypeScript compiler bundled for config.ts, checksum-pinned.
 fetch:
@@ -212,6 +212,13 @@ build: fetch icon cli
 	# (UPDATES=1) signs releases itself.
 	if [ "$(UPDATES)" != 1 ] && [ -n "$(DEV_SIGN_IDENTITY)" ]; then scripts/sign.sh "$(DEV_SIGN_IDENTITY)"; fi
 	@echo "Built $(APP)"
+	@if [ -z "$(CI)" ] && [ "$(UPDATES)" != 1 ] && codesign -dv $(APP) 2>&1 | grep -q '^Signature=adhoc'; then \
+	  echo "Ad-hoc signed: macOS sees a new app each build. Don't give this one Full Disk Access or Accessibility: the installed betterlink would lose it. Once per Mac: scripts/setup-dev-signing.sh" >&2; fi
+
+# Which macOS permissions the built app has, as macOS answers it. Fails unless
+# it has both (scripts/check-permissions.sh).
+check-permissions: build
+	./scripts/check-permissions.sh
 
 # Copies the app to /Applications and registers it as a browser. Then use
 # "Make Default Browser" in its window.

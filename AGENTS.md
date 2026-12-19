@@ -6,6 +6,10 @@ For coding agents and reviewers working in this repository. [CONTRIBUTING.md](CO
 
 One Swift build at a time, always through make: `make test`, `make build`. The Makefile holds the machine-wide lock, the compiler cap and the Command Line Tools flags (see its comments). Several builds at once, from parallel agents for example, ran a 24 GB Mac out of memory.
 
+## macOS permissions in test builds
+
+macOS ties Full Disk Access and Accessibility to an app's bundle id and signature. On a Mac with betterlink's own Developer ID certificate (team JJDAHS4TUV), `make build` signs as releases do, so a test build has whatever the installed betterlink has. To test something that needs them, run `make check-permissions` first. If it fails because the build is ad-hoc signed, the Mac needs `scripts/setup-dev-signing.sh`, which a person runs once. Don't start an old ad-hoc build either; build it again first. Never ask a person to give an ad-hoc build a permission: that ties it to the one build and takes it from the installed app.
+
 ## The changelog
 
 The Changelog page, `betterlink changelog list` and each GitHub Release's notes are one list, and nobody writes it: `scripts/gen-changelog.py` reads it from git history when the app is built. A release is a `vX.Y.Z` tag; its changes are the squash commits merged since the tag before, minus version bumps, Dependabot's dependency updates, and commits that touch only what the release workflow's `paths-ignore` skips (docs, tests, CI). So:
