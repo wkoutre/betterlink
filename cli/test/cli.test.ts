@@ -626,8 +626,8 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
       expect(r.code).not.toBe(0)
       expect(r.stdout + r.stderr).toContain('BETTERLINK_HOME')
     }
-    // Nothing was written. Not Safari: its live answer about an app it has two
-    // copies of (this build and an installed one) changes from call to call.
+    // Nothing was written. Not Safari: its live answer can change from one call
+    // to the next.
     const files = (l: { bundleId: string }[]) => l.filter((b) => b.bundleId !== 'com.apple.Safari')
     expect(files(run(d, 'tabs', 'helpers').json.browsers)).toEqual(files(list))
   }, 30_000)

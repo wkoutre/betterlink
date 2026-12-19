@@ -34,6 +34,8 @@ if [ -z "$(identity)" ]; then
   # -x: the private key can't be exported from this Mac again.
   # -T: codesign may use it. No -P, so macOS asks for the password itself.
   security import "$P12" -k "$KEYCHAIN" -x -T /usr/bin/codesign >/dev/null || die "The .p12 wasn't imported (wrong password?)."
+elif [ -n "${1:-}" ]; then
+  echo "This Mac already has a Developer ID, so $1 was not imported."
 fi
 ID=$(identity)
 [ -n "$ID" ] || die "No valid Developer ID Application identity in the keychain. Check that the .p12 was exported with its private key."
@@ -45,6 +47,6 @@ codesign --force --timestamp=none --sign "$ID" "$work/signed" 2>/dev/null || die
 team() { codesign -dv "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p'; }
 TEAM=$(team "$work/signed")
 if [ -d /Applications/betterlink.app ] && [ "$(team /Applications/betterlink.app)" != "$TEAM" ]; then
-  die "make build signs with the first Developer ID in the keychain, which is team $TEAM's, but /Applications/betterlink.app is signed by team $(team /Applications/betterlink.app), so they can't share permissions. If the keychain held team $TEAM's before this ran, the .p12 wasn't imported: remove that certificate and run this again."
+  die "make build signs with the first Developer ID in the keychain, which is team $TEAM's, but /Applications/betterlink.app is signed by team $(team /Applications/betterlink.app), so they can't share permissions. Remove that certificate and run this again with the right .p12."
 fi
-echo "Ready: make build now signs for team $TEAM. You can delete the .p12 from this Mac."
+echo "Ready: make build now signs for team $TEAM. If you copied a .p12 here, you can delete it."
