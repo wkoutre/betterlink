@@ -172,6 +172,22 @@ public struct BrowserProfile: Codable, Equatable, Hashable, Sendable, Identifiab
         color = try c.decodeIfPresent(UInt32.self, forKey: .color)
     }
 
+    /// The first profile in `list` that shares its name with another profile
+    /// of the same browser, counting only names a change brought in: a
+    /// profile that is new, or renamed, since `before`.
+    ///
+    /// Browsers let two profiles share a name (Dia, Chrome and Brave all
+    /// do), and betterlink reads the browsers' profile lists as they are. A
+    /// clash already in the list is the browser's own, and refusing it used to
+    /// refuse every later edit too, even adding an unrelated profile.
+    /// Routing copes with one (config.ts must name the browser, or the folder).
+    public static func newNameClash(in list: [BrowserProfile], before: [BrowserProfile]) -> BrowserProfile? {
+        list.enumerated().first { i, p in
+            list.enumerated().contains { j, q in j != i && q.browser == p.browser && q.name == p.name }
+                && !before.contains { $0.browser == p.browser && $0.directory == p.directory && $0.name == p.name }
+        }?.element
+    }
+
     /// Chromium names profile folders "Default" and "Profile <n>". Only those
     /// reach a Chromium browser's command line.
     public static func isValidDirectory(_ d: String) -> Bool {

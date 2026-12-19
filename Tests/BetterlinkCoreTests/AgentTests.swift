@@ -134,6 +134,49 @@ private func data(_ r: [String: Any]) -> Any? { r["data"] }
         #expect(!(data(call("profiles.list", in: f)) as? [[String: Any]] ?? []).contains { $0["name"] as? String == "Hobby" })
     }
 
+    /// Dia (like Chrome and Brave) lets two profiles share a name; MAC-MINI-16
+    /// has Dia "Profile 8" and "Profile 15" both named UTILITY, read from
+    /// Local State as they are. Every later add or rename used to be refused
+    /// with "Two Dia profiles would be named UTILITY".
+    @Test func aNameTheBrowserRepeatsDoesNotBlockOtherEdits() throws {
+        let f = try tempFolder()
+        let dia = "company.thebrowser.dia"
+        try RuleStore(folder: f).save(RuleStore.Contents(rules: [], profiles: [
+            BrowserProfile(browser: dia, directory: "Default", name: "Primary", color: nil),
+            BrowserProfile(browser: dia, directory: "Profile 8", name: "UTILITY", color: nil),
+            BrowserProfile(browser: dia, directory: "Profile 15", name: "UTILITY", color: nil),
+        ]))
+        let d = AgentEnvironment(folder: f, installed: [Browser.known(bundleId: dia)!])
+        func run(_ c: String, _ i: [String: Any]) -> [String: Any] {
+            (try? JSONSerialization.jsonObject(with: Agent.run(c, input: i, env: d).json()) as? [String: Any]) ?? [:]
+        }
+        #expect(run("profiles.add", ["browser": "Dia", "directory": "Profile 20", "name": "Demo"])["ok"] as? Bool == true)
+        #expect(run("profiles.update", ["browser": "Dia", "directory": "Profile 20", "name": "Demo 2", "color": "#5B8DEF"])["ok"] as? Bool == true)
+        #expect(run("profiles.update", ["browser": "Dia", "directory": "Profile 8", "color": "#5B8DEF"])["ok"] as? Bool == true)
+        // A clash the change brings in is still refused, by name.
+        let clash = run("profiles.add", ["browser": "Dia", "directory": "Profile 21", "name": "Demo 2"])
+        #expect(clash["ok"] as? Bool == false)
+        #expect((clash["error"] as? String)?.contains("already has a profile named Demo 2") == true, "\(clash)")
+        #expect(run("profiles.update", ["browser": "Dia", "directory": "Default", "name": "UTILITY"])["ok"] as? Bool == false)
+        // A repeated name points at the folders that tell the profiles apart.
+        let pick = run("fallback.set", ["browser": "Dia", "profile": "UTILITY"])
+        #expect((pick["error"] as? String)?.contains("\"Profile 8\", \"Profile 15\"") == true, "\(pick)")
+        #expect(run("fallback.set", ["browser": "Dia", "profile": "Profile 15"])["ok"] as? Bool == true)
+    }
+
+    @Test func newNameClashCountsOnlyNewOrRenamedProfiles() {
+        let a = BrowserProfile(browser: "x", directory: "Profile 1", name: "U", color: nil)
+        let b = BrowserProfile(browser: "x", directory: "Profile 2", name: "U", color: nil)
+        let c = BrowserProfile(browser: "x", directory: "Profile 3", name: "U", color: nil)
+        let other = BrowserProfile(browser: "y", directory: "Profile 3", name: "U", color: nil)
+        #expect(BrowserProfile.newNameClash(in: [a, b], before: [a, b]) == nil)
+        #expect(BrowserProfile.newNameClash(in: [a, b, other], before: [a, b]) == nil)   // another browser
+        #expect(BrowserProfile.newNameClash(in: [a, b, c], before: [a, b]) == c)
+        #expect(BrowserProfile.newNameClash(in: [a, b], before: [a]) == b)
+        let renamed = BrowserProfile(browser: "x", directory: "Profile 2", name: "V", color: nil)
+        #expect(BrowserProfile.newNameClash(in: [a, b], before: [a, renamed]) == b)
+    }
+
     @Test func removingAProfileARuleUsesIsRefused() throws {
         let f = try seeded()
         _ = call("rules.add", ["kind": "domain", "pattern": "example.com", "profile": "Work"], in: f)
