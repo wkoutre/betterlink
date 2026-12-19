@@ -51,6 +51,9 @@ import Testing
         for fda in [false, nil] as [Bool?] {
             let off = ProfileFileAccess.blocked.explanation(browser: "Brave", fullDiskAccess: fda) ?? ""
             #expect(off.contains("Allow Full Disk Access"))
+            // MAC-MINI-16: the switch was on, but tied to a local build's
+            // signature, so macOS refused the installed app 126 of 126 times.
+            #expect(off.contains("remove it with the minus button, add it again"))
             #expect(ProfileFileAccess.blocked.badge(fullDiskAccess: fda) == "Not allowed")
         }
     }

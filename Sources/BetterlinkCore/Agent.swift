@@ -201,6 +201,11 @@ public enum Agent {
         let matches = candidates.filter { $0.name == profile || ($0.directory == profile && !profile.isEmpty) }
         if matches.count == 1 { return matches[0] }
         if matches.isEmpty { throw fail("No profile \"\(profile)\"\(b.map { " in \($0)" } ?? ""). See profiles.list.") }
+        // Browsers let two profiles share a name; the folder tells them apart.
+        if Set(matches.map(\.browser)).count == 1 {
+            let folders = matches.map { "\"\($0.directory)\"" }.joined(separator: ", ")
+            throw fail("More than one \(Browser.known(bundleId: matches[0].browser)?.name ?? matches[0].browser) profile is named \"\(profile)\"; give its folder instead (\(folders)).")
+        }
         throw fail("More than one profile matches \"\(profile)\"; give the browser too.")
     }
 
@@ -523,7 +528,7 @@ public enum Agent {
         return v
     }
 
-    private static func validate(_ profiles: [BrowserProfile]) throws {
+    private static func validate(_ profiles: [BrowserProfile], before: [BrowserProfile]) throws {
         for p in profiles {
             guard let b = Browser.known(bundleId: p.browser) else { throw fail("Unknown browser \(p.browser).") }
             if b.family == .plain { throw fail("\(b.name) has no profiles to add; it is listed automatically.") }
@@ -537,9 +542,9 @@ public enum Agent {
             if profiles[..<i].contains(where: { $0.browser == p.browser && $0.directory == p.directory }) {
                 throw fail("\(Browser.known(bundleId: p.browser)?.name ?? p.browser) already has \(p.directory).")
             }
-            if profiles[..<i].contains(where: { $0.browser == p.browser && $0.name == p.name }) {
-                throw fail("Two \(Browser.known(bundleId: p.browser)?.name ?? p.browser) profiles would be named \(p.name).")
-            }
+        }
+        if let p = BrowserProfile.newNameClash(in: profiles, before: before) {
+            throw fail("\(Browser.known(bundleId: p.browser)?.name ?? p.browser) already has a profile named \(p.name); give this one another name.")
         }
     }
 
@@ -549,7 +554,7 @@ public enum Agent {
                                name: try string(input, "name") ?? "", color: try color(try string(input, "color")))
         try store(env).update { c in
             let next = (c.profiles ?? []) + [p]
-            try validate(next)
+            try validate(next, before: c.profiles ?? [])
             c.profiles = next
         }
         return .success(describe(p))
@@ -571,7 +576,7 @@ public enum Agent {
             list[i] = BrowserProfile(browser: old.browser, directory: old.directory,
                                      name: try string(input, "name") ?? old.name,
                                      color: input["color"] == nil ? old.color : try color(try string(input, "color")))
-            try validate(list)
+            try validate(list, before: c.profiles ?? [])
             c.profiles = list
         }
         return .success()

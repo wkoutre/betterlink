@@ -151,7 +151,12 @@ struct ProfilesEditor: View {
         if same.filter({ $0.directory.trimmingCharacters(in: .whitespaces) == dir }).count > 1 {
             return family(row) == .plain ? "\(model.browserName(row.browser)) is listed twice." : "Two profiles use \(dir)."
         }
-        if same.filter({ $0.name == row.name }).count > 1 { return "Two \(model.browserName(row.browser)) profiles are named \(row.name)." }
+        // A name the browser itself gives two profiles is read as it is; only
+        // a name this sheet brings in (a new or renamed row) is refused.
+        if same.filter({ $0.name == row.name }).count > 1,
+           !initial.contains(where: { $0.browser == row.browser && $0.directory == dir && $0.name == row.name }) {
+            return "\(model.browserName(row.browser)) already has a profile named \(row.name)."
+        }
         return nil
     }
 
