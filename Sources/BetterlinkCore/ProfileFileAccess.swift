@@ -57,7 +57,12 @@ public enum ProfileFileAccess: Equatable, Sendable {
             return "Full Disk Access is on, but something else on this Mac blocks reading \(browser)'s profiles, "
                 + "usually a work Mac's security software. Add profiles by hand, or ask IT to allow betterlink."
         case .blocked:
-            return "macOS blocks reading \(browser)'s profiles. Allow Full Disk Access, then quit and reopen betterlink."
+            // macOS keeps one Full Disk Access entry per app, tied to the copy
+            // that was allowed. When a differently signed copy (a local
+            // build) was allowed, the switch shows on and still refuses this
+            // one; only removing the entry and adding it again fixes that.
+            return "macOS blocks reading \(browser)'s profiles. Allow Full Disk Access, then quit and reopen betterlink. "
+                + "If betterlink is already on in that list, remove it with the minus button, add it again, and reopen betterlink."
         case .filePermissions:
             return "\(browser)'s profile list isn't readable by your user account (its file permissions). Add profiles by hand."
         case .failed(let reason):
