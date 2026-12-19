@@ -643,6 +643,15 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     }
   })
 
+  // macOS would answer for this test's shell, not for betterlink, so a
+  // "granted" here would be wrong (scripts/check-permissions.sh uses open).
+  test('--permissions started from a shell refuses instead of answering for the shell', () => {
+    const r = spawnSync(app, ['--permissions'], { encoding: 'utf8', env: { ...process.env, BETTERLINK_HOME: home() } })
+    expect(r.status).toBe(2)
+    expect(r.stdout).toBe('')
+    expect(r.stderr).toContain('scripts/check-permissions.sh')
+  })
+
   test('a missing app is a clear error, not a crash', () => {
     const r = spawnSync('bun', [bin, 'status', '--json'], {
       encoding: 'utf8',

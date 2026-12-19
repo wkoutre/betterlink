@@ -4,6 +4,8 @@ import BetterlinkCore
 // `betterlink --test <link>` prints where a link would open, without opening
 // it, using the installed rules, config.ts and profiles.
 let args = CommandLine.arguments
+// Before anything below can touch settings: it only asks macOS two questions.
+if args.contains("--permissions") { exit(PermissionsCommand.run()) }
 let testIndex = args.firstIndex(of: "--test").flatMap { args.indices.contains($0 + 1) ? $0 : nil }
 let isAgent = args.count > 1 && args[1] == "agent"
 // The command-line modes read and copy files a settings folder names. They
