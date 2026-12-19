@@ -45,6 +45,6 @@ codesign --force --timestamp=none --sign "$ID" "$work/signed" 2>/dev/null || die
 team() { codesign -dv "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p'; }
 TEAM=$(team "$work/signed")
 if [ -d /Applications/betterlink.app ] && [ "$(team /Applications/betterlink.app)" != "$TEAM" ]; then
-  die "This certificate is for team $TEAM, but /Applications/betterlink.app is signed by team $(team /Applications/betterlink.app): they can't share permissions."
+  die "make build signs with the first Developer ID in the keychain, which is team $TEAM's, but /Applications/betterlink.app is signed by team $(team /Applications/betterlink.app), so they can't share permissions. If the keychain held team $TEAM's before this ran, the .p12 wasn't imported: remove that certificate and run this again."
 fi
 echo "Ready: make build now signs for team $TEAM. You can delete the .p12 from this Mac."

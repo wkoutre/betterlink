@@ -1,7 +1,9 @@
 #!/bin/bash
 # Prints whether a betterlink build has Full Disk Access and Accessibility, as
 # macOS itself answers the app (Betterlink --permissions), and fails unless it
-# has both. Opens no window and changes no setting.
+# has both. Opens no window. It only starts a build macOS can match to the
+# installed betterlink: asking for any other makes macOS record a refusal under
+# betterlink's name.
 #
 #   scripts/check-permissions.sh [app]     default: dist/betterlink.app
 set -euo pipefail
@@ -21,6 +23,14 @@ trap finish EXIT
 
 signature=$(codesign -dvvv "$app" 2>&1 | grep -E '^(CDHash|Signature|TeamIdentifier)=' || true)
 echo "$signature"
+team() { codesign -dv "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p'; }
+if grep -q '^Signature=adhoc' <<< "$signature"; then
+  echo "This build is ad-hoc signed, so it can't share the installed betterlink's permissions. Once per Mac: scripts/setup-dev-signing.sh, then build again." >&2; exit 1
+fi
+installed=/Applications/betterlink.app
+if [ -d "$installed" ] && [ "$(team "$installed")" != "$(team "$app")" ]; then
+  echo "This build is signed by team $(team "$app") and $installed by team $(team "$installed"), so they can't share permissions." >&2; exit 1
+fi
 # An older copy would start as the app instead. (Into a variable: grep -q would
 # end the pipe early, which pipefail counts as a failure.)
 knows=$(strings "$app/Contents/MacOS/Betterlink" | grep -c 'Start --permissions with open' || true)
@@ -35,11 +45,10 @@ for _ in $(seq 1 100); do
 done
 [ -s "$out" ] || { echo "The app didn't answer within 10 seconds." >&2; exit 1; }
 cat "$out"
-if ! grep -qx 'Full Disk Access: granted' "$out" || ! grep -qx 'Accessibility: granted' "$out"; then
-  if grep -q '^Signature=adhoc' <<< "$signature"; then
-    echo "This build is ad-hoc signed, so it can't share the installed betterlink's permissions (scripts/setup-dev-signing.sh)." >&2
-  else
-    echo "Remove betterlink from the list in System Settings › Privacy & Security with −, then add /Applications/betterlink.app again." >&2
-  fi
-  exit 1
-fi
+status=0
+for list in "Full Disk Access" "Accessibility"; do
+  if grep -qx "$list: granted" "$out"; then continue; fi
+  status=1
+  echo "Repair: System Settings › Privacy & Security › $list (each permission has its own list). Remove betterlink with −, then add $installed with + and turn it on." >&2
+done
+exit $status

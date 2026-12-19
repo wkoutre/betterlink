@@ -603,7 +603,9 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
   })
 
   // Read only: setting a helper up writes into the browser's own folder,
-  // which BETTERLINK_HOME does not move.
+  // which BETTERLINK_HOME does not move. Signed with a certificate, the app
+  // also asks Safari and macOS about its extension, 3 to 4 seconds each time
+  // (ad hoc it answers "unsigned" at once), past the 5 second default.
   test('tab helpers: lists the browsers, and refuses one it does not know', () => {
     const d = home()
     const list = run(d, 'tabs', 'helpers').json.browsers
@@ -625,7 +627,7 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
       expect(r.stdout + r.stderr).toContain('BETTERLINK_HOME')
     }
     expect(run(d, 'tabs', 'helpers').json.browsers).toEqual(list)
-  })
+  }, 30_000)
 
   test('an app that is not there gives APP_NOT_FOUND and its hint', async () => {
     const { core, appNotFoundHint } = await import('../src/bin')
@@ -649,7 +651,8 @@ describe.skipIf(!existsSync(app))('betterlink CLI', () => {
     const r = spawnSync(app, ['--permissions'], { encoding: 'utf8', env: { ...process.env, BETTERLINK_HOME: home() } })
     expect(r.status).toBe(2)
     expect(r.stdout).toBe('')
-    expect(r.stderr).toContain('scripts/check-permissions.sh')
+    // The words check-permissions.sh looks for in a build to know it has this mode.
+    expect(r.stderr).toContain('Start --permissions with open (scripts/check-permissions.sh)')
   })
 
   test('a missing app is a clear error, not a crash', () => {

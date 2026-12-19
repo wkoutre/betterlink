@@ -8,7 +8,7 @@ One Swift build at a time, always through make: `make test`, `make build`. The M
 
 ## macOS permissions in test builds
 
-macOS ties Full Disk Access and Accessibility to an app's bundle id and signature. On a Mac with the Developer ID certificate, `make build` signs as releases do, so a test build has whatever the installed betterlink has. To test something that needs them, run `make check-permissions` first. If it fails because the build is ad-hoc signed, the Mac needs `scripts/setup-dev-signing.sh`, which a person runs once. Never ask a person to give an ad-hoc build a permission: that ties it to the one build and takes it from the installed app.
+macOS ties Full Disk Access and Accessibility to an app's bundle id and signature. On a Mac with betterlink's own Developer ID certificate (team JJDAHS4TUV), `make build` signs as releases do, so a test build has whatever the installed betterlink has. To test something that needs them, run `make check-permissions` first. If it fails because the build is ad-hoc signed, the Mac needs `scripts/setup-dev-signing.sh`, which a person runs once. Don't start an old ad-hoc build either; build it again first. Never ask a person to give an ad-hoc build a permission: that ties it to the one build and takes it from the installed app.
 
 ## The changelog
 
