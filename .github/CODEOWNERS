@@ -1,3 +1,5 @@
-# Every change to main needs a review from the owner (enforced by the
-# "main: review" ruleset). Owner merges are exempt through the ruleset bypass.
+# Marks the owner on every file. Nothing waits for their approval (GitHub never
+# lets an author approve their own change): the "main: review" and "main: checks"
+# rulesets ask for a pull request, green checks and resolved comments, and only
+# collaborators can open one.
 * @wkoutre
