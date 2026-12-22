@@ -45,6 +45,7 @@ self_test() {
   dir=$(mktemp -d)
   trap 'rm -rf "$dir"' RETURN
   (
+    failed=0
     cd "$dir"
     git init -q
     git config user.email t@example.com
@@ -56,7 +57,7 @@ self_test() {
     expect() {
       local got
       got=$(pick_version)
-      if [ "$got" = "$2" ]; then echo "ok: $1"; else echo "FAIL: $1: got $got, want $2"; return 1; fi
+      if [ "$got" = "$2" ]; then echo "ok: $1"; else echo "FAIL: $1: got $got, want $2"; failed=1; fi
     }
     plist 0.1.0; commit first
     expect "no tags: Info.plist's version" 0.1.0
@@ -74,6 +75,7 @@ self_test() {
     expect "after the raised floor ships: its patch plus one" 0.2.1
     git tag not-a-version
     expect "other tags don't count" 0.2.1
+    exit $failed # every case counts: set -e is off left of ||
   ) || fails=1
   return $fails
 }
