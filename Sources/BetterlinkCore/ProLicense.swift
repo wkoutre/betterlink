@@ -181,7 +181,10 @@ public enum ProLicense {
     /// Without Pro: no Sidebar Profile past the third can be added (an
     /// import may, `allowingNewProfiles`, and may refill those it made), the ones past the third keep what
     /// they hold but can't be renamed or edited (a delete is fine), and no
-    /// profile can be given a theme other than the standard one. Which
+    /// profile already there can be given a theme other than the standard
+    /// one. A profile that comes with a theme keeps it on file: importing
+    /// from Arc is free, a Space's color included, and so is undoing a
+    /// delete. It is drawn only with Pro (`theme(of:access:trying:)`). Which
     /// browser profiles show a Sidebar Profile, its folders' icons and which
     /// folders are open stay free on all of them.
     public static func editProblem(before: SidebarLibrary, after: SidebarLibrary, access: ProAccess,
@@ -193,9 +196,9 @@ public enum ProLicense {
             return refusal(.moreSidebarProfiles)
         }
         for p in after.profiles {
-            let was = old[p.id]
+            guard let was = old[p.id] else { continue }
             let theme = p.theme ?? .standard
-            if theme != .standard, theme != (was?.theme ?? .standard) { return refusal(.profileThemes) }
+            if theme != .standard, theme != (was.theme ?? .standard) { return refusal(.profileThemes) }
         }
         for (i, p) in before.profiles.enumerated() where !allowingNewProfiles && isLocked(profileAt: i, access: access) {
             guard let now = after.profiles.first(where: { $0.id == p.id }) else { continue }
