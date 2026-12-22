@@ -18,6 +18,8 @@ name: release
 #            creates the vX.Y.Z tag on the tested commit. Publishing is what
 #            makes installed copies offer the update.
 #   tap      copies the filled-in cask to wkoutre/homebrew-tap.
+#   report   opens a "release-failure" issue when a run fails, and closes it
+#            when a later one ships.
 #
 # Nothing is committed to main. The version lives in the tags: Info.plist
 # holds only a floor, which a PR raises to ship a minor or major version
@@ -40,7 +42,6 @@ name: release
 # A failed run: fix the cause, then "Re-run failed jobs". The tag is made only
 # when the release is published, so a failed run leaves no tag and the rerun
 # (or the next merge) ships the same version number.
-# version the first attempt tagged, so no version is skipped.
 on:
   push:
     branches: ["main"]
@@ -421,3 +422,40 @@ jobs:
           git add Casks/betterlink.rb
           git commit -m "betterlink $VERSION"
           git push origin HEAD
+
+  # A release that fails must never be silent, and one that recovers must not
+  # leave an alarm behind: a failure opens (or comments on) one
+  # "release-failure" issue with a link to the run, and the next release that
+  # ships closes it. Holds no secrets and runs no code from the repo.
+  report:
+    needs: [pick, test, build, publish, tap]
+    if: always() && needs.pick.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the release-failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          SHIPPED: ${{ needs.tap.result == 'success' }}
+          RESULTS: pick=${{ needs.pick.result }} test=${{ needs.test.result }} build=${{ needs.build.result }} publish=${{ needs.publish.result }} tap=${{ needs.tap.result }}
+        run: |
+          set -euo pipefail
+          num=$(gh issue list --label release-failure --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ "$FAILED" = true ]; then
+            body="Release run failed: ${RESULTS}
+
+          ${RUN_URL}"
+            if [ -n "$num" ]; then
+              gh issue comment "$num" --body "$body"
+            else
+              gh label create release-failure --color B60205 --description "A release run failed" 2>/dev/null || true
+              gh issue create --title "Release failed" --label release-failure --body "$body"
+            fi
+          elif [ "$SHIPPED" = true ] && [ -n "$num" ]; then
+            gh issue close "$num" --comment "Released since: ${RUN_URL}"
+          fi
