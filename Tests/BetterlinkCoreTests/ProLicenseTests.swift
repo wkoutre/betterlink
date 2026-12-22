@@ -230,6 +230,34 @@ struct ProLicenseTests {
         #expect(ProLicense.theme(of: themed.profiles[0], access: .founding) == t)
     }
 
+    /// Importing from Arc is free (README), so a Space with a color comes in
+    /// after the trial too. Its color is kept on file and drawn with Pro.
+    @Test func anArcSpaceWithAColorImportsWithoutPro() throws {
+        var red = ImportedSidebar(name: "Red", favorites: [SavedLink(title: "r", url: "https://r.example/")], source: "arc:1")
+        red.theme = SidebarTheme(color: .custom(0xF25E6B))
+        let before = library(["A"])
+        var after = before
+        let id = after.addProfiles([red])[0]
+        #expect(ProLicense.editProblem(before: before, after: after, access: .standard, allowingNewProfiles: true) == nil)
+        let made = try #require(after.profiles.first { $0.id == id })
+        #expect(made.look.color == .custom(0xF25E6B))
+        #expect(ProLicense.theme(of: made, access: .standard) == .standard)
+
+        // Importing it again refills it.
+        var again = after
+        red.favorites.append(SavedLink(title: "s", url: "https://s.example/"))
+        again.addProfiles([red], replacing: true)
+        #expect(ProLicense.editProblem(before: after, after: again, access: .standard, allowingNewProfiles: true) == nil)
+
+        // Deleted by mistake, Undo brings it back.
+        #expect(ProLicense.editProblem(before: before, after: after, access: .standard) == nil)
+
+        // Picking another color for it is still Pro.
+        var recolored = after
+        recolored.update(id) { $0.look = SidebarTheme(color: .custom(0x00FF00)) }
+        #expect(ProLicense.editProblem(before: after, after: recolored, access: .standard) == ProLicense.refusal(.profileThemes))
+    }
+
     @Test func theCommandLineRefusesAFourthSidebarProfileWithoutPro() throws {
         let d = FileManager.default.temporaryDirectory.appendingPathComponent("bl-pro-agent-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
