@@ -153,7 +153,7 @@ Change the environment only while no release run is waiting in it: removing a re
 
 To release a docs-only change anyway: **Actions › release › Run workflow**, check **publish**.
 
-When a run fails, fix the cause and click **Re-run failed jobs**. The tag is made only when a release is published, so a failed run leaves no tag, only a draft; the rerun, or the next merge, ships the same version number and replaces the draft's files. A release that is already published isn't touched again.
+When a run fails, it opens a `release-failure` issue with a link to it, which the next release that ships closes. Fix the cause and click **Re-run failed jobs**. The tag is made only when a release is published, so a failed run leaves no tag, only a draft; the rerun, or the next merge, ships the same version number and replaces the draft's files. A release that is already published isn't touched again.
 
 ## Dry run
 
