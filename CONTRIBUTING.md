@@ -45,6 +45,10 @@ If betterlink is installed on your Mac, your real rules live in its settings fol
 
 ## Pull requests
 
+Only the maintainer's account can open pull requests in this repository. For a bug or an idea, [open an issue](https://github.com/wkoutre/betterlink/issues/new/choose); it helps just as much. The code is MIT licensed, so you can also fork it.
+
+The rules each change follows:
+
 - Keep routing changes (anything in `Sources/BetterlinkCore` that changes where a link goes) out of visual pull requests, so each gets the review it needs.
 - Add a test with every behavior change. Routing logic lives in `BetterlinkCore`, which has no AppKit so it can be unit tested.
 - Design changes go through `Design/tokens.json`, then `make tokens`. `make test` fails if `DesignTokens.swift` is out of date.
