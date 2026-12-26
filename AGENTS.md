@@ -6,6 +6,10 @@ For coding agents and reviewers working in this repository. [CONTRIBUTING.md](CO
 
 One Swift build at a time, always through make: `make test`, `make build`. The Makefile holds the machine-wide lock, the compiler cap and the Command Line Tools flags (see its comments). Several builds at once, from parallel agents for example, ran a 24 GB Mac out of memory.
 
+## Design
+
+Read [DESIGN.md](DESIGN.md) before changing anything a person sees, and follow it: token names only, the shared controls, and its Do's and Don'ts. If you have the `design-loop` skill, run it for any new or restyled screen. The token block at the top of DESIGN.md is generated: change `Design/tokens.json`, then run `make tokens`. The rest is written by hand, so when a change makes a line there untrue, fix the line in the same pull request.
+
 ## macOS permissions in test builds
 
 macOS ties Full Disk Access and Accessibility to an app's bundle id and signature. On a Mac with betterlink's own Developer ID certificate (team JJDAHS4TUV), `make build` signs as releases do, so a test build has whatever the installed betterlink has. To test something that needs them, run `make check-permissions` first. If it fails because the build is ad-hoc signed, the Mac needs `scripts/setup-dev-signing.sh`, which a person runs once. Don't start an old ad-hoc build either; build it again first. Never ask a person to give an ad-hoc build a permission: that ties it to the one build and takes it from the installed app.
