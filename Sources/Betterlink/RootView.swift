@@ -4,6 +4,7 @@ import SwiftUI
 /// The window: a column of pages, like System Settings.
 struct RootView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The open page, with Back and Forward (WindowNavigator).
     @ObservedObject private var nav = WindowNavigator.shared
 
@@ -38,18 +39,18 @@ struct RootView: View {
             case .about: "About"
             }
         }
-        /// The tile colour behind the symbol, System Settings style.
+        /// The tile colour behind the white symbol, System Settings style:
+        /// always a tile-* token, which keep 3:1 to white (TileContrastTests).
         var tile: Color {
             switch self {
-            case .rules, .sync: DS.Palette.accent
-            case .profiles: DS.Palette.coral
+            case .rules, .sync, .about: DS.Palette.tileBlue
+            case .profiles: DS.Palette.tileCoral
             case .defaultApps: DS.Palette.tileViolet
-            case .permissions: DS.Palette.success
+            case .permissions: DS.Palette.tileGreen
             case .agents: DS.Palette.tileViolet
             case .sidebar: DS.Palette.tileTeal
             case .config: DS.Palette.tileInk
             case .general, .log, .changelog: DS.Palette.tileNeutral
-            case .about: DS.Palette.accentText
             }
         }
         var symbol: String {
@@ -84,7 +85,7 @@ struct RootView: View {
             Rectangle().fill(DS.Palette.borderSubtle).frame(width: 1)
             VStack(spacing: 0) {
                 if let err = model.launchError {
-                    Banner(text: err, style: .error) { withAnimation(.easeOut(duration: 0.15)) { model.clearLaunchError() } }
+                    Banner(text: err, style: .error) { withAnimation(Motion.quick(reduceMotion)) { model.clearLaunchError() } }
                         .padding(.horizontal, DS.Space.space8).padding(.top, DS.Space.space8)
                 }
                 // What's New, offered after an update; never a window of its own.

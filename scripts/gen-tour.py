@@ -210,6 +210,8 @@ def load():
     for t in topics:
         if isinstance(t.get("tile"), str) and t["tile"] not in colours:
             problem(f"Topic {t['id']!r}: tile {t['tile']!r} isn't a colour in Design/tokens.json.")
+        elif isinstance(t.get("tile"), str) and not t["tile"].startswith("tile"):
+            problem(f"Topic {t['id']!r}: tile {t['tile']!r} isn't one of the tile- colours. Those are deep enough for the white symbol in both themes.")
     # Ids of steps that were removed. betterlink remembers a step by its id,
     # so one that was shown once is never used again for another step
     # (scripts/check-tour-pr.py makes a removed step's id land here).

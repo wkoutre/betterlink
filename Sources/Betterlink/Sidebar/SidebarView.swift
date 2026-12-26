@@ -3219,20 +3219,6 @@ struct ShortcutToastOverlay: View {
     }
 }
 
-/// The sidebar's motion: short ease-outs, and none at all with Reduce Motion.
-enum Motion {
-    static func quick(_ reduce: Bool) -> Animation? { reduce ? nil : .easeOut(duration: 0.18) }
-    static func hover(_ reduce: Bool) -> Animation? { reduce ? nil : .easeOut(duration: 0.12) }
-    /// Rows and folder contents: fade and slide down a little.
-    static func reveal(_ reduce: Bool) -> AnyTransition {
-        reduce ? .identity : .opacity.combined(with: .offset(y: -4))
-    }
-    /// Favorites: fade and grow from slightly smaller.
-    static func pop(_ reduce: Bool) -> AnyTransition {
-        reduce ? .identity : .opacity.combined(with: .scale(scale: 0.85))
-    }
-}
-
 /// Buttons dip slightly while pressed.
 struct PressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

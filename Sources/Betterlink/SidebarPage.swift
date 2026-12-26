@@ -344,10 +344,11 @@ private struct ShortcutNotesSection: View {
 private struct DisclosureLabel: View {
     let title: String
     @Binding var isExpanded: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     init(_ title: String, isExpanded: Binding<Bool>) { self.title = title; _isExpanded = isExpanded }
 
     var body: some View {
-        Button(title) { withAnimation(.easeOut(duration: 0.18)) { isExpanded.toggle() } }
+        Button(title) { withAnimation(Motion.quick(reduceMotion)) { isExpanded.toggle() } }
             .buttonStyle(.plain)
     }
 }

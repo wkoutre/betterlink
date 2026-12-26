@@ -12,6 +12,7 @@ struct TabsSetupSheet: View {
     let browser: Browser
     @ObservedObject private var tabs = TabsModel.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let helper = tabs.state(browser)
@@ -135,6 +136,6 @@ struct TabsSetupSheet: View {
             }
             Spacer(minLength: 0)
         }
-        .animation(.easeOut(duration: 0.2), value: status)
+        .animation(Motion.quick(reduceMotion), value: status)
     }
 }

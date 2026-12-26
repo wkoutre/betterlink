@@ -23,26 +23,27 @@ private struct DSButtonBody: View {
     let kind: DSButtonStyle.Kind
     let size: DSButtonStyle.Size
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     var body: some View {
         let pressed = configuration.isPressed
         configuration.label
-            .font(size == .large ? DS.TextStyle.bodyStrong : DS.TextStyle.bodyStrong)
+            .font(DS.TextStyle.bodyStrong)
             .lineLimit(1)
             .foregroundStyle(foreground)
             .padding(.horizontal, size == .large ? 14 : 10)
-            .frame(height: DS.scaled(size == .large ? 30 : 26))
+            .frame(height: size == .large ? DS.Size.sizeButtonLg : DS.Size.sizeButton)
             .background(RoundedRectangle(cornerRadius: DS.Radius.radiusSm + 1, style: .continuous).fill(fill(pressed: pressed)))
             .overlay(RoundedRectangle(cornerRadius: DS.Radius.radiusSm + 1, style: .continuous)
                 .strokeBorder(border, lineWidth: kind == .secondary ? 1 : 0))
             .shadow(color: kind == .primary && enabled ? DS.Palette.accent.opacity(0.25) : .clear, radius: 3, y: 1)
-            .scaleEffect(pressed ? 0.98 : 1)
+            .scaleEffect(Motion.pressScale(pressed, reduceMotion))
             .opacity(enabled ? 1 : 0.45)
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
-            .animation(.easeOut(duration: 0.12), value: hovering)
-            .animation(.easeOut(duration: 0.08), value: pressed)
+            .animation(Motion.hover(reduceMotion), value: hovering)
+            .animation(Motion.press(reduceMotion), value: pressed)
     }
 
     private var foreground: Color {
@@ -107,6 +108,7 @@ private struct FieldChrome: ViewModifier {
     /// The field's height: `sizeControl` unless a larger field is wanted.
     var height: CGFloat? = nil
     var horizontalPadding: CGFloat = 9
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
     func body(content: Content) -> some View {
         content
@@ -120,7 +122,7 @@ private struct FieldChrome: ViewModifier {
             .background(RoundedRectangle(cornerRadius: DS.Radius.radiusSm + 3, style: .continuous)
                 .fill(DS.Palette.focusRing.opacity(focused ? 0.18 : 0)).padding(-3))
             .onHover { hovering = $0 }
-            .animation(.easeOut(duration: 0.12), value: focused)
+            .animation(Motion.hover(reduceMotion), value: focused)
     }
 }
 
@@ -322,6 +324,7 @@ struct DSToggleStyle: ToggleStyle {
 private struct DSToggleBody: View {
     let configuration: ToggleStyleConfiguration
     @Environment(\.labelsVisibility) private var labelsVisibility
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: DS.Space.space3) {
@@ -335,7 +338,7 @@ private struct DSToggleBody: View {
                     Circle().fill(.white).frame(width: DS.scaled(20) - 4, height: DS.scaled(20) - 4).padding(2)
                         .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
                 }
-                .animation(.spring(response: 0.25, dampingFraction: 0.85), value: configuration.isOn)
+                .animation(Motion.toggle(reduceMotion), value: configuration.isOn)
             }
             .contentShape(Rectangle())
         }

@@ -21,9 +21,9 @@ enum TourLayout {
 extension TourTile {
     var color: Color {
         switch self {
-        case .accent: DS.Palette.accent
-        case .success: DS.Palette.success
-        case .coral: DS.Palette.coral
+        case .tileBlue: DS.Palette.tileBlue
+        case .tileCoral: DS.Palette.tileCoral
+        case .tileGreen: DS.Palette.tileGreen
         case .tileInk: DS.Palette.tileInk
         case .tileNeutral: DS.Palette.tileNeutral
         case .tileTeal: DS.Palette.tileTeal
@@ -305,6 +305,7 @@ private struct TourTopicCard: View {
     let opened: Bool
     let open: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: open) {
@@ -337,7 +338,7 @@ private struct TourTopicCard: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(Motion.hover(reduceMotion), value: hovering)
     }
 }
 
@@ -349,6 +350,7 @@ private struct TourTopicCard: View {
 /// waits in What's New under About and the menu bar.
 struct TourNewsBanner: View {
     @ObservedObject private var tour = TourModel.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let news = tour.announced
@@ -361,7 +363,7 @@ struct TourNewsBanner: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: DS.Space.space2)
                 Button("Show Me") { tour.start(.whatsNew) }.buttonStyle(.dsPrimary)
-                Button { withAnimation(.easeOut(duration: 0.15)) { tour.catchUp() } } label: {
+                Button { withAnimation(Motion.quick(reduceMotion)) { tour.catchUp() } } label: {
                     Image(systemName: "xmark").font(.system(size: DS.text(10), weight: .semibold))
                 }
                 .buttonStyle(.plain).foregroundStyle(DS.Palette.textSecondary)

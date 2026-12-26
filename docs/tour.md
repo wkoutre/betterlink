@@ -62,7 +62,7 @@ These come from how comparable Mac apps onboard (the notes at the end) and from 
 | `cli` / `cliWhy` | The command that does the same, or why there is none. One of the two is required when the step has a control. |
 | `covers` | What the step accounts for: `pages`, `commands` (a command group), `permissions`, `settings`. The coverage check reads these. |
 
-A topic groups steps: `id`, `title`, `summary` (its card), `symbol` and `tile` (a colour from `Design/tokens.json`), `tier` (`essential` is in the first run, `more` is offered after it), and `page` (where its settings live).
+A topic groups steps: `id`, `title`, `summary` (its card), `symbol` and `tile` (one of the `tile-` colours in `Design/tokens.json`), `tier` (`essential` is in the first run, `more` is offered after it), and `page` (where its settings live).
 
 ## Adding or changing a step
 

@@ -285,7 +285,8 @@ final class TabSwitcherPanel {
         static let padding: CGFloat = 16
         /// Around each card, inside its selection ring.
         static let cardInset: CGFloat = 6
-        static let titleHeight: CGFloat = 18
+        /// The title's line, which grows with the chosen text size.
+        static var titleHeight: CGFloat { DS.scaled(18) }
         static let panelRadius: CGFloat = 18
         static var cardOuterWidth: CGFloat { cardWidth + cardInset * 2 }
         static var panelHeight: CGFloat { padding * 2 + cardInset * 2 + pictureHeight + DS.Space.space2 + titleHeight }
@@ -445,6 +446,7 @@ struct TabSwitcherView: View {
     @ObservedObject var state: TabSwitcherState
     @ObservedObject var previews: TabPreviews
     var pick: (Int) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private typealias M = TabSwitcherPanel.Metrics
 
@@ -472,7 +474,7 @@ struct TabSwitcherView: View {
         guard state.cards.indices.contains(state.selected) else { return }
         let id = state.cards[state.selected].id
         if animated {
-            withAnimation(.easeOut(duration: 0.12)) { reader.scrollTo(id, anchor: .center) }
+            withAnimation(Motion.hover(reduceMotion)) { reader.scrollTo(id, anchor: .center) }
         } else {
             reader.scrollTo(id, anchor: .center)
         }
@@ -506,9 +508,9 @@ struct TabSwitcherCard: View {
                             Image(nsImage: icon).resizable().interpolation(.high).frame(width: 32, height: 32)
                         } else {
                             Text(SavedIcon.letter(card.title))
-                                .font(.system(size: 20, weight: .semibold))
+                                .font(.system(size: DS.text(20), weight: .semibold))
                                 .foregroundStyle(DS.Palette.textSecondary)
-                                .frame(width: 40, height: 40)
+                                .frame(width: DS.scaled(40), height: DS.scaled(40))
                                 .background(RoundedRectangle(cornerRadius: DS.Radius.radiusSm, style: .continuous).fill(DS.Palette.hover))
                         }
                         Text(card.host)
