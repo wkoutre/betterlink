@@ -64,9 +64,9 @@ public enum TourCondition: String, CaseIterable, Sendable {
 
 /// The colour behind a topic's symbol, by its name in Design/tokens.json.
 public enum TourTile: String, CaseIterable, Sendable {
-    case accent
-    case success
-    case coral
+    case tileBlue
+    case tileGreen
+    case tileCoral
     case tileNeutral
     case tileInk
     case tileTeal
@@ -78,7 +78,7 @@ public enum TourRegistry {
     public static let topics: [TourTopic] = [
         TourTopic(id: "welcome", title: "Welcome",
                   summary: "What betterlink does.",
-                  symbol: "arrow.triangle.branch", tile: .accent, tier: .essential, page: nil, steps: [
+                  symbol: "arrow.triangle.branch", tile: .tileBlue, tier: .essential, page: nil, steps: [
             TourStep(id: "welcome", revision: 1,
                      title: "Every link, in the right browser and profile",
                      body: "betterlink sits between a click and your browsers. It reads each link you open in any app and sends it to the browser and profile you chose for it. This tour takes about two minutes, and every step can be skipped.",
@@ -88,7 +88,7 @@ public enum TourRegistry {
         ]),
         TourTopic(id: "default-browser", title: "Default browser",
                   summary: "Links you click come to betterlink first.",
-                  symbol: "globe", tile: .success, tier: .essential, page: "permissions", steps: [
+                  symbol: "globe", tile: .tileGreen, tier: .essential, page: "permissions", steps: [
             TourStep(id: "default-browser", revision: 1,
                      title: "Make betterlink your default browser",
                      body: "macOS sends every link you click to the default browser. Once that is betterlink, it passes each one on to the right profile. macOS asks you to confirm the change.",
@@ -98,7 +98,7 @@ public enum TourRegistry {
         ]),
         TourTopic(id: "profiles", title: "Profiles",
                   summary: "The browser profiles links can open in.",
-                  symbol: "person.2.fill", tile: .coral, tier: .essential, page: "profiles", steps: [
+                  symbol: "person.2.fill", tile: .tileCoral, tier: .essential, page: "profiles", steps: [
             TourStep(id: "profiles", revision: 1,
                      title: "Find your browser profiles",
                      body: "betterlink opens links in the profiles your browsers already have, and reads each browser's list by itself. If a browser shows as not allowed, turn on Full Disk Access for betterlink in Privacy Settings, or add its profiles by hand under Profiles.",
@@ -108,7 +108,7 @@ public enum TourRegistry {
         ]),
         TourTopic(id: "fallback", title: "Fallback profile",
                   summary: "Where links that match no rule open.",
-                  symbol: "arrow.turn.down.right", tile: .accent, tier: .essential, page: "rules", steps: [
+                  symbol: "arrow.turn.down.right", tile: .tileBlue, tier: .essential, page: "rules", steps: [
             TourStep(id: "fallback", revision: 1,
                      title: "Choose where everything else opens",
                      body: "Links that match no rule open in one profile, your fallback. Pick the profile you use most. You can change it any time at the bottom of Link Rules.",
@@ -118,7 +118,7 @@ public enum TourRegistry {
         ]),
         TourTopic(id: "link-rules", title: "Link Rules",
                   summary: "Send a site to a profile.",
-                  symbol: "arrow.triangle.branch", tile: .accent, tier: .essential, page: "rules", steps: [
+                  symbol: "arrow.triangle.branch", tile: .tileBlue, tier: .essential, page: "rules", steps: [
             TourStep(id: "link-rules", revision: 2,
                      title: "Send a site to a profile",
                      body: "A Link Rule reads \"Open domains matching example.com in Work\". Rules are checked top to bottom and the first match wins. Add one now, or later under Link Rules, which lists your rules by profile and can test any link.",
@@ -286,7 +286,7 @@ public enum TourRegistry {
         ]),
         TourTopic(id: "sidebar-drop", title: "Links dropped in",
                   summary: "Save a link from any page or app by dropping it on the sidebar.",
-                  symbol: "tray.and.arrow.down", tile: .accent, tier: .more, page: "tabs", steps: [
+                  symbol: "tray.and.arrow.down", tile: .tileBlue, tier: .more, page: "tabs", steps: [
             TourStep(id: "sidebar-drop-links", revision: 1,
                      title: "Drop in links from pages and apps",
                      body: "Drag a link from a web page, the address bar, Notes or Mail onto the Favorites or a folder to save it there, named by its title or its site. Dropped on the tabs, it opens as a new tab. Only web addresses are taken, never files.",
@@ -352,7 +352,7 @@ public enum TourRegistry {
         ]),
         TourTopic(id: "sidebar-groups", title: "Tab groups, names and order",
                   summary: "Chrome's tab groups, names of your own for tabs, and where new tabs go.",
-                  symbol: "rectangle.stack", tile: .accent, tier: .more, page: "tabs", steps: [
+                  symbol: "rectangle.stack", tile: .tileBlue, tier: .more, page: "tabs", steps: [
             TourStep(id: "sidebar-groups", revision: 1,
                      title: "Chrome's tab groups, in the sidebar",
                      body: "Tabs you group in Chrome or Brave show under their group's name and color in the sidebar. Click a group to collapse or expand it in the browser too, and right-click it to rename, recolor, ungroup, close or save it as a folder. Right-click a tab to add it to a group.",
@@ -406,7 +406,7 @@ public enum TourRegistry {
         ]),
         TourTopic(id: "sync", title: "Sync between Macs",
                   summary: "Share rules and Sidebar Profiles through a folder your cloud drive syncs.",
-                  symbol: "arrow.triangle.2.circlepath", tile: .accent, tier: .more, page: "sync", steps: [
+                  symbol: "arrow.triangle.2.circlepath", tile: .tileBlue, tier: .more, page: "sync", steps: [
             TourStep(id: "sync-folder", revision: 5,
                      title: "Sync your setup between Macs",
                      body: "Pick a folder that Dropbox, Google Drive or iCloud Drive keeps in sync, the same one on every Mac. Each Mac keeps its own copy of your settings, writes its own file there and reads the others', so edits made on any number of Macs all land. Permissions, and which browser profile shows which Sidebar Profile, stay on each Mac.",
@@ -454,7 +454,7 @@ public enum TourRegistry {
         ]),
         TourTopic(id: "dia", title: "Dia spaces",
                   summary: "Open links in the right Dia space.",
-                  symbol: "square.on.square", tile: .coral, tier: .more, page: "profiles", steps: [
+                  symbol: "square.on.square", tile: .tileCoral, tier: .more, page: "profiles", steps: [
             TourStep(id: "dia-automation", revision: 2,
                      title: "Let betterlink switch Dia's spaces",
                      body: "Dia runs as one app and calls its profiles spaces, so betterlink switches Dia to the right space before handing it a link, and asks which space each window shows so the sidebar follows. The first time, macOS asks whether betterlink may control Dia. Without that, Dia links open in your fallback and the sidebar can miss a switch.",

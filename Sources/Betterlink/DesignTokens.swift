@@ -63,6 +63,12 @@ enum DS {
         static let dangerTint = dynamic(light: 0xFCE8E6, dark: 0x3A1F21)
         /// Keyboard focus outline, 2px, on every focusable control.
         static let focusRing = dynamic(light: 0x2563EB, dark: 0x7AA3F3)
+        /// Page and tour tile behind a white symbol, for Link Rules, Sync and About. The same in both themes.
+        static let tileBlue = dynamic(light: 0x2563EB, dark: 0x2563EB)
+        /// Page and tour tile behind a white symbol, for Profiles: coral, deep enough for white. The same in both themes.
+        static let tileCoral = dynamic(light: 0xCF5138, dark: 0xCF5138)
+        /// Page and tour tile behind a white symbol, for Permissions. The same in both themes.
+        static let tileGreen = dynamic(light: 0x16754A, dark: 0x16754A)
         /// Sidebar icon tile behind a white symbol, for code and advanced pages. The same in both themes, like System Settings' tiles.
         static let tileInk = dynamic(light: 0x2C3650, dark: 0x2C3650)
         /// Sidebar icon tile behind a white symbol, for general settings. The same in both themes.
@@ -97,9 +103,13 @@ enum DS {
         static let radiusPill: CGFloat = 999
     }
     enum Size {
-        /// Height of every button, field and select.
-        static var sizeControl: CGFloat { DS.scaled(28) }
+        /// Height of a button.
+        static var sizeButton: CGFloat { DS.scaled(26) }
         /// Height of the buttons that finish a sheet (Cancel, Done, Add).
+        static var sizeButtonLg: CGFloat { DS.scaled(30) }
+        /// Height of every field and select.
+        static var sizeControl: CGFloat { DS.scaled(28) }
+        /// Height of a search field.
         static var sizeControlLg: CGFloat { DS.scaled(32) }
         /// Height of a sidebar row.
         static var sizeRow: CGFloat { DS.scaled(30) }

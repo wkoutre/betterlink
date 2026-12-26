@@ -73,6 +73,8 @@ def generate(t):
         out.append("    }")
     out.append("    enum TextStyle {")
     for g in t["type"]["groups"]:
+        # The website's sizes (betterlink.dev), listed in DESIGN.md. The app has no use for them.
+        if g.get("platform") == "web": continue
         design = ".monospaced" if g["family"] == "mono" else ".default"
         for s in g["styles"]:
             w = {400: ".regular", 500: ".medium", 600: ".semibold", 700: ".bold"}[int(s["fontWeight"])]

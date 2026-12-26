@@ -13,6 +13,7 @@ struct PageForm<Content: View>: View {
     var reveal: AnyHashable? = nil
     var revealed: () -> Void = {}
     @ViewBuilder let content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         ScrollViewReader { proxy in
             scroll
@@ -25,7 +26,7 @@ struct PageForm<Content: View>: View {
         guard let reveal else { return }
         // After the page is laid out, or there is nowhere to scroll to yet.
         DispatchQueue.main.async {
-            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(reveal, anchor: .top) }
+            withAnimation(Motion.quick(reduceMotion)) { proxy.scrollTo(reveal, anchor: .top) }
             revealed()
         }
     }

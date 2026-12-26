@@ -28,6 +28,8 @@ import Testing
     @Test func theDefaultIsTheDesignSystemsNumbers() {
         #expect(TextScale.shared.size == .standard)
         #expect(DS.Size.sizeControl == 28)
+        #expect(DS.Size.sizeButton == 26)
+        #expect(DS.Size.sizeButtonLg == 30)
         #expect(DS.Size.sizeRow == 30)
         #expect(DS.Size.sizeTile == 20)
         #expect(DS.Size.sizeSidebar == 224)

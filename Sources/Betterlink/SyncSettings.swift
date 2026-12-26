@@ -19,6 +19,7 @@ struct SyncPage: View {
 struct SyncSettingsSection: View {
     @ObservedObject private var sync = SyncController.shared
     @ObservedObject private var lib = SidebarLibraryModel.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         DSSection {
@@ -133,7 +134,7 @@ struct SyncSettingsSection: View {
                 .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.15), value: parts != nil)
+        .animation(Motion.quick(reduceMotion), value: parts != nil)
     }
 
     /// A Sidebar Profile another Mac shares. One with the same name as a
@@ -190,6 +191,7 @@ private struct SyncPartChip: View {
     let isOn: Bool
     let toggle: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: toggle) {
@@ -208,7 +210,7 @@ private struct SyncPartChip: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: isOn)
+        .animation(Motion.hover(reduceMotion), value: isOn)
         .accessibilityLabel(label)
         .accessibilityValue(isOn ? "Syncs" : "Doesn't sync")
         .accessibilityAddTraits(isOn ? .isSelected : [])
