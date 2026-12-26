@@ -35,10 +35,10 @@ colors:
     danger-tint: "#fce8e6" # Background of an error banner, with danger or text on it.
     focus-ring: "#2563eb" # Keyboard focus outline, 2px, on every focusable control.
     tile-blue: "#2563eb" # Page and tour tile behind a white symbol, for Link Rules, Sync and About. The same in both themes.
-    tile-coral: "#cf5138" # Page and tour tile behind a white symbol, for Profiles: coral, deep enough for white. The same in both themes.
+    tile-coral: "#c4482f" # Page and tour tile behind a white symbol, for Profiles: coral, deep enough for white. The same in both themes.
     tile-green: "#16754a" # Page and tour tile behind a white symbol, for Permissions. The same in both themes.
     tile-ink: "#2c3650" # Sidebar icon tile behind a white symbol, for code and advanced pages. The same in both themes, like System Settings' tiles.
-    tile-neutral: "#6b7590" # Sidebar icon tile behind a white symbol, for general settings. The same in both themes.
+    tile-neutral: "#64708a" # Sidebar icon tile behind a white symbol, for general settings. The same in both themes.
     tile-violet: "#6f4fd8" # Sidebar icon tile behind a white symbol, for the Agents page. The same in both themes.
     tile-teal: "#0f7c8a" # Sidebar icon tile behind a white symbol, for the Sidebar page. The same in both themes.
   dark:
@@ -70,10 +70,10 @@ colors:
     danger-tint: "#3a1f21"
     focus-ring: "#7aa3f3"
     tile-blue: "#2563eb"
-    tile-coral: "#cf5138"
+    tile-coral: "#c4482f"
     tile-green: "#16754a"
     tile-ink: "#2c3650"
-    tile-neutral: "#6b7590"
+    tile-neutral: "#64708a"
     tile-violet: "#6f4fd8"
     tile-teal: "#0f7c8a"
 typography:

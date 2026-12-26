@@ -66,13 +66,13 @@ enum DS {
         /// Page and tour tile behind a white symbol, for Link Rules, Sync and About. The same in both themes.
         static let tileBlue = dynamic(light: 0x2563EB, dark: 0x2563EB)
         /// Page and tour tile behind a white symbol, for Profiles: coral, deep enough for white. The same in both themes.
-        static let tileCoral = dynamic(light: 0xCF5138, dark: 0xCF5138)
+        static let tileCoral = dynamic(light: 0xC4482F, dark: 0xC4482F)
         /// Page and tour tile behind a white symbol, for Permissions. The same in both themes.
         static let tileGreen = dynamic(light: 0x16754A, dark: 0x16754A)
         /// Sidebar icon tile behind a white symbol, for code and advanced pages. The same in both themes, like System Settings' tiles.
         static let tileInk = dynamic(light: 0x2C3650, dark: 0x2C3650)
         /// Sidebar icon tile behind a white symbol, for general settings. The same in both themes.
-        static let tileNeutral = dynamic(light: 0x6B7590, dark: 0x6B7590)
+        static let tileNeutral = dynamic(light: 0x64708A, dark: 0x64708A)
         /// Sidebar icon tile behind a white symbol, for the Agents page. The same in both themes.
         static let tileViolet = dynamic(light: 0x6F4FD8, dark: 0x6F4FD8)
         /// Sidebar icon tile behind a white symbol, for the Sidebar page. The same in both themes.
