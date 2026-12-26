@@ -53,7 +53,7 @@ export function startApp(sockets) {
     while ((i = rest.indexOf("\n")) >= 0) {
       const s = JSON.parse(rest.slice(0, i));
       rest = rest.slice(i + 1);
-      if (s.ack) continue;
+      if (!s.sessions) continue; // an answer or a picture, not a state
       states.push(s);
       if (process.env.DEBUG_E2E) console.error("state", JSON.stringify(s.sessions.map((x) => [x.instance, x.hasSnapshot, x.waitingOn])));
       for (const w of [...waiters]) if (w.pred(s)) { waiters.splice(waiters.indexOf(w), 1); w.resolve(s); }
