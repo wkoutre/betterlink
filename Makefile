@@ -57,7 +57,7 @@ LINK_SDK = -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -X
 fetch:
 	./scripts/fetch-typescript.sh
 
-# Regenerates the Swift design tokens from Design/tokens.json.
+# Regenerates the Swift design tokens and DESIGN.md's token block from Design/tokens.json.
 tokens:
 	python3 scripts/gen-tokens.py
 

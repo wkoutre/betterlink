@@ -270,7 +270,7 @@ How it works:
 
 ## Design
 
-The window follows betterlink's design system: `Design/tokens.json` holds the colours (light and dark), type, spacing, radii, sizes and shadows, and is the same file as the "betterlink" Design System artifact. `make tokens` turns it into `Sources/Betterlink/DesignTokens.swift`; `make test` fails if that file is out of date. Every control (buttons, fields, selects, toggles, the sidebar) is drawn from these tokens in `Sources/Betterlink/Controls.swift` and `Components.swift`. The app icon is drawn from code by `scripts/make-icon.swift`, which `make build` turns into `AppIcon.icns`.
+The window follows betterlink's design system: `Design/tokens.json` holds the colours (light and dark), type, spacing, radii, sizes and shadows, and is the same file as the "betterlink" Design System artifact. `make tokens` turns it into `Sources/Betterlink/DesignTokens.swift` and the token block at the top of [DESIGN.md](DESIGN.md); `make test` fails if either is out of date. DESIGN.md says how to use them, and what not to do. Every control (buttons, fields, selects, toggles, the sidebar) is drawn from these tokens in `Sources/Betterlink/Controls.swift` and `Components.swift`. The app icon is drawn from code by `scripts/make-icon.swift`, which `make build` turns into `AppIcon.icns`.
 
 ## Develop
 
