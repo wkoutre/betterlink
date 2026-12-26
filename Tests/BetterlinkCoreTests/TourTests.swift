@@ -15,7 +15,7 @@ struct TourTests {
     }
 
     private func topic(_ id: String, _ tier: TourTopic.Tier, _ steps: [TourStep]) -> TourTopic {
-        TourTopic(id: id, title: id.capitalized, summary: "Summary.", symbol: "star", tile: .accent, tier: tier, page: nil, steps: steps)
+        TourTopic(id: id, title: id.capitalized, summary: "Summary.", symbol: "star", tile: .tileBlue, tier: tier, page: nil, steps: steps)
     }
 
     /// Two essential steps, then a topic of two and a topic only for Macs with Dia.
