@@ -24,7 +24,8 @@ final class ProModel: ObservableObject {
     }
 
     var isPro: Bool { access.isPro }
-    var officialBuild: Bool { ProLicense.isOfficialBuild(info: Bundle.main.infoDictionary ?? [:]) }
+    /// Only the betterlink.dev download asks for a license.
+    var needsLicense: Bool { ProEdition.current == .website }
 
     /// Called once at launch: re-reads, checks a license that is due, and
     /// re-reads every hour so a trial that ends is noticed without a restart.
@@ -58,7 +59,7 @@ final class ProModel: ObservableObject {
 
     private func checkLicenseIfDue() {
         let s = state
-        guard ProLicense.needsValidation(s, now: Date()) else { return }
+        guard needsLicense, ProLicense.needsValidation(s, now: Date()) else { return }
         Task.detached {
             let next = PolarLicense.refresh(s)
             await MainActor.run {
@@ -132,17 +133,19 @@ struct ProLicenseRows: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.space2) {
             LabeledContent("This Mac") { Text(pro.access.summary).foregroundStyle(DS.Palette.textSecondary) }
-            Text("Pro adds more than \(ProLicense.standardSidebarProfiles) Sidebar Profiles, Sidebar Profile themes, Favorites shortcuts and switching to a tab that has the link. Routing, Link Rules, config.ts, Sync and the command line are always free. When Pro ends, nothing is deleted: Sidebar Profiles past the third stay as they are but can't be changed.")
+            Text(pro.needsLicense
+                 ? "Pro adds more than \(ProLicense.standardSidebarProfiles) Sidebar Profiles, Sidebar Profile themes, Favorites shortcuts and switching to a tab that has the link. Routing, Link Rules, config.ts, Sync and the command line are always free. When Pro ends, nothing is deleted: Sidebar Profiles past the third stay as they are but can't be changed."
+                 : "Everything is unlocked and no license is needed. Only the download from betterlink.dev asks for one.")
                 .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let license = pro.state.license, pro.officialBuild {
+            if let license = pro.state.license {
                 HStack {
                     Text("Key \(license.shownKey)\(license.email.map { " · \($0)" } ?? "")")
                         .font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textSecondary)
                     Spacer()
                     Button("Deactivate on This Mac") { pro.deactivate() }
                 }
-            } else if pro.officialBuild, pro.access != .founding {
+            } else if pro.needsLicense, pro.access != .founding {
                 HStack {
                     TextField("License key", text: $pro.keyDraft)
                         .textFieldStyle(.roundedBorder)

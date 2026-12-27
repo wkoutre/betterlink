@@ -12,7 +12,8 @@ name: release
 #            parallel parts (see the job)
 #   build    AT THE SAME TIME as test: builds with that version, signs,
 #            notarizes, staples, and uploads everything to a DRAFT release
-#            (zip, SHA256SUMS, cask, appcast.xml). A draft is invisible to
+#            (zip, SHA256SUMS, cask, appcast.xml, and betterlink.dev's own
+#            zip and feed). A draft is invisible to
 #            installed copies (their feed follows releases/latest).
 #   publish  once test and build both pass: publishes the draft, which
 #            creates the vX.Y.Z tag on the tested commit. Publishing is what
@@ -293,7 +294,9 @@ jobs:
           # The notes are this release's entry in the changelog the app shows
           # (scripts/gen-changelog.py), so the page and the window agree.
           python3 scripts/gen-changelog.py --markdown "$VERSION" > "$RUNNER_TEMP/notes.md"
-          files="dist/betterlink-$VERSION.zip dist/betterlink-macos.zip dist/SHA256SUMS dist/betterlink.rb dist/appcast.xml"
+          # Which file to take: betterlink.dev's download sits in this list too.
+          printf '\n**Download `betterlink-macos.zip`**: Pro is included, no license needed. `website-betterlink.zip` is what betterlink.dev serves, where Pro needs a license.\n' >> "$RUNNER_TEMP/notes.md"
+          files="dist/betterlink-$VERSION.zip dist/betterlink-macos.zip dist/SHA256SUMS dist/betterlink.rb dist/appcast.xml dist/website-betterlink.zip dist/website-appcast.xml"
           # The signed Firefox add-on rides along so the next release can
           # reuse it (scripts/firefox-signed.sh).
           for xpi in browser-extension/firefox/signed/*.xpi; do

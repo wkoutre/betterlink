@@ -14,14 +14,36 @@ struct ProLicenseTests {
 
     // MARK: Builds
 
-    @Test func onlyABuildWithTheUpdateKeyIsOfficial() {
-        #expect(ProLicense.isOfficialBuild(info: ["SUPublicEDKey": key32]))
-        #expect(!ProLicense.isOfficialBuild(info: ["SUPublicEDKey": ""]))  // make install empties it
-        #expect(!ProLicense.isOfficialBuild(info: [:]))
+    @Test func onlyTheWebsiteDownloadNeedsALicense() {
+        #expect(ProEdition(info: ["SUPublicEDKey": key32]) == .included)
+        #expect(ProEdition(info: ["SUPublicEDKey": key32, "BetterlinkNeedsLicense": false]) == .included)
+        #expect(ProEdition(info: ["SUPublicEDKey": key32, "BetterlinkNeedsLicense": true]) == .website)
+        #expect(ProEdition(info: ["SUPublicEDKey": "", "BetterlinkNeedsLicense": true]) == .source)  // make install empties it
+        #expect(ProEdition(info: [:]) == .source)
+    }
+
+    /// The repository's Info.plist is the GitHub and Homebrew edition;
+    /// scripts/release.sh adds the license key to the website's copy only.
+    @Test func theShippedInfoPlistIncludesPro() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("Info.plist"))
+        let info = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        #expect(ProEdition(info: info) == .included)
+        let script = try String(contentsOf: root.appendingPathComponent("scripts/release.sh"), encoding: .utf8)
+        #expect(script.contains("Add :\(ProEdition.needsLicenseKey) bool true"))
+    }
+
+    /// No trial, no end date, and an old license or none changes nothing.
+    @Test func aReleaseFromGitHubOrHomebrewHasPro() {
+        var s = ProState(firstSeen: start)
+        #expect(ProLicense.access(s, now: start + 400 * day, edition: .included) == .included)
+        s.license = record(checked: start)
+        #expect(ProLicense.access(s, now: start + 400 * day, edition: .included) == .included)
+        #expect(ProAccess.included.isPro)
     }
 
     @Test func aBuildFromSourceHasPro() {
-        #expect(ProLicense.access(ProState(), now: start, officialBuild: false) == .sourceBuild)
+        #expect(ProLicense.access(ProState(), now: start, edition: .source) == .sourceBuild)
         #expect(ProAccess.sourceBuild.isPro)
     }
 
@@ -30,9 +52,9 @@ struct ProLicenseTests {
     @Test func theTrialRunsFourteenDaysFromTheFirstRun() {
         let s = ProLicense.noteFirstRun(ProState(), now: start, settingsExisted: false)
         #expect(!s.founding)
-        #expect(ProLicense.access(s, now: start, officialBuild: true) == .trial(daysLeft: 14))
-        #expect(ProLicense.access(s, now: start + 13.5 * day, officialBuild: true) == .trial(daysLeft: 1))
-        #expect(ProLicense.access(s, now: start + 14 * day, officialBuild: true) == .standard)
+        #expect(ProLicense.access(s, now: start, edition: .website) == .trial(daysLeft: 14))
+        #expect(ProLicense.access(s, now: start + 13.5 * day, edition: .website) == .trial(daysLeft: 1))
+        #expect(ProLicense.access(s, now: start + 14 * day, edition: .website) == .standard)
         #expect(!ProAccess.standard.isPro)
     }
 
@@ -46,7 +68,7 @@ struct ProLicenseTests {
     @Test func existingSettingsMakeAFoundingUser() {
         let s = ProLicense.noteFirstRun(ProState(), now: start, settingsExisted: true)
         #expect(s.founding)
-        #expect(ProLicense.access(s, now: start + 400 * day, officialBuild: true) == .founding)
+        #expect(ProLicense.access(s, now: start + 400 * day, edition: .website) == .founding)
     }
 
     @Test func settingsExistWhenRulesOrTheSidebarDoOrAFolderWasChosen() throws {
@@ -64,8 +86,8 @@ struct ProLicenseTests {
     @Test func aLicenseKeepsWorkingOfflineForThirtyDays() {
         var s = ProLicense.noteFirstRun(ProState(), now: start, settingsExisted: false)
         s.license = record(checked: start + 20 * day)
-        #expect(ProLicense.access(s, now: start + 40 * day, officialBuild: true) == .licensed(email: "a@example.com"))
-        #expect(ProLicense.access(s, now: start + 51 * day, officialBuild: true) == .standard)
+        #expect(ProLicense.access(s, now: start + 40 * day, edition: .website) == .licensed(email: "a@example.com"))
+        #expect(ProLicense.access(s, now: start + 51 * day, edition: .website) == .standard)
     }
 
     @Test func aLicenseIsCheckedAgainAfterAWeek() {
@@ -279,10 +301,10 @@ struct ProLicenseTests {
 
     // MARK: Commands
 
-    func context(official: Bool = true, defaults: UserDefaults,
+    func context(_ edition: ProEdition = .website, defaults: UserDefaults,
                  activate: @escaping (String, String) -> Result<ProLicenseRecord, PolarLicense.Failure> = { _, _ in .failure(.unreachable("")) },
                  deactivate: @escaping (ProLicenseRecord) -> Bool = { _ in true }) -> ProAgent.Context {
-        ProAgent.Context(defaults: defaults, officialBuild: official, now: start, model: "Mac15,3",
+        ProAgent.Context(defaults: defaults, edition: edition, now: start, model: "Mac15,3",
                          activate: activate, deactivate: deactivate)
     }
 
@@ -303,11 +325,12 @@ struct ProLicenseTests {
         #expect(none.message == "No license key is active on this Mac.")
     }
 
-    @Test func aBuildFromSourceNeedsNoKey() {
+    @Test(arguments: [(ProEdition.source, "built from source"), (.included, "GitHub or Homebrew")])
+    func whereProIsIncludedNoKeyIsNeeded(edition: ProEdition, says: String) {
         let d = UserDefaults(suiteName: "bl-pro-\(UUID().uuidString)")!
-        let c = context(official: false, defaults: d, activate: { _, _ in Issue.record("Polar asked"); return .failure(.unreachable("")) })
+        let c = context(edition, defaults: d, activate: { _, _ in Issue.record("Polar asked"); return .failure(.unreachable("")) })
         guard case .failure(let r) = ProAgent.run("license.activate", input: ["key": "K"], context: c) else { Issue.record("activated"); return }
-        #expect(r.message.contains("built from source"))
+        #expect(r.message.contains(says))
     }
 
     @Test func aFailedActivationSaysWhy() {

@@ -835,7 +835,7 @@
     {
       "id": "pro",
       "title": "betterlink Pro",
-      "summary": "Fourteen days of Pro, then Standard unless you buy a license.",
+      "summary": "What Pro adds, and whether this copy needs a license.",
       "symbol": "star.circle.fill",
       "tile": "tileViolet",
       "tier": "more",
@@ -843,9 +843,10 @@
       "steps": [
         {
           "id": "pro",
-          "revision": 1,
-          "title": "Try betterlink Pro for fourteen days",
-          "body": "Pro adds more than three Sidebar Profiles, Sidebar Profile themes, Favorites shortcuts and switching to a tab that has the link. Routing, Link Rules, Sync and the command line stay free. When the trial ends nothing is deleted, and a license key turns Pro back on.",
+          "revision": 2,
+          "title": "See what betterlink Pro adds",
+          "body": "Pro adds more than three Sidebar Profiles, Sidebar Profile themes, Favorites shortcuts and switching to a tab that has the link. Everything else is always free. From Homebrew or GitHub, betterlink includes Pro with no license. The download from betterlink.dev has it for fourteen days, then needs a license key.",
+          "changed": "Pro is now included, with no license, when betterlink is installed with Homebrew or from GitHub. Only the download from betterlink.dev needs one.",
           "status": "proAccess",
           "control": "proLicense",
           "cli": "betterlink license status",

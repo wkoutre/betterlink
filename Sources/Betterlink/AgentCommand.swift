@@ -72,7 +72,7 @@ enum AgentCommand {
         }
         if ProAgent.commands.contains(command) {
             let context = ProAgent.Context(defaults: ProLicense.defaults(),
-                                           officialBuild: ProLicense.isOfficialBuild(info: Bundle.main.infoDictionary ?? [:]),
+                                           edition: .current,
                                            model: ProModel.macModel())
             switch ProAgent.run(command, input: input, context: context) {
             case .success(let data):
