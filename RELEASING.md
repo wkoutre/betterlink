@@ -122,7 +122,7 @@ Merge a pull request. That's it. On every push to `main` that changes more than 
 
    Don't bump the patch by hand in a pull request; CI does it.
 2. **test**: runs `make test` and `make test-cli` on that commit, in four parts on four machines at once.
-3. **build**, at the same time as the tests: sets the version, builds, signs, notarizes and staples the app, and uploads `betterlink-<version>.zip`, `betterlink-macos.zip` (the same file under a fixed name, which betterlink.dev/download points at), `SHA256SUMS`, `betterlink.rb` (the Homebrew cask) and `appcast.xml` (the Sparkle feed) to a **draft** release. Nobody's copy sees a draft. A run without the signing secrets, or with an update key that doesn't match `SUPublicEDKey`, fails instead of shipping.
+3. **build**, at the same time as the tests: sets the version, builds, signs, notarizes and staples the app, and uploads `betterlink-<version>.zip`, `betterlink-macos.zip` (the same file under a fixed name), `SHA256SUMS`, `betterlink.rb` (the Homebrew cask) `appcast.xml` (the Sparkle feed), `website-betterlink.zip` (what betterlink.dev/download points at) and `website-appcast.xml` (its feed) to a **draft** release. Nobody's copy sees a draft. A run without the signing secrets, or with an update key that doesn't match `SUPublicEDKey`, fails instead of shipping.
 4. **publish**, once the tests and the build have both passed: publishes the draft in one step, and GitHub creates the `vX.Y.Z` tag on the tested commit. Installed copies see the update within a day: their feed URL follows GitHub's latest published release.
 5. **tap**: copies `betterlink.rb` into the tap as `Casks/betterlink.rb`.
 
@@ -154,6 +154,17 @@ Change the environment only while no release run is waiting in it: removing a re
 To release a docs-only change anyway: **Actions › release › Run workflow**, check **publish**.
 
 When a run fails, it opens a `release-failure` issue with a link to it, which the next release that ships closes. Fix the cause and click **Re-run failed jobs**. The tag is made only when a release is published, so a failed run leaves no tag, only a draft; the rerun, or the next merge, ships the same version number and replaces the draft's files. A release that is already published isn't touched again.
+
+## The two editions
+
+Each release holds the same build twice (`scripts/release.sh`):
+
+| | Pro | Info.plist | Updates from |
+|---|---|---|---|
+| `betterlink-<version>.zip`, `betterlink-macos.zip`, Homebrew | included, no license | as in the repo | `appcast.xml` |
+| `website-betterlink.zip` (betterlink.dev/download) | needs a license after a 14-day trial | adds `BetterlinkNeedsLicense` | `website-appcast.xml` |
+
+The app reads the key (`ProEdition`), and each edition has its own feed, so an update never turns one into the other. Keep `website-betterlink.zip` and `website-appcast.xml` in every release: installed copies and the website read them from the latest one.
 
 ## Dry run
 

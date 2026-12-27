@@ -31,6 +31,8 @@ brew install --cask wkoutre/tap/betterlink
 
 Or download `betterlink-macos.zip` from the [latest release](https://github.com/wkoutre/betterlink/releases/latest), unzip it and move `betterlink.app` to `/Applications`. Releases are signed with a Developer ID and notarized by Apple.
 
+Homebrew and GitHub Releases install the whole app, Pro included, with no license. The download on [betterlink.dev](https://betterlink.dev) is the same app with Pro behind a license, for people who want to support its development.
+
 Or build it yourself (needs Xcode 16 or later):
 
 ```sh
@@ -53,7 +55,7 @@ The same settings are under **Permissions** in the window:
 
 ### Updates
 
-betterlink updates itself with [Sparkle](https://sparkle-project.org). Once an hour it fetches `appcast.xml` from the latest GitHub release, a plain request that carries nothing about you or your links. When a newer version is out it downloads it in the background, checks it against betterlink's update key, and installs it the next time you leave the Mac alone for two minutes (or when betterlink quits), which restarts betterlink in about a second. The menu bar menu shows **Restart to Update** while one waits. **General › Updates** turns the hourly check or the automatic install off (then it asks first) and has **Check Now**; `betterlink updates set --automatic off` and `--install off` do the same. Only release builds check; a build from source (`make install`) never does.
+betterlink updates itself with [Sparkle](https://sparkle-project.org). Once an hour it fetches `appcast.xml` from the latest GitHub release (`website-appcast.xml` for the betterlink.dev download, so each copy stays the kind it is), a plain request that carries nothing about you or your links. When a newer version is out it downloads it in the background, checks it against betterlink's update key, and installs it the next time you leave the Mac alone for two minutes (or when betterlink quits), which restarts betterlink in about a second. The menu bar menu shows **Restart to Update** while one waits. **General › Updates** turns the hourly check or the automatic install off (then it asks first) and has **Check Now**; `betterlink updates set --automatic off` and `--install off` do the same. Only release builds check; a build from source (`make install`) never does.
 
 ### Anonymous usage stats
 
@@ -168,9 +170,9 @@ With the extension connected, Sidebar page › Tabs › **Switch to a tab that h
 
 ## betterlink Pro
 
-Everything that decides where a link goes is free and always will be: routing, Link Rules, modifier keys, config.ts, default apps, Sync, the command line, Arc and bookmarks import, and up to 3 Sidebar Profiles. Pro adds more than 3 Sidebar Profiles, Sidebar Profile themes, Favorites shortcuts and switching to a tab that has the link. A release starts a 14-day Pro trial on its first run, and a Mac that had betterlink set up before Pro existed keeps Pro for life. When Pro ends nothing is deleted: Sidebar Profiles past the third keep working but can't be changed, and themes go back to the browser profile's color.
+Everything that decides where a link goes is free and always will be: routing, Link Rules, modifier keys, config.ts, default apps, Sync, the command line, Arc and bookmarks import, and up to 3 Sidebar Profiles. Pro adds more than 3 Sidebar Profiles, Sidebar Profile themes, Favorites shortcuts and switching to a tab that has the link. **Pro is included, with no license, when you install with Homebrew, from GitHub Releases or from source.** Buying it supports betterlink and its continued development. The download from betterlink.dev starts a 14-day Pro trial on its first run and then needs a license; a Mac that had betterlink set up before Pro existed keeps Pro for life. When Pro ends nothing is deleted: Sidebar Profiles past the third keep working but can't be changed, and themes go back to the browser profile's color.
 
-A license is $20 a year or $59 once, sold through Polar. Paste the key on the General page, or run `betterlink license activate <key>`; `betterlink license status` shows what this Mac has and `betterlink license deactivate` frees it for another Mac. Activating sends Polar the key and the kind of Mac (such as Mac15,3), and betterlink checks the key again about once a week; a license keeps working for 30 days without a network. Building from source (`make install`) unlocks Pro with no key, as the code is MIT.
+A license is $20 a year or $59 once, sold through Polar. Paste the key on the General page, or run `betterlink license activate <key>`; `betterlink license status` shows what this Mac has and `betterlink license deactivate` frees it for another Mac. Activating sends Polar the key and the kind of Mac (such as Mac15,3), and betterlink checks the key again about once a week; a license keeps working for 30 days without a network.
 
 ## Accepted risks
 

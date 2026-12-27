@@ -61,10 +61,36 @@ public struct ProState: Codable, Equatable, Sendable {
     }
 }
 
+/// Where this copy of betterlink came from, which decides whether Pro needs a
+/// license. Read from the app itself, so a copy stays what it is through
+/// updates: each release edition has its own update feed.
+public enum ProEdition: Equatable, Sendable {
+    /// Built from source (`make install`): Pro is on.
+    case source
+    /// The release on GitHub, which Homebrew installs too: Pro is on.
+    case included
+    /// The download from betterlink.dev: Pro needs a license after the trial.
+    case website
+
+    /// The Info.plist key only the betterlink.dev download has
+    /// (scripts/release.sh adds it).
+    public static let needsLicenseKey = "BetterlinkNeedsLicense"
+
+    public init(info: [String: Any]) {
+        // Only a release carries the update key; `make install` empties it.
+        guard let key = info["SUPublicEDKey"] as? String, Data(base64Encoded: key)?.count == 32 else { self = .source; return }
+        self = info[Self.needsLicenseKey] as? Bool == true ? .website : .included
+    }
+
+    public static var current: ProEdition { ProEdition(info: Bundle.main.infoDictionary ?? [:]) }
+}
+
 /// Who can use Pro on this Mac, and why.
 public enum ProAccess: Equatable, Sendable {
     /// Built from source (`make install`): everything is unlocked.
     case sourceBuild
+    /// Installed with Homebrew or from GitHub Releases: everything is unlocked.
+    case included
     /// betterlink was on this Mac before Pro existed.
     case founding
     case licensed(email: String?)
@@ -78,6 +104,7 @@ public enum ProAccess: Equatable, Sendable {
     public var summary: String {
         switch self {
         case .sourceBuild: return "Pro (built from source)"
+        case .included: return "Pro, included"
         case .founding: return "Pro, free for life (founding user)"
         case .licensed(let email): return email.map { "Pro, licensed to \($0)" } ?? "Pro, licensed"
         case .trial(let days): return days == 1 ? "Pro trial, 1 day left" : "Pro trial, \(days) days left"
@@ -89,6 +116,7 @@ public enum ProAccess: Equatable, Sendable {
     public var kind: String {
         switch self {
         case .sourceBuild: return "source"
+        case .included: return "included"
         case .founding: return "founding"
         case .licensed: return "licensed"
         case .trial: return "trial"
@@ -109,16 +137,6 @@ public enum ProLicense {
     public static let offlineGrace: TimeInterval = 30 * 86_400
 
     public static let buyURL = URL(string: "https://betterlink.dev/pricing")!
-
-    // MARK: Builds
-
-    /// A build that can update itself (it carries the update key) is an
-    /// official release. A build from source (`make install`) has an empty
-    /// key, never checks for updates and never asks for a license.
-    public static func isOfficialBuild(info: [String: Any]) -> Bool {
-        guard let key = info["SUPublicEDKey"] as? String, let data = Data(base64Encoded: key) else { return false }
-        return data.count == 32
-    }
 
     // MARK: First run
 
@@ -144,8 +162,12 @@ public enum ProLicense {
 
     // MARK: Access
 
-    public static func access(_ state: ProState, now: Date, officialBuild: Bool) -> ProAccess {
-        guard officialBuild else { return .sourceBuild }
+    public static func access(_ state: ProState, now: Date, edition: ProEdition) -> ProAccess {
+        switch edition {
+        case .source: return .sourceBuild
+        case .included: return .included
+        case .website: break
+        }
         if state.founding { return .founding }
         if let l = state.license, now.timeIntervalSince(l.validatedAt) <= offlineGrace { return .licensed(email: l.email) }
         let start = state.firstSeen ?? now
@@ -271,6 +293,6 @@ public enum ProLicense {
     public static func current(info: [String: Any] = Bundle.main.infoDictionary ?? [:],
                                environment: [String: String] = ProcessInfo.processInfo.environment,
                                now: Date = Date()) -> ProAccess {
-        access(load(defaults(environment: environment)), now: now, officialBuild: isOfficialBuild(info: info))
+        access(load(defaults(environment: environment)), now: now, edition: ProEdition(info: info))
     }
 }

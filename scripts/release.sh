@@ -12,14 +12,25 @@
 #                       signs the zip for Sparkle and writes dist/appcast.xml
 # REQUIRE_SIGNING=1 fails instead of falling back to an unsigned build.
 #
+# It makes two editions of the same build:
+#   GitHub and Homebrew   Pro included, no license.
+#   betterlink.dev        Pro needs a license after the trial. Only its
+#                         Info.plist differs: BetterlinkNeedsLicense
+#                         (ProEdition) and its own update feed, so an update
+#                         never turns one edition into the other.
+#
 # Output in dist/: betterlink-<version>.zip, betterlink-macos.zip (the same
-# file), SHA256SUMS, betterlink.rb, and appcast.xml when UPDATE_KEY is set.
+# file), website-betterlink.zip (the betterlink.dev download), SHA256SUMS,
+# betterlink.rb, and, when UPDATE_KEY is set, appcast.xml and
+# website-appcast.xml.
 set -eu
 cd "$(dirname "$0")/.."
 
 VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)
 APP=dist/betterlink.app
 ZIP=dist/betterlink-$VERSION.zip
+WEBSITE_ZIP=dist/website-betterlink.zip
+PLAIN=dist/plain/betterlink.app
 SIGN_IDENTITY=${SIGN_IDENTITY:-}
 NOTARY_KEY=${NOTARY_KEY:-}
 
@@ -67,43 +78,78 @@ done
 grep -q "\"version\": \"$VERSION\"" "$APP/Contents/Resources/changelog.json" ||
   { echo "The app's changelog has no entry for $VERSION." >&2; exit 1; }
 
-if [ -n "$SIGN_IDENTITY" ]; then
-  scripts/sign.sh "$SIGN_IDENTITY" --release
-else
-  echo "SIGN_IDENTITY not set: the app stays ad-hoc signed (dry run)."
-fi
+# Signs, notarizes and staples the app in $APP, and zips it as $1.
+package() {
+  if [ -n "$SIGN_IDENTITY" ]; then
+    scripts/sign.sh "$SIGN_IDENTITY" --release
+  else
+    echo "SIGN_IDENTITY not set: the app stays ad-hoc signed (dry run)."
+    codesign --force --sign - "$APP"  # again, for the edition's Info.plist
+  fi
+  rm -f "$1"
+  ditto -c -k --keepParent "$APP" "$1"
+  if [ -n "$SIGN_IDENTITY" ] && [ -n "$NOTARY_KEY" ]; then
+    xcrun notarytool submit "$1" --wait \
+      --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
+    xcrun stapler staple "$APP"
+    # Zip again so the download carries the stapled ticket.
+    rm -f "$1"
+    ditto -c -k --keepParent "$APP" "$1"
+    spctl --assess --type execute --verbose=2 "$APP"
+  else
+    echo "Notarization skipped: NOTARY_KEY not set or the app is unsigned."
+  fi
+}
 
-rm -f "$ZIP"
-ditto -c -k --keepParent "$APP" "$ZIP"
+# Fails unless the app inside zip $1 is the edition it should be: $2 is true
+# when it needs a license, $3 its update feed's file name.
+check_edition() {
+  dir=$(mktemp -d)
+  ditto -x -k "$1" "$dir"
+  plist="$dir/betterlink.app/Contents/Info.plist"
+  needs=$(/usr/libexec/PlistBuddy -c 'Print :BetterlinkNeedsLicense' "$plist" 2>/dev/null || echo false)
+  feed=$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$plist")
+  codesign --verify --deep --strict "$dir/betterlink.app"
+  rm -rf "$dir"
+  if [ "$needs" != "$2" ] || [ "${feed##*/}" != "$3" ]; then
+    echo "$1 is the wrong edition: needs a license: $needs, feed: $feed." >&2
+    exit 1
+  fi
+  echo "$1: needs a license: $needs, updates from ${feed##*/}"
+}
 
-if [ -n "$SIGN_IDENTITY" ] && [ -n "$NOTARY_KEY" ]; then
-  xcrun notarytool submit "$ZIP" --wait \
-    --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
-  xcrun stapler staple "$APP"
-  # Zip again so the download carries the stapled ticket.
-  rm -f "$ZIP"
-  ditto -c -k --keepParent "$APP" "$ZIP"
-  spctl --assess --type execute --verbose=2 "$APP"
-else
-  echo "Notarization skipped: NOTARY_KEY not set or the app is unsigned."
-fi
+# The website's edition first, from a copy, so dist/ ends with the GitHub one.
+rm -rf dist/plain
+mkdir -p dist/plain
+ditto "$APP" "$PLAIN"
+/usr/libexec/PlistBuddy -c 'Add :BetterlinkNeedsLicense bool true' \
+  -c "Set :SUFeedURL https://github.com/$REPO/releases/latest/download/website-appcast.xml" "$APP/Contents/Info.plist"
+package "$WEBSITE_ZIP"
+check_edition "$WEBSITE_ZIP" true website-appcast.xml
+
+rm -rf "$APP"
+ditto "$PLAIN" "$APP"
+rm -rf dist/plain
+package "$ZIP"
+check_edition "$ZIP" false appcast.xml
 
 # The same zip under a name that never changes, so a website can always link
 # releases/latest/download/betterlink-macos.zip.
 cp "$ZIP" dist/betterlink-macos.zip
-(cd dist && shasum -a 256 "betterlink-$VERSION.zip" betterlink-macos.zip > SHA256SUMS)
+(cd dist && shasum -a 256 "betterlink-$VERSION.zip" betterlink-macos.zip website-betterlink.zip > SHA256SUMS)
 SHA=$(head -1 dist/SHA256SUMS | cut -d' ' -f1)
 sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256@/$SHA/" packaging/homebrew/betterlink.rb.in > dist/betterlink.rb
 
-# The Sparkle feed for this one release. Apps read it at
-# releases/latest/download/appcast.xml, so it goes live when the draft is
-# published. The signature covers the exact zip the feed points at.
-if [ -n "$UPDATE_KEY" ]; then
-  SIGNATURE=$(swift scripts/update-key.swift sign "$UPDATE_KEY" "$ZIP")
-  swift scripts/update-key.swift verify "$PUBLIC_KEY" "$SIGNATURE" "$ZIP"
-  LENGTH=$(stat -f %z "$ZIP")
+# The Sparkle feed for this one release, one per edition: writes $2, which
+# offers zip $1. Apps read it at releases/latest/download/, so it goes live
+# when the draft is published. The signature covers the exact zip the feed
+# points at.
+appcast() {
+  SIGNATURE=$(swift scripts/update-key.swift sign "$UPDATE_KEY" "$1")
+  swift scripts/update-key.swift verify "$PUBLIC_KEY" "$SIGNATURE" "$1"
+  LENGTH=$(stat -f %z "$1")
   MIN_OS=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Info.plist)
-  cat > dist/appcast.xml <<EOF
+  cat > "$2" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
@@ -116,17 +162,21 @@ if [ -n "$UPDATE_KEY" ]; then
       <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>$MIN_OS</sparkle:minimumSystemVersion>
       <sparkle:releaseNotesLink>https://github.com/$REPO/releases/tag/v$VERSION</sparkle:releaseNotesLink>
-      <enclosure url="https://github.com/$REPO/releases/download/v$VERSION/betterlink-$VERSION.zip"
+      <enclosure url="https://github.com/$REPO/releases/download/v$VERSION/${1#dist/}"
                  length="$LENGTH" type="application/octet-stream"
                  sparkle:edSignature="$SIGNATURE"/>
     </item>
   </channel>
 </rss>
 EOF
-  echo "Wrote dist/appcast.xml"
+  echo "Wrote $2"
+}
+if [ -n "$UPDATE_KEY" ]; then
+  appcast "$ZIP" dist/appcast.xml
+  appcast "$WEBSITE_ZIP" dist/website-appcast.xml
 else
-  echo "UPDATE_KEY not set: no appcast.xml (dry run)."
+  echo "UPDATE_KEY not set: no appcast (dry run)."
 fi
 
-echo "Built $ZIP"
+echo "Built $ZIP and $WEBSITE_ZIP"
 cat dist/SHA256SUMS
