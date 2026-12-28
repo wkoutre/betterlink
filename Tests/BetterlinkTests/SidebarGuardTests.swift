@@ -635,6 +635,7 @@ final class SidebarRig {
             FakeApps.shared.reset()
             EnhancedUI.shared.forgetHolds()
             SidebarInstance.forgetProvenWidths()
+            controller.forgetNarrowed()
             try? FileManager.default.removeItem(at: EnhancedUI.shared.journal)
         }
         EnhancedUI.shared.app = FakeApps.shared
@@ -2573,6 +2574,40 @@ struct GuardCase: CustomStringConvertible {
                             #expect(check.problems.isEmpty, "\(check.problems)")
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /// A browser opens its next windows where its narrowed ones were: quit
+    /// and relaunched, a closed window opened again, a new one beside an open
+    /// one (a step down and across, or flush with the screen's edge). The
+    /// sidebar opens in the pair's frame each time, and the browser never
+    /// loses its width again (audit of 2026-12-28, row 6).
+    @Test func aWindowReopenedAtItsNarrowedFrameIsNotNarrowedAgain() {
+        let screen = Display(frame: CGRect(x: 0, y: 0, width: 2056, height: 1290),
+                             visibleFrame: CGRect(x: 0, y: 0, width: 2056, height: 1259), scale: 2)
+        for start in [CGRect(x: 0, y: 0, width: 2056, height: 1259), CGRect(x: 200, y: 60, width: 1400, height: 900)] {
+            for side in SidebarSide.allCases {
+                func rig(_ frame: CGRect, fresh: Bool = false) -> SidebarRig {
+                    let r = SidebarRig(displays: [screen], frame: frame, side: side, width: 280, behaviour: BrowserBehaviour(), hidden: false, freshApps: fresh)
+                    r.follow()
+                    return r
+                }
+                var last = rig(start, fresh: true)
+                let inner = last.fake.frame
+                #expect(abs(inner.width - (start.width - 280)) < 2)
+                for n in 1...3 {
+                    SidebarController.shared.windowClosed(last.window)
+                    last = rig(inner)
+                    #expect(last.open && GuardFrames.same(last.fake.frame, inner), "\(start) \(side), relaunch \(n): the browser at \(last.fake.frame)")
+                }
+                for beside in [inner.offsetBy(dx: 22, dy: 22), CGRect(origin: .zero, size: inner.size)] {
+                    let next = rig(beside)
+                    #expect(next.open && abs(next.fake.frame.width - inner.width) < 2, "\(start) \(side), a new window at \(beside): the browser at \(next.fake.frame)")
+                    let pair = pairFrame(browser: next.fake.frame, sidebar: next.sidebarWidth, side: side)
+                    #expect(pair.minX > -2 && pair.maxX < 2058, "\(start) \(side), a new window at \(beside): the pair at \(pair)")
+                    SidebarController.shared.windowClosed(next.window)
                 }
             }
         }

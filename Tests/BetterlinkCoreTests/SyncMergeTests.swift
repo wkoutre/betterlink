@@ -60,16 +60,16 @@ struct SyncMergeTests {
         #expect(SyncLocalStore(folder: a.settings).load().history.isEmpty)
     }
 
-    /// The old Add: a selected profile that isn't here reads as deleted. Kept
-    /// as the reason Add goes through the notes.
-    @Test func selectingAProfileThatIsntHereStillReadsAsADelete() throws {
+    /// Selecting a profile that isn't here (`sync set`, or an Add from before
+    /// the notes) used to read as deleting it everywhere: it arrives instead.
+    @Test func selectingAProfileThatIsntHereBringsItInsteadOfDeletingIt() throws {
         let sync = tempDir()
-        let a = try mac("A", sync: sync, [SidebarProfile(id: work, name: "Work")], synced: [work])
+        let a = try mac("A", sync: sync, [SidebarProfile(id: work, name: "Work", favorites: [link("w1")])], synced: [work])
         let b = try mac("B", sync: sync, [SidebarProfile(id: pb, name: "Home")], synced: [pb])
         try a.pull(now: t(1)); try b.pull(now: t(2))
         b.selection.profiles[work] = .init()
-        try b.pull(now: t(3))
-        #expect(!b.state.isLive("sp:\(work.uuidString)"))
+        try b.pull(now: t(3)); try a.pull(now: t(4))
+        for s in [a, b] { #expect(try lib(s).profiles.first { $0.id == work }?.favorites.count == 1) }
     }
 
     /// A crash after the Add saved the selection but before sidebar.json

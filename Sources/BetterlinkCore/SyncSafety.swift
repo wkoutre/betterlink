@@ -98,6 +98,9 @@ public struct SyncHistoryEntry: Codable, Equatable, Sendable, Identifiable {
     public var from: String
     /// What it held here before: every field for a delete, the replaced ones for a change.
     public var previous: [String: SyncValue]
+    /// A deleted Sidebar Profile whose other parts this Mac kept to itself
+    /// (`SyncModel.keepUnsynced`): the parts that synced, so Restore syncs only those again.
+    public var parts: SyncSelection.Parts?
 
     public init(id: UUID = UUID(), date: Date, batch: UUID, entity: String, kind: Kind, what: String, from: String,
                 previous: [String: SyncValue]) {
@@ -169,10 +172,21 @@ public struct SyncLocal: Codable, Equatable, Sendable {
         decision = d
     }
 
-    /// Adds entries, newest first, keeping the last 50 and nothing older than 30 days.
+    /// Adds entries, newest first, keeping about the last 50 and nothing older
+    /// than 30 days. What one sync did is kept or dropped whole, and the
+    /// newest is always kept: a deleted Sidebar Profile can be restored only
+    /// with everything that was in it. Its own row comes first, then its folders'.
     public mutating func record(_ entries: [SyncHistoryEntry], now: Date) {
         let cutoff = now.addingTimeInterval(-Double(Self.historyDays) * 86_400)
-        history = Array((entries + history).filter { $0.date >= cutoff }.prefix(Self.historyLimit))
+        func rank(_ e: SyncHistoryEntry) -> Int { e.entity.hasPrefix("sp:") ? 0 : e.previous["kind"]?.string == "folder" ? 1 : 2 }
+        let ranked = entries.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+        var kept: [SyncHistoryEntry] = [], batch: UUID?
+        for e in ranked + history where e.date >= cutoff {
+            if e.batch != batch, kept.count >= Self.historyLimit { break }
+            batch = e.batch
+            kept.append(e)
+        }
+        history = kept
     }
 }
 
@@ -269,7 +283,8 @@ public enum SyncSafety {
             var previous: [String: SyncValue] = [:], stamp: HLC?
             // A saved link moving to another Sidebar Profile only happens in a merge.
             for (k, v) in after where !quiet.contains(k) && !(id.hasPrefix("node:") && k == "profile") {
-                guard let was = before[k], v.stamp > was.stamp, v.value != was.value else { continue }
+                // A target nobody could place yet (`placeUnplaced`) is no value to go back to.
+                guard let was = before[k], !was.stamp.isUnplaced, v.stamp > was.stamp, v.value != was.value else { continue }
                 previous[k] = was.value
                 stamp = max(stamp ?? v.stamp, v.stamp)
             }

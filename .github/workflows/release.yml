@@ -10,6 +10,8 @@ name: release
 #              - otherwise: the newest tag's patch plus one
 #   test     make test + make test-cli on that commit (no secrets), in
 #            parallel parts (see the job)
+#   firefox  gets the Firefox add-on signed by Mozilla, away from the signing
+#            keys (see the job)
 #   build    AT THE SAME TIME as test: builds with that version, signs,
 #            notarizes, staples, and uploads everything to a DRAFT release
 #            (zip, SHA256SUMS, cask, appcast.xml, and betterlink.dev's own
@@ -194,10 +196,53 @@ jobs:
           PART: ${{ matrix.part }}
           GUARD_PARTS: 2 # the guard-K parts in the matrix above
 
+  # The Firefox add-on, signed by Mozilla. On a machine of its own, because
+  # signing runs web-ext from npm with every package it depends on: none of
+  # that may share a machine with the Developer ID certificate, the notary key
+  # and the update key, which build below puts on its disk.
+  firefox:
+    needs: pick
+    if: needs.pick.outputs.shipped != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release # AMO_JWT_ISSUER and AMO_JWT_SECRET
+    permissions:
+      contents: read
+    outputs:
+      signed: ${{ steps.signed.outputs.signed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.pick.outputs.sha }}
+          persist-credentials: false
+      - name: Sign the Firefox add-on
+        # Reuses the signed copy from an earlier release when the add-on's
+        # version hasn't changed (Mozilla signs a version only once), else
+        # sends it to Mozilla to sign as unlisted.
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/firefox-signed.sh
+      # No signed copy (the script warned why): the app carries the unsigned
+      # one, and there is nothing to hand over.
+      - id: signed
+        run: |
+          if ls browser-extension/firefox/signed/*.xpi >/dev/null 2>&1; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.signed.outputs.signed == 'true'
+        with:
+          name: firefox-addon
+          path: browser-extension/firefox/signed/*.xpi
+          if-no-files-found: error
+          retention-days: 1
+
   # Runs beside the tests, not after them: everything up to a draft release,
   # which nobody's copy sees until publish below.
   build:
-    needs: pick
+    needs: [pick, firefox]
     if: needs.pick.outputs.shipped != 'true'
     runs-on: macos-latest
     timeout-minutes: 60
@@ -260,15 +305,13 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           printf '%s' "$NOTARY_KEY_P8" | base64 --decode > "$RUNNER_TEMP/notary.p8"
 
-      - name: Sign the Firefox add-on
-        # Reuses the signed copy from an earlier release when the add-on's
-        # version hasn't changed (Mozilla signs a version only once), else
-        # sends it to Mozilla to sign as unlisted. The Makefile bundles it.
-        env:
-          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
-          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-          GH_TOKEN: ${{ github.token }}
-        run: ./scripts/firefox-signed.sh
+      # Signed in its own job (firefox above); the Makefile bundles it.
+      - name: Take the signed Firefox add-on
+        if: needs.firefox.outputs.signed == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: firefox-addon
+          path: browser-extension/firefox/signed
 
       - name: Build, sign, notarize
         env:
@@ -431,7 +474,7 @@ jobs:
   # "release-failure" issue with a link to the run, and the next release that
   # ships closes it. Holds no secrets and runs no code from the repo.
   report:
-    needs: [pick, test, build, publish, tap]
+    needs: [pick, test, firefox, build, publish, tap]
     if: always() && needs.pick.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -445,7 +488,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
           SHIPPED: ${{ needs.tap.result == 'success' }}
-          RESULTS: pick=${{ needs.pick.result }} test=${{ needs.test.result }} build=${{ needs.build.result }} publish=${{ needs.publish.result }} tap=${{ needs.tap.result }}
+          RESULTS: pick=${{ needs.pick.result }} test=${{ needs.test.result }} firefox=${{ needs.firefox.result }} build=${{ needs.build.result }} publish=${{ needs.publish.result }} tap=${{ needs.tap.result }}
         run: |
           set -euo pipefail
           num=$(gh issue list --label release-failure --state open --limit 1 --json number --jq '.[0].number // empty')

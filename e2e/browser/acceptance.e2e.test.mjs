@@ -9,6 +9,7 @@
 //   C  betterlink starts after the browser
 //   D2 the browser never answers tabGroups.query: the tabs still arrive
 //   D  the browser never answers the extension's request for its tabs
+//   L  a page changes its icon and keeps its address (an unread badge)
 //
 // D is how Nick's Dia "UTILITY" profile left its sidebar blank (Dec 17):
 // the copy said hello and nothing else. It must say which call the browser
@@ -67,6 +68,42 @@ test("acceptance: first run, a second profile, a late start and a browser that n
   assert.deepEqual(untagged(app), [], "A, B: no session ever had tabs before its id");
   assert.equal(await poll(() => locate(b, join(work, "second")), "B: the app finds the second copy's folder"), "Default");
   assert.equal(locate(b, join(work, "first")), "", "B: and not in the first profile's folder");
+
+  // L: a page swaps its icon at the same address: the app gets the new
+  // picture, and never holds the bare address in between (a letter in the sidebar).
+  const mail = await second.context.newPage();
+  await mail.goto(url("/icon/mail"));
+  const iconOf = (s) => s.sessions.flatMap((x) => x.windows).flatMap((w) => w.tabs).find((t) => t.url === url("/icon/mail"))?.favIconUrl ?? "";
+  // The color the app would draw now: "red" (/read.png), "blue" (/unread.png), or neither.
+  const color = () => mail.evaluate(async (src) => {
+    if (!src.startsWith("data:image/")) return "no picture";
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = document.createElement("canvas").getContext("2d");
+    c.drawImage(img, 0, 0);
+    const [r, , b] = c.getImageData(img.width >> 1, img.height >> 1, 1, 1).data;
+    return r > 150 && b < 100 ? "red" : b > 150 && r < 100 ? "blue" : "other";
+  }, iconOf(app.states.at(-1)));
+  await poll(async () => (await color()) === "red", "L: the page's own icon");
+  const from = app.states.length;
+  // There and back a few times: always the newest, never the one before.
+  for (const [href, want] of [["/unread.png", "blue"], ["/read.png", "red"], ["/unread.png", "blue"], ["/read.png", "red"]]) {
+    await mail.evaluate((h) => { document.querySelector("link[rel=icon]").href = h; }, href);
+    await poll(async () => (await color()) === want, `L: the icon it changed to, ${href}`);
+  }
+  assert.deepEqual(app.states.slice(from).map(iconOf).filter((i) => !i.startsWith("data:image/")), [], "L: a picture the whole way");
+  // A badge the page draws itself.
+  const drawn = await mail.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 16;
+    c.getContext("2d").fillRect(0, 0, 8, 8);
+    return (document.querySelector("link[rel=icon]").href = c.toDataURL());
+  });
+  await app.until((s) => iconOf(s) === drawn, "L: a badge the page drew", 15000);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(iconOf(app.states.at(-1)), drawn, "L: the browser's saved icon never replaces it");
+  await mail.close();
 
   // C: betterlink starts after the browser: every copy's hello and tabs.
   const late = startApp(sockets);

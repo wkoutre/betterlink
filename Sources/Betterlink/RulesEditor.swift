@@ -11,21 +11,24 @@ import SwiftUI
 struct RulesEditor: View {
     @EnvironmentObject var model: AppModel
     @State private var rules: [Rule]
-    /// All the rules as the sheet opened, so Done saves only this sheet's changes.
-    private let initial: [Rule]
+    /// All the rules as the sheet opened, so Done saves only this sheet's
+    /// changes. State, not a plain value: the page draws the sheet again with the
+    /// rules of that moment when the command or sync changes them, and a base
+    /// that moved along would make Done take away what was added meanwhile.
+    @State private var initial: [Rule]
     /// The profile whose rules this sheet edits; nil edits them all.
     private let profile: ProfileRef?
     /// Which profile's page a rule is on (AppModel.ruleKey), as the sheet opened.
-    private let key: RuleGroups.Key
+    @State private var key: RuleGroups.Key
     let dismiss: () -> Void
 
     init(initial: [Rule], profile: ProfileRef? = nil, addOne: Bool = false, key: @escaping RuleGroups.Key = { $0.target },
          dismiss: @escaping () -> Void) {
-        self.key = key
+        _key = State(initialValue: key)
         var shown = profile.map { p in initial.filter { key($0) == p } } ?? initial
         if addOne, let p = profile { shown.append(Rule(kind: .domain, pattern: "", browser: p.browser, profile: p.directory)) }
         _rules = State(initialValue: shown)
-        self.initial = initial
+        _initial = State(initialValue: initial)
         self.profile = profile
         self.dismiss = dismiss
     }

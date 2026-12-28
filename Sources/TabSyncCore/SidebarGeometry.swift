@@ -229,6 +229,13 @@ private extension CGRect {
 /// one of these. A window is known by its window-server number, which stays
 /// the same for the window's life (betterlink relaunching included) and is
 /// never shared, so another window at the same frame is never mistaken for it.
+///
+/// A browser puts its next windows where its last ones were, narrowed or not:
+/// after a relaunch and for a closed window opened again at the very frame,
+/// for a new window beside an open one at its size, a step down and across.
+/// Such a window has no record of its own but its width is a narrowed one, so
+/// its sidebar opens in the frame `before` gives, the pair's, not in its own:
+/// else the browser would lose the sidebar's width again each time.
 public struct FitMemory: Codable, Equatable, Sendable {
     public struct Entry: Codable, Equatable, Sendable {
         public var bundleId: String
@@ -242,6 +249,9 @@ public struct FitMemory: Codable, Equatable, Sendable {
     }
 
     public private(set) var entries: [Entry] = []
+    /// The records of windows that closed with their sidebar open, latest
+    /// last. Optional: a memory saved before 1.0.74 has none.
+    private var closed: [Entry]?
     public init(entries: [Entry] = []) { self.entries = entries }
 
     /// The record for this window when it is still where it was with its sidebar open.
@@ -257,6 +267,34 @@ public struct FitMemory: Codable, Equatable, Sendable {
 
     public mutating func forget(window: UInt32) { entries.removeAll { $0.window == window } }
 
-    /// Drops the records of windows that no longer exist.
-    public mutating func prune(alive: Set<UInt32>) { entries.removeAll { !alive.contains($0.window) } }
+    /// The window closed at `frame`. With its sidebar open, its browser may
+    /// open a window there again; with it closed, one that opens there is as
+    /// wide as it should be.
+    public mutating func close(window: UInt32, bundleId: String, at frame: CGRect) {
+        if entries.contains(where: { $0.window == window }) { return retire { $0.window == window } }
+        closed?.removeAll { $0.bundleId == bundleId && SidebarGeometry.same($0.inner, frame) }
+    }
+
+    /// Keeps the records of windows that no longer exist (closed while
+    /// betterlink wasn't running) as closed ones.
+    public mutating func prune(alive: Set<UInt32>) { retire { !alive.contains($0.window) } }
+
+    private mutating func retire(_ gone: (Entry) -> Bool) {
+        closed = Array(((closed ?? []) + entries.filter(gone)).suffix(50))
+        entries.removeAll(where: gone)
+    }
+
+    /// The pair's frame for a window seen for the first time at `frame`, when
+    /// its browser took that frame from a narrowed window: the frame one
+    /// closed at (that record is used up), or the size of one still open.
+    /// Nil for any other window: its own frame is the pair's.
+    public mutating func before(_ frame: CGRect, window: UInt32, bundleId: String) -> CGRect? {
+        if let i = closed?.lastIndex(where: { $0.bundleId == bundleId && SidebarGeometry.same($0.inner, frame) }) {
+            return closed?.remove(at: i).outer
+        }
+        let like = entries.last {
+            $0.bundleId == bundleId && $0.window != window && abs($0.inner.width - frame.width) < 2 && abs($0.inner.height - frame.height) < 2
+        }
+        return like.map { $0.outer.offsetBy(dx: frame.minX - $0.inner.minX, dy: frame.minY - $0.inner.minY) }
+    }
 }

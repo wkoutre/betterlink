@@ -43,14 +43,21 @@ struct CommandBarLearningTests {
     @Test func whatCantBeLearnedIsntAndTheStoreSurvivesBadData() {
         #expect(L.record(L.Store(), query: "  ", key: "k", now: now).isEmpty)
         #expect(L.record(L.Store(), query: "x", key: nil, now: now).isEmpty)
-        #expect(L.clean(Data("{\"v\":2,\"q\":{}}".utf8)).isEmpty)
+        #expect(L.clean(Data("{\"v\":3,\"q\":{}}".utf8)).isEmpty)
         #expect(L.clean(Data("nonsense".utf8)).isEmpty)
         let saved = try! JSONEncoder().encode(L.record(L.Store(), query: "x", key: "k", now: now))
         #expect(L.clean(saved).q["x"]?["k"]?.weight == 1)
+        // Before 1.0.74 private tabs' addresses were learned too, unmarked: every old address goes.
+        let old = Data(#"{"v":1,"q":{"gift":{"url:https://gift.example/":{"weight":1,"at":0},"tab.pin":{"weight":1,"at":0}}}}"#.utf8)
+        #expect(L.clean(old).q["gift"].map { Array($0.keys) } == ["tab.pin"])
+        let page = try! JSONEncoder().encode(L.record(L.Store(), query: "x", key: "url:https://a/", now: now))
+        #expect(L.clean(page).q["x"]?["url:https://a/"]?.weight == 1)
     }
 
     @Test func aPageIsLearnedByItsAddressAChoiceNever() {
         #expect(E(id: "t", kind: .tab, title: "", url: "https://a/").learnKey == "url:https://a/")
+        // docs/tabs-privacy.md: betterlink never remembers a private window's tabs.
+        #expect(E(id: "t", kind: .tab, title: "", url: "https://a/", incognito: true).learnKey == nil)
         #expect(E(id: "h", kind: .history, title: "", url: "https://a/").learnKey == "url:https://a/")
         #expect(E(id: "do:x", kind: .action, title: "").learnKey == nil)
         #expect(E(id: "search", kind: .search, title: "").learnKey == nil)

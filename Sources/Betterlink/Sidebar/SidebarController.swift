@@ -804,9 +804,8 @@ final class SidebarController: ObservableObject {
         i.close(closed: closed)
         takenOver.remove(w.id)
         if closed {
-            memory.forget(window: w.number)
+            windowClosed(w)
             chosen.forget(window: w.number)
-            saveMemory()
             saveChosen()
         }
         pair(countingWindows: true)
@@ -879,6 +878,25 @@ final class SidebarController: ObservableObject {
     /// The record of a window whose sidebar was open (this launch or an
     /// earlier one) that is still where it was.
     func narrowedBefore(_ w: TrackedWindow, at frame: CGRect) -> FitMemory.Entry? { memory.fitted(frame, window: w.number) }
+
+    /// The window closed (`removed`): its record is kept as a closed one's.
+    func windowClosed(_ w: TrackedWindow) {
+        memory.close(window: w.number, bundleId: w.target.bundleId, at: w.target.frame)
+        saveMemory()
+    }
+
+    /// Every record dropped, for tests: a rig's window is no other rig's copy.
+    func forgetNarrowed() { memory = FitMemory() }
+
+    /// The pair's frame for a window whose sidebar opens for the first time,
+    /// when its browser opened it at a narrowed window's frame or size
+    /// (`FitMemory.before`).
+    func pairBefore(_ w: TrackedWindow, at frame: CGRect) -> CGRect? {
+        guard let pair = memory.before(frame, window: w.number, bundleId: w.target.bundleId) else { return nil }
+        DragTrace.log("reopened: window \(w.number) of \(w.target.bundleId) came at a narrowed window's size, the pair's frame is \(pair)")
+        saveMemory()
+        return pair
+    }
 
     /// A drag gave one window's sidebar this width: windows still to come take
     /// it too, and the others keep theirs, across a relaunch as well.

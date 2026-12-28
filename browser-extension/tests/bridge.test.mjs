@@ -174,11 +174,45 @@ test("a loaded page's cached icon follows as its own event, once per page", asyn
   const tab = { id: 10, windowId: 1, index: 0, url: "https://a.test/", status: "complete" };
   chrome.tabs.onUpdated.fire(10, { status: "complete" }, tab);
   chrome.tabs.onUpdated.fire(10, { title: "A" }, tab); // no icon change: no second lookup
-  chrome.tabs.onUpdated.fire(10, { favIconUrl: "https://a.test/i.png" }, tab); // same page: already sent
+  chrome.tabs.onUpdated.fire(10, { status: "complete" }, tab); // same page and icon: already sent
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(asked, ["https://a.test/"]);
   const icon = out.find((m) => m.kind === "tabFavicon");
   assert.deepEqual([icon.tabId, icon.favicon], [10, "data:image/png;base64,AAAA"]);
+});
+
+test("a page that swaps its icon at the same address has the new one looked up, and an older answer never wins", async () => {
+  const chrome = fakeChrome();
+  const out = [];
+  const answers = [];
+  const b = createBridge(chrome, (m) => out.push(m), () => 1, () => new Promise((r) => answers.push(r)));
+  b.attach();
+  const tab = { id: 10, windowId: 1, index: 0, url: "https://a.test/", status: "complete", favIconUrl: "https://a.test/i.png" };
+  chrome.tabs.onUpdated.fire(10, { status: "complete" }, tab);
+  chrome.tabs.onUpdated.fire(10, { favIconUrl: "https://a.test/unread.png" }, { ...tab, favIconUrl: "https://a.test/unread.png" });
+  assert.equal(answers.length, 2);
+  answers[1]("data:image/png;base64,NEW=");
+  await new Promise((r) => setTimeout(r, 0));
+  answers[0]("data:image/png;base64,OLD=");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(out.filter((m) => m.kind === "tabFavicon").map((m) => m.favicon), ["data:image/png;base64,NEW="]);
+});
+
+test("an icon the page drew itself goes with the tab, and the browser's saved one never replaces it", async () => {
+  const chrome = fakeChrome();
+  const out = [];
+  let asked = 0;
+  const b = createBridge(chrome, (m) => out.push(m), () => 0, async () => { asked++; return "data:image/png;base64,OLD="; });
+  b.attach();
+  const tab = { id: 10, windowId: 1, index: 0, url: "https://chat.example/", favIconUrl: "data:image/png;base64,DRAWN" };
+  chrome.tabs.onUpdated.fire(10, { favIconUrl: tab.favIconUrl }, tab);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(asked, 0);
+  assert.deepEqual(out.filter((m) => m.kind === "tabFavicon"), []);
+  // A drawing the app can't show is still asked for.
+  chrome.tabs.onUpdated.fire(10, { favIconUrl: "x" }, { ...tab, favIconUrl: "data:image/svg+xml,%3Csvg/%3E" });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(asked, 1);
 });
 
 test("pages without a web URL never ask for an icon", async () => {

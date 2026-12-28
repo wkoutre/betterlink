@@ -104,7 +104,7 @@ public struct SidebarHistory: Codable, Equatable, Sendable {
         return ids.compactMap { id in
             let bi = before.profiles.firstIndex { $0.id == id }, ai = after.profiles.firstIndex { $0.id == id }
             let b = bi.map { before.profiles[$0] }, a = ai.map { after.profiles[$0] }
-            if let b, let a, b.sameApartFromOpenFolders(as: a) { return nil }
+            if let b, let a, b.sameRows(as: a) { return nil }
             return ProfileChange(id: id, before: b, beforeIndex: bi, after: a, afterIndex: ai)
         }
     }
@@ -122,12 +122,13 @@ public struct SidebarHistory: Codable, Equatable, Sendable {
             let i = lib.profiles.firstIndex { $0.id == c.id }
             switch (i.map { lib.profiles[$0] }, expect) {
             case (nil, nil): break
-            case (let now?, let was?) where now.sameApartFromOpenFolders(as: was): break
+            case (let now?, let was?) where now.sameRows(as: was): break
             default: throw Conflict(label: step.label)
             }
             if let i {
                 if var p = put {
                     p.keepOpenFolders(of: lib.profiles[i])
+                    p.markRemovals(from: lib.profiles[i])
                     lib.profiles[i] = p
                 } else {
                     lib.profiles.remove(at: i)
@@ -423,6 +424,47 @@ extension SidebarStore {
             h.redo[i].tabs?.reopened = tabs
             try writeHistory(h)
         }
+    }
+}
+
+extension SidebarProfile {
+    /// Every folder's and saved link's icon and color as `change` leaves them.
+    private mutating func mapLooks(_ folder: (inout SidebarFolder) -> Void, _ link: (inout SavedLink) -> Void) {
+        for i in favorites.indices { link(&favorites[i]) }
+        items = Self.mapping(items) { item in
+            switch item {
+            case .folder(var f): folder(&f); return .folder(f)
+            case .link(var l): link(&l); return .link(l)
+            }
+        }
+    }
+
+    /// Whether the two show the same rows: they may differ in which folders
+    /// are open and in the notes for sync that an icon or color was taken
+    /// away here (`iconRemoved` and its like), which sync leaves out of the
+    /// library it writes back.
+    func sameRows(as other: SidebarProfile) -> Bool {
+        func bare(_ p: SidebarProfile) -> SidebarProfile {
+            var p = p
+            p.mapLooks({ $0.iconRemoved = nil; $0.colorRemoved = nil }, { $0.markRemoved = nil })
+            return p
+        }
+        return bare(self).sameApartFromOpenFolders(as: bare(other))
+    }
+
+    /// Notes, for sync, each icon or color `now` has that this doesn't: an
+    /// Undo that takes one away is a removal like any other.
+    mutating func markRemovals(from now: SidebarProfile) {
+        var icons: Set<UUID> = [], colors: Set<UUID> = []
+        var now = now
+        now.mapLooks({
+            if $0.icon != nil { icons.insert($0.id) }
+            if $0.color != nil { colors.insert($0.id) }
+        }, { if $0.mark != nil { icons.insert($0.id) } })
+        mapLooks({
+            if $0.icon == nil, icons.contains($0.id) { $0.iconRemoved = true }
+            if $0.color == nil, colors.contains($0.id) { $0.colorRemoved = true }
+        }, { if $0.mark == nil, icons.contains($0.id) { $0.markRemoved = true } })
     }
 }
 

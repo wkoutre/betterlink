@@ -159,6 +159,42 @@ struct SidebarGeometryTests {
         #expect(memory.entries.isEmpty)
     }
 
+    /// A browser opens its next windows at the narrowed frame: relaunched, a
+    /// closed window opened again, or a new one beside an open one. The pair
+    /// keeps its width each time, and no other window is taken for one.
+    @Test func aWindowOpenedAtANarrowedFrameKeepsThePairsWidth() throws {
+        let chrome = "com.google.Chrome"
+        let pair = CGRect(x: 40, y: 30, width: 1400, height: 900)
+        let inner = SidebarGeometry.opened(pair, width: 280, side: .left)
+        var memory = FitMemory()
+        for number: UInt32 in 1...5 { // quit and relaunched, over and over
+            if number > 1 { #expect(memory.before(inner, window: number, bundleId: chrome) == pair) }
+            memory.record(.init(bundleId: chrome, window: number, inner: inner, outer: pair))
+            if number.isMultiple(of: 2) { memory.close(window: number, bundleId: chrome, at: inner) } else { memory.prune(alive: []) }
+            memory = try JSONDecoder().decode(FitMemory.self, from: JSONEncoder().encode(memory))
+        }
+        #expect(memory.before(inner, window: 9, bundleId: "com.brave.Browser") == nil)
+        #expect(memory.before(inner.offsetBy(dx: 30, dy: 0), window: 9, bundleId: chrome) == nil)
+        #expect(memory.before(inner, window: 9, bundleId: chrome) == pair)
+        #expect(memory.before(inner, window: 10, bundleId: chrome) == nil, "used up")
+
+        // A new window beside an open one, a step down and across at its size.
+        memory.record(.init(bundleId: chrome, window: 9, inner: inner, outer: pair))
+        #expect(memory.before(inner.offsetBy(dx: 22, dy: 22), window: 10, bundleId: chrome) == pair.offsetBy(dx: 22, dy: 22))
+        #expect(memory.before(pair, window: 10, bundleId: chrome) == nil, "a window as wide as the pair is its own")
+
+        // Closed there with its sidebar closed: the next one there is as wide as it should be.
+        memory.close(window: 9, bundleId: chrome, at: inner)
+        memory.close(window: 11, bundleId: chrome, at: inner)
+        #expect(memory.before(inner, window: 12, bundleId: chrome) == nil)
+    }
+
+    @Test func aMemorySavedBeforeClosedWindowsWereKeptStillLoads() throws {
+        let old = #"{"entries":[{"bundleId":"a","window":1,"inner":[[0,0],[700,800]],"outer":[[0,0],[980,800]]}]}"#
+        let memory = try JSONDecoder().decode(FitMemory.self, from: Data(old.utf8))
+        #expect(memory.entries.map(\.window) == [1])
+    }
+
     @Test func whileDraggedOffScreenTheSidebarStaysAttached() {
         let p = SidebarGeometry.place(window: CGRect(x: 900, y: 60, width: 540, height: 700), width: 280, side: .right)
         #expect(p.sidebar.minX == 1440)

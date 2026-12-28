@@ -22,6 +22,16 @@ public struct SyncSelection: Codable, Equatable, Sendable {
     public init(global: Bool = true, profiles: [UUID: Parts] = [:]) {
         self.global = global; self.profiles = profiles
     }
+
+    /// What both sync.
+    func intersection(_ other: SyncSelection) -> SyncSelection {
+        var out = SyncSelection(global: global && other.global)
+        for (id, a) in profiles {
+            guard let b = other.profiles[id] else { continue }
+            out.profiles[id] = Parts(favorites: a.favorites && b.favorites, folders: a.folders && b.folders, appearance: a.appearance && b.appearance)
+        }
+        return out
+    }
 }
 
 /// How a browser profile is named on this Mac, so a rule can find the same
@@ -61,19 +71,22 @@ public enum SyncModel {
     /// synced target (materialize's `applied`). A local target still equal to
     /// it is the synced one, translated to this Mac's folder names, so the
     /// synced fields go out unchanged: a Mac never pushes its own folder name
-    /// over another Mac's for the same profile. A target that differs was
-    /// edited here and goes out with this Mac's identity of it.
+    /// over another Mac's for the same profile. So do those of a target with
+    /// no folder in the same browser (`isUnplaced`), whatever `applied` says.
+    /// Any other target that differs was edited here and goes out with this
+    /// Mac's identity of it.
     public static func project(rules: RuleStore.Contents, library: SidebarLibrary, selection: SyncSelection,
                                identity: (ProfileRef) -> ProfileIdentity, state: SyncState,
                                applied: [String: ProfileRef] = [:]) -> [String: [String: SyncValue]] {
         var out: [String: [String: SyncValue]] = [:]
         func existing(_ ids: [String]) -> [String: String] {
-            Dictionary(uniqueKeysWithValues: ids.compactMap { id in state.value(id, "position")?.string.map { (id, $0) } })
+            Dictionary(ids.compactMap { id in state.value(id, "position")?.string.map { (id, $0) } }, uniquingKeysWith: { a, _ in a })
         }
         /// The four fields naming a target: the synced ones when this Mac
         /// hasn't changed what sync applied, else this Mac's own.
         func target(_ id: String, _ local: ProfileRef?, _ k: TargetKeys) -> [String: SyncValue] {
-            if applied[id] == (local ?? noProfile), state.value(id, k.browser) != nil {
+            let unplaced = local.map { isUnplaced($0) && state.value(id, k.browser)?.string == $0.browser } ?? false
+            if state.value(id, k.browser) != nil, applied[id] == (local ?? noProfile) || unplaced {
                 return [k.browser: state.value(id, k.browser) ?? .null, k.directory: state.value(id, k.directory) ?? .null,
                         k.name: state.value(id, k.name) ?? .null, k.account: state.value(id, k.account) ?? .null]
             }
@@ -155,6 +168,30 @@ public enum SyncModel {
         return out
     }
 
+    /// A rule's profile this Mac doesn't have, as materialize keeps it: its
+    /// browser and no folder. It says nothing about which profile it was.
+    static func isUnplaced(_ ref: ProfileRef) -> Bool {
+        ref.directory.isEmpty && Browser.known(bundleId: ref.browser)?.family != .plain
+    }
+
+    /// Puts the targets in `local` that this Mac can't place, and that
+    /// `state` knows nothing of, in `state` stamped below everything: this Mac
+    /// must carry the rule (it may be the first in a new sync folder), but
+    /// which profile it means is for a Mac that has it to say.
+    static func placeUnplaced(_ local: [String: [String: SyncValue]], in state: inout SyncState, device: String) {
+        for (id, fields) in local where id.hasPrefix("rule:") || id.hasPrefix("mod:") {
+            func put(_ k: String) { state.entities[id, default: [:]][k] = Stamped(fields[k] ?? .null, .unplaced(device)) }
+            if state.value(id, "browser") == nil, let b = fields["browser"]?.string,
+               isUnplaced(ProfileRef(browser: b, directory: fields["profile"]?.string ?? "")) {
+                for k in ["browser", "profile", "profileName", "profileAccount"] { put(k) }
+            }
+            if state.value(id, "backups") == nil,
+               syncedBackups(fields["backups"]).contains(where: { isUnplaced(ProfileRef(browser: $0.browser, directory: $0.profile)) }) {
+                put("backups")
+            }
+        }
+    }
+
     /// `applied` for "no profile": a synced fallback this Mac couldn't match
     /// while it had none of its own.
     static let noProfile = ProfileRef(browser: "", directory: "")
@@ -184,12 +221,18 @@ public enum SyncModel {
                              identity: (ProfileRef) -> ProfileIdentity) -> SyncValue {
         guard !backups.isEmpty else { return .null }
         let synced = syncedBackups(state.value(id, "backups"))
-        var used = Set<Int>()
-        let list = backups.map { ref -> SyncedTarget in
-            if let j = synced.indices.first(where: { !used.contains($0) && applied[backupKey(id, $0 + 1)] == ref }) {
-                used.insert(j)
-                return synced[j]
+        var used = Set<Int>(), found: [Int: SyncedTarget] = [:]
+        func match(_ ok: (ProfileRef, Int) -> Bool) {
+            for (n, ref) in backups.enumerated() where found[n] == nil {
+                guard let j = synced.indices.first(where: { !used.contains($0) && ok(ref, $0) }) else { continue }
+                used.insert(j); found[n] = synced[j]
             }
+        }
+        match { ref, j in applied[backupKey(id, j + 1)] == ref }
+        // One this Mac can't place, with nothing noted of it: the next synced one in that browser.
+        match { ref, j in isUnplaced(ref) && synced[j].browser == ref.browser }
+        let list = backups.enumerated().map { n, ref -> SyncedTarget in
+            if let known = found[n] { return known }
             let who = identity(ref)
             return SyncedTarget(browser: ref.browser, profile: ref.directory, profileName: who.name, profileAccount: who.account)
         }
@@ -398,6 +441,13 @@ public enum SyncModel {
                 p.items = tree(nodes.filter { $0.value["container"]?.value.string == "items" }, expanded: expanded, icons: icons, colors: colors,
                                marks: marks, notes: &notes)
             }
+            // A link another Mac moved from a part this Mac keeps to itself into
+            // one it syncs is here once, where it is now.
+            if parts.favorites != parts.folders {
+                let synced = parts.favorites ? Set(p.favorites.map(\.id)) : Set(SidebarProfile(name: "", items: p.items).allLinks.map(\.id))
+                if parts.favorites { p.items = p.items.compactMap { $0.without(synced) } }
+                else { p.favorites.removeAll { synced.contains($0.id) } }
+            }
             if let i = lib.profiles.firstIndex(where: { $0.id == pid }) { lib.profiles[i] = p } else { lib.profiles.append(p) }
         }
         return (rules, lib, notes, applied)
@@ -456,6 +506,18 @@ public enum SyncModel {
                 }
         }
         return children(of: nil)
+    }
+}
+
+private extension SidebarItem {
+    /// This item with none of the links `ids`, at any depth; nil when it is one.
+    func without(_ ids: Set<UUID>) -> SidebarItem? {
+        switch self {
+        case .link(let l): return ids.contains(l.id) ? nil : self
+        case .folder(var f):
+            f.items = f.items.compactMap { $0.without(ids) }
+            return .folder(f)
+        }
     }
 }
 

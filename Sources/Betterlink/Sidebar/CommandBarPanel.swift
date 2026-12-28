@@ -761,7 +761,7 @@ private struct CommandBarView: View {
         items.map { item in
             let t = item.tab
             return CommandBar.Entry(id: item.socketPath + "|" + String(t.id), kind: .tab,
-                                    title: t.title.isEmpty ? TabSearch.shown(t.url) : t.title, detail: TabSearch.shown(t.url), url: t.url)
+                                    title: t.title.isEmpty ? TabSearch.shown(t.url) : t.title, detail: TabSearch.shown(t.url), url: t.url, incognito: item.incognito)
         }
     }
 
