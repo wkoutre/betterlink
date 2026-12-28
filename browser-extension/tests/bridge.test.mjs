@@ -198,6 +198,23 @@ test("a page that swaps its icon at the same address has the new one looked up, 
   assert.deepEqual(out.filter((m) => m.kind === "tabFavicon").map((m) => m.favicon), ["data:image/png;base64,NEW="]);
 });
 
+test("an icon the page drew itself goes with the tab, and the browser's saved one never replaces it", async () => {
+  const chrome = fakeChrome();
+  const out = [];
+  let asked = 0;
+  const b = createBridge(chrome, (m) => out.push(m), () => 0, async () => { asked++; return "data:image/png;base64,OLD="; });
+  b.attach();
+  const tab = { id: 10, windowId: 1, index: 0, url: "https://chat.example/", favIconUrl: "data:image/png;base64,DRAWN" };
+  chrome.tabs.onUpdated.fire(10, { favIconUrl: tab.favIconUrl }, tab);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(asked, 0);
+  assert.deepEqual(out.filter((m) => m.kind === "tabFavicon"), []);
+  // A drawing the app can't show is still asked for.
+  chrome.tabs.onUpdated.fire(10, { favIconUrl: "x" }, { ...tab, favIconUrl: "data:image/svg+xml,%3Csvg/%3E" });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(asked, 1);
+});
+
 test("pages without a web URL never ask for an icon", async () => {
   const chrome = fakeChrome();
   const asked = [];

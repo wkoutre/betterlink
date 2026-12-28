@@ -103,6 +103,10 @@ public final class SyncSession {
     public let name: String
     /// Which Mac this is (`SyncDevice.host`), noted in its file.
     public var host: String?
+    /// This Mac synced under an id another Mac had too, and joins under a new
+    /// one (`SyncDevice.current`). What its settings held then never reached
+    /// the others, so what the shared ones replace is noted, for a Restore.
+    public var renamed = false
     public var selection: SyncSelection
     public var identity: (ProfileRef) -> ProfileIdentity
     public var resolve: (String, String, ProfileIdentity) -> String?
@@ -349,6 +353,7 @@ public final class SyncSession {
             mine.record(local, scope: { _ in false }, clock: &zero, now: 0)
             next = state.merged(with: mine)
             nextClock = clock
+            if joining, renamed { rejoined = mine }
             for id in deleting where next.isLive(id) {
                 next.entities[id, default: [:]]["deleted"] = Stamped(.bool(true), nextClock.tick(now: Self.ms(now)))
             }
@@ -513,11 +518,12 @@ public final class SyncSession {
                                         now: now, batch: batch) where found[e.entity] == nil {
                 pending[e.entity] = e
             }
-            // And what this Mac had of the settings just switched on.
-            for e in SyncSafety.changes(from: rejoined, to: merged, scope: { _ in true }, names: names, now: now, batch: batch)
-            where found[e.entity] == nil {
-                pending[e.entity] = e
-            }
+        }
+        // And what this Mac had of the settings just switched on, or while
+        // another Mac synced under its id.
+        for e in SyncSafety.changes(from: rejoined, to: merged, scope: { _ in true }, names: names, now: now, batch: batch)
+        where found[e.entity] == nil {
+            pending[e.entity] = e
         }
         // A Restore is a new edit on this Mac: the old values, stamped now,
         // so they win on every Mac.

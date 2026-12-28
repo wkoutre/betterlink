@@ -319,4 +319,19 @@ struct SyncRejoinTests {
         // This Mac can't be told apart: nothing changes.
         #expect(SyncDevice.current(saved: saved, host: nil, folder: SyncFolder(sync)) == saved)
     }
+
+    @Test func whatAMacEditedUnderASharedIdIsNotedWhenItJoinsAnew() throws {
+        let sync = tempDir()
+        let a = try mac("A", sync: sync)
+        try edit(a) { $0.favorites = [link("one")] }
+        try a.pull(now: t(1))
+        // B's settings came from A, and its later edit never got past the shared id.
+        let b = try mac("B", sync: sync)
+        try edit(b) { $0 = try! profile(a)!; $0.favorites[0].title = "Mine" }
+        b.renamed = true
+        try b.pull(now: t(2))
+        #expect(try profile(b)?.favorites.map(\.title) == ["one"])
+        let noted = b.localNotes.load().history
+        #expect(noted.contains { $0.previous["title"] == .string("Mine") })
+    }
 }

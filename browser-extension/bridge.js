@@ -55,6 +55,9 @@ const EVERY_WINDOW_TYPE = ["normal", "popup", "panel", "app", "devtools"];
 // What the app may ask a tab to load. Never javascript: or data:.
 const OPENABLE = /^(https?|chrome|chrome-extension|moz-extension|about|file):/i;
 
+// An icon address that is the picture itself, in a form the app draws.
+const DRAWN_ICON = /^data:image\/(png|jpe?g|gif|webp|x-icon|vnd\.microsoft\.icon);base64,/;
+
 export function serializeTab(t) {
   return {
     id: t.id,
@@ -228,6 +231,8 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
     const asked = page + "\n" + (tab.favIconUrl || "");
     if (!/^https?:/.test(page) || iconSent.get(tab.id) === asked) return;
     iconSent.set(tab.id, asked);
+    // A picture the page drew itself is in the tab's own event already.
+    if (DRAWN_ICON.test(tab.favIconUrl || "")) return;
     let data = "";
     try { data = await favicon(page); } catch {}
     // Asked again since, or the tab is gone: this answer is an older icon.

@@ -63,15 +63,17 @@ final class SyncController: ObservableObject {
     lazy var deviceName = testDevice.map { "Test \($0)" } ?? Host.current().localizedName ?? "Mac"
 
     /// This Mac's device in `folder` (SyncDevice: one copied from another Mac is replaced).
-    private func currentDevice(in folder: SyncFolder) -> SyncDevice {
-        if let t = testDevice { return SyncDevice(id: t, host: nil) }
+    /// `renamed`: just now.
+    private func currentDevice(in folder: SyncFolder) -> (device: SyncDevice, renamed: Bool) {
+        if let t = testDevice { return (SyncDevice(id: t, host: nil), false) }
         let saved = SyncDefaults.device(in: defaults)
         let now = SyncDevice.current(saved: saved, host: Self.host, folder: folder)
         if now != saved { SyncDefaults.setDevice(now, in: defaults) }
-        if let saved, saved.id != now.id {
+        let renamed = saved.map { $0.id != now.id } ?? false
+        if renamed {
             note("Another Mac was syncing under this Mac's name in the sync folder (its settings were copied from it), so this one joins as a new Mac.")
         }
-        return now
+        return (now, renamed)
     }
 
     /// This Mac's fingerprint: a hash, so its hardware id never leaves it.
@@ -246,11 +248,12 @@ final class SyncController: ObservableObject {
         }
         let f = SyncFolder(folder)
         try? FileManager.default.createDirectory(at: f.devices, withIntermediateDirectories: true)
-        let device = currentDevice(in: f)
+        let (device, renamed) = currentDevice(in: f)
         session = SyncSession(settings: settings, folder: f, device: device.id, name: deviceName, selection: selection,
                               identity: { [weak self] in self?.identity($0) ?? ProfileIdentity(name: nil, account: nil) },
                               resolve: { [weak self] b, d, who in self?.resolve(b, d, who) })
         session?.host = device.host
+        session?.renamed = renamed
         // An Add or Merge saves the selection before the sidebar it describes.
         let d = defaults
         session?.saveSelection = { SyncDefaults.setSelection($0, in: d) }

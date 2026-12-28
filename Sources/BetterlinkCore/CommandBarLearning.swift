@@ -39,7 +39,7 @@ public enum CommandBarLearning {
 
     /// Typed text -> result key -> its pick.
     public struct Store: Codable, Equatable, Sendable {
-        public var v = 1
+        public var v = 2
         public var q: [String: [String: Pick]] = [:]
         public init() {}
         public var isEmpty: Bool { q.isEmpty }
@@ -47,10 +47,12 @@ public enum CommandBarLearning {
 
     /// A saved store, with anything malformed dropped.
     public static func clean(_ data: Data?) -> Store {
-        guard let data, let s = try? JSONDecoder().decode(Store.self, from: data), s.v == 1 else { return Store() }
+        guard let data, let s = try? JSONDecoder().decode(Store.self, from: data), s.v == 1 || s.v == 2 else { return Store() }
         var out = Store()
         for (text, picks) in s.q {
-            let kept = picks.filter { $0.value.weight.isFinite && $0.value.at.isFinite && $0.value.weight > 0 }
+            // Version 1 also learned the addresses of tabs in private windows,
+            // unmarked, so none of its addresses are kept.
+            let kept = picks.filter { (s.v == 2 || !$0.key.hasPrefix("url:")) && $0.value.weight.isFinite && $0.value.at.isFinite && $0.value.weight > 0 }
                 .mapValues { Pick(weight: min($0.weight, cap), at: $0.at) }
             if !kept.isEmpty { out.q[text] = kept }
         }
