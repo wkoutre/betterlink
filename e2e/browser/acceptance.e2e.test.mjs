@@ -9,6 +9,7 @@
 //   C  betterlink starts after the browser
 //   D2 the browser never answers tabGroups.query: the tabs still arrive
 //   D  the browser never answers the extension's request for its tabs
+//   L  a page changes its icon and keeps its address (an unread badge)
 //
 // D is how Nick's Dia "UTILITY" profile left its sidebar blank (Dec 17):
 // the copy said hello and nothing else. It must say which call the browser
@@ -67,6 +68,19 @@ test("acceptance: first run, a second profile, a late start and a browser that n
   assert.deepEqual(untagged(app), [], "A, B: no session ever had tabs before its id");
   assert.equal(await poll(() => locate(b, join(work, "second")), "B: the app finds the second copy's folder"), "Default");
   assert.equal(locate(b, join(work, "first")), "", "B: and not in the first profile's folder");
+
+  // L: a page swaps its icon at the same address: the app gets the new
+  // picture, and never holds the bare address in between (a letter in the sidebar).
+  const mail = await second.context.newPage();
+  await mail.goto(url("/icon/mail"));
+  const iconOf = (s) => s.sessions.flatMap((x) => x.windows).flatMap((w) => w.tabs).find((t) => t.url === url("/icon/mail"))?.favIconUrl ?? "";
+  s = await app.until((s) => iconOf(s).startsWith("data:image/"), "L: the page's own icon", 15000);
+  const read = iconOf(s);
+  const from = app.states.length;
+  await mail.evaluate(() => { document.querySelector("link[rel=icon]").href = "/unread.png"; });
+  await app.until((s) => iconOf(s).startsWith("data:image/") && iconOf(s) !== read, "L: the icon it changed to", 15000);
+  assert.deepEqual(app.states.slice(from).map(iconOf).filter((i) => !i.startsWith("data:image/")), [], "L: a picture the whole way");
+  await mail.close();
 
   // C: betterlink starts after the browser: every copy's hello and tabs.
   const late = startApp(sockets);

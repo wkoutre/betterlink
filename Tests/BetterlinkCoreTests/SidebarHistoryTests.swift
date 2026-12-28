@@ -84,6 +84,50 @@ import Testing
         #expect(throws: SidebarHistory.Conflict.self) { try SidebarHistory.apply(h.undo[0], forward: false, to: synced) }
     }
 
+    /// Sync writes the profile back without the notes that an icon or color
+    /// was taken away. That is not a change to what the sidebar shows.
+    @Test func takingAnIconOrColorAwayInASyncedProfileUndoes() throws {
+        var s = setup()
+        let star = FolderIcon.symbol("star")
+        s.lib.update(s.profile) { $0.setIcon(s.docs, to: star); $0.setIcon(s.b.id, to: star); $0.setColor(s.docs, to: "blue") }
+        var state = SyncState(), clock = HLCClock(device: "A")
+        let all = SyncSelection(profiles: [s.profile: .init()])
+        func throughSync(_ lib: SidebarLibrary) -> SidebarLibrary {
+            let local = SyncModel.project(rules: RuleStore.Contents(), library: lib, selection: all, identity: { _ in ProfileIdentity(name: nil, account: nil) }, state: state)
+            state.record(local, scope: { _ in true }, clock: &clock, now: 1)
+            return SyncModel.materialize(state, rules: RuleStore.Contents(), library: lib, selection: all, resolve: { _, _, _ in nil }).library
+        }
+        let before = throughSync(s.lib)
+        for change: (inout SidebarProfile) -> Void in [{ $0.setIcon(s.docs, to: nil) }, { $0.setIcon(s.b.id, to: nil) }, { $0.setColor(s.docs, to: nil) }] {
+            var after = before
+            after.update(s.profile, change)
+            var h = SidebarHistory()
+            h.record(from: before, to: after)
+            let step = try #require(h.undo.last)
+            let gone = throughSync(after)
+            #expect(!gone.sameApartFromOpenFolders(as: before), "the removal syncs")
+            let undone = throughSync(try SidebarHistory.apply(step, forward: false, to: gone))
+            #expect(undone == before)
+            #expect(throughSync(try SidebarHistory.apply(step, forward: true, to: undone)) == gone, "and Redo takes it away again")
+            #expect(throughSync(try SidebarHistory.apply(step, forward: false, to: gone)) == before)
+        }
+    }
+
+    /// Undoing a new icon takes it away on the other Macs too.
+    @Test func undoingANewIconOrColorIsARemoval() throws {
+        let s = setup()
+        let star = FolderIcon.symbol("star")
+        var after = s.lib
+        after.update(s.profile) { $0.setIcon(s.docs, to: star); $0.setIcon(s.b.id, to: star); $0.setColor(s.docs, to: "blue") }
+        var h = SidebarHistory()
+        h.record(from: s.lib, to: after)
+        let undone = try SidebarHistory.apply(try #require(h.undo.last), forward: false, to: after)
+        let p = try #require(undone.profiles.first)
+        #expect(p.folder(s.docs)?.icon == nil && p.folder(s.docs)?.iconRemoved == true && p.folder(s.docs)?.colorRemoved == true)
+        #expect(p.savedLink(s.b.id)?.mark == nil && p.savedLink(s.b.id)?.markRemoved == true)
+        #expect(p.folder(s.docs)?.items == s.lib.profiles[0].folder(s.docs)?.items, "nothing else is marked")
+    }
+
     @Test func addingAndRemovingAProfileUndo() throws {
         let s = setup()
         var after = s.lib

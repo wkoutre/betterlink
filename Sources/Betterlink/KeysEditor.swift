@@ -30,17 +30,18 @@ struct KeysEditor: View {
     @EnvironmentObject var model: AppModel
     @State private var rules: [ModifierRule]
     /// The keys as the sheet opened, so Done saves only this sheet's changes.
-    private let initial: [ModifierRule]
+    /// State for the same reason as `RulesEditor`'s.
+    @State private var initial: [ModifierRule]
     /// Rules for profiles this Mac doesn't have (synced from another Mac),
     /// as the sheet opened: passed over here, so they aren't rows, and Done
     /// keeps them as they are, in their places, for the Macs they are for.
-    private let elsewhere: Set<UUID>
+    @State private var elsewhere: Set<UUID>
     let dismiss: () -> Void
 
     init(initial: [ModifierRule], applies: (ModifierRule) -> Bool = { _ in true }, dismiss: @escaping () -> Void) {
         _rules = State(initialValue: initial)
-        self.initial = initial
-        self.elsewhere = Set(initial.filter { !applies($0) }.map(\.id))
+        _initial = State(initialValue: initial)
+        _elsewhere = State(initialValue: Set(initial.filter { !applies($0) }.map(\.id)))
         self.dismiss = dismiss
     }
 

@@ -127,18 +127,22 @@ public enum CommandBar {
         public var danger: Bool
         /// The whole address it opens, for the kinds that stand for one.
         public var url: String
+        /// From a private window: a pick of it is never written down.
+        public var incognito: Bool
 
         public init(id: String, kind: Kind, title: String, detail: String = "", keywords: String = "",
-                    opens: Bool = false, danger: Bool = false, url: String = "") {
+                    opens: Bool = false, danger: Bool = false, url: String = "", incognito: Bool = false) {
             self.id = id; self.kind = kind; self.title = title; self.detail = detail; self.keywords = keywords
-            self.opens = opens; self.danger = danger; self.url = url
+            self.opens = opens; self.danger = danger; self.url = url; self.incognito = incognito
         }
 
         /// What a pick of it is remembered as (`CommandBarLearning`): a web
         /// page by its address, so its tab, bookmark and history entry share
         /// what was learned; a page or action by its id. Nil for what has no
-        /// lasting identity: a search, a typed address, a step of a choice.
+        /// lasting identity (a search, a typed address, a step of a choice) and
+        /// for a tab in a private window, whose address must not outlive it.
         public var learnKey: String? {
+            if incognito { return nil }
             if kind.isAddress { return url.isEmpty ? nil : "url:" + url }
             switch kind {
             case .browserPage, .setting: return id

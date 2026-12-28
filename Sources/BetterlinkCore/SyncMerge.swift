@@ -170,6 +170,29 @@ extension SyncModel {
     }
 }
 
+extension SyncModel {
+    /// For each synced Sidebar Profile another Mac deleted, when this Mac
+    /// kept some of it to itself (a part that doesn't sync, with something in
+    /// it): only what synced goes, and the profile stays as this Mac's own,
+    /// no longer synced. `parts` is what each of those synced. Any other
+    /// deleted profile is left for `materialize`, which removes it.
+    static func keepUnsynced(_ state: SyncState, library: SidebarLibrary, selection: SyncSelection)
+    -> (library: SidebarLibrary, selection: SyncSelection, parts: [UUID: SyncSelection.Parts]) {
+        var lib = library, sel = selection, kept: [UUID: SyncSelection.Parts] = [:]
+        for (id, parts) in selection.profiles {
+            guard state.entities[profileID(id)] != nil, !state.isLive(profileID(id)), mergeTarget(id, in: state) == id,
+                  let i = lib.profiles.firstIndex(where: { $0.id == id }),
+                  (!parts.favorites && !lib.profiles[i].favorites.isEmpty) || (!parts.folders && !lib.profiles[i].items.isEmpty)
+            else { continue }
+            if parts.favorites { lib.profiles[i].favorites = [] }
+            if parts.folders { lib.profiles[i].items = [] }
+            sel.profiles[id] = nil
+            kept[id] = parts
+        }
+        return (lib, sel, kept)
+    }
+}
+
 extension SidebarProfile {
     /// Takes in another profile: its favorites and items that aren't here
     /// already (by id) go after this one's, and the browser profiles that

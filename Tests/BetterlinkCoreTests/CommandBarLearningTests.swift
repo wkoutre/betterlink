@@ -51,6 +51,8 @@ struct CommandBarLearningTests {
 
     @Test func aPageIsLearnedByItsAddressAChoiceNever() {
         #expect(E(id: "t", kind: .tab, title: "", url: "https://a/").learnKey == "url:https://a/")
+        // docs/tabs-privacy.md: betterlink never remembers a private window's tabs.
+        #expect(E(id: "t", kind: .tab, title: "", url: "https://a/", incognito: true).learnKey == nil)
         #expect(E(id: "h", kind: .history, title: "", url: "https://a/").learnKey == "url:https://a/")
         #expect(E(id: "do:x", kind: .action, title: "").learnKey == nil)
         #expect(E(id: "search", kind: .search, title: "").learnKey == nil)

@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const BIN = process.env.BETTERLINK_TABS_BIN || join(root, ".build/debug");
@@ -31,9 +32,30 @@ export function extensionId() {
   return [...hex].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join("");
 }
 
-// Pages with titles, from 127.0.0.1.
+// A 16 by 16 PNG of one color.
+function png(r, g, b) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const size = Buffer.alloc(4), crc = Buffer.alloc(4);
+    size.writeUInt32BE(data.length);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([size, body, crc]);
+  };
+  const head = Buffer.from([0, 0, 0, 16, 0, 0, 0, 16, 8, 2, 0, 0, 0]);
+  const row = Buffer.concat([Buffer.from([0]), ...Array(16).fill(Buffer.from([r, g, b]))]);
+  return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", head), chunk("IDAT", deflateSync(Buffer.concat(Array(16).fill(row)))), chunk("IEND", Buffer.alloc(0))]);
+}
+
+// Pages with titles, from 127.0.0.1. `/icon/…` has a site icon of its own
+// (a red /read.png), and /unread.png is a blue one for it to change to.
 export async function pages() {
+  const icons = { "/read.png": png(220, 30, 30), "/unread.png": png(30, 30, 220) };
   const server = createServer((req, res) => {
+    if (icons[req.url]) return res.writeHead(200, { "content-type": "image/png" }).end(icons[req.url]);
+    if (req.url.startsWith("/icon/")) {
+      res.writeHead(200, { "content-type": "text/html" });
+      return res.end(`<!doctype html><title>page ${req.url}</title><link rel="icon" href="/read.png">`);
+    }
     res.writeHead(200, { "content-type": "text/html" });
     res.end(`<!doctype html><title>page ${req.url}</title><p>${req.url}`);
   });

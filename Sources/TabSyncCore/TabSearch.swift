@@ -11,12 +11,16 @@ public enum TabSearch {
     public struct Item: Equatable, Sendable {
         public var socketPath: String
         public var tab: Tab
-        public init(socketPath: String, tab: Tab) { self.socketPath = socketPath; self.tab = tab }
+        /// In a private window: found like any other, never remembered.
+        public var incognito: Bool
+        public init(socketPath: String, tab: Tab, incognito: Bool = false) {
+            self.socketPath = socketPath; self.tab = tab; self.incognito = incognito
+        }
     }
 
     /// Every tab of every session, in the order the search keeps for ties.
     public static func items(_ sessions: [BrowserSession]) -> [Item] {
-        sessions.flatMap { s in s.store.orderedWindows.flatMap { w in w.tabs.map { Item(socketPath: s.socketPath, tab: $0) } } }
+        sessions.flatMap { s in s.store.orderedWindows.flatMap { w in w.tabs.map { Item(socketPath: s.socketPath, tab: $0, incognito: w.window.incognito) } } }
     }
 
     /// The tabs matching `query`, best first, at most `limit`. An empty query

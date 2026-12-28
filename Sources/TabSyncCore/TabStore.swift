@@ -166,9 +166,13 @@ public struct TabStore: Equatable, Sendable {
         case "tabUpdated":
             guard var t = m.tab else { return }
             let known = tabs[t.id] != nil
-            // Keep the inline icon we already have until a new one arrives.
-            if let old = tabs[t.id]?.favIconUrl, old.hasPrefix("data:"), !(m.changes ?? []).contains("favIconUrl") {
-                t.favIconUrl = old
+            // Keep the inline icon we already have until a new one arrives. A
+            // page that swaps its icon at the same address names only the new
+            // icon's address here; the picture follows as a tabFavicon.
+            if let old = tabs[t.id], old.favIconUrl.hasPrefix("data:") {
+                let swapped = (m.changes ?? []).contains("favIconUrl")
+                let pictureToCome = old.url == t.url && !t.favIconUrl.isEmpty && !t.favIconUrl.hasPrefix("data:")
+                if !swapped || pictureToCome { t.favIconUrl = old.favIconUrl }
             }
             tabs[t.id] = t
             if !known { insert(t.id, window: t.windowId, at: t.index) }

@@ -53,6 +53,18 @@ struct TabSearchTests {
         #expect(TabSearch.find("x", in: [], limit: 1).isEmpty)
     }
 
+    @Test func aTabKnowsItIsInAPrivateWindow() {
+        var a = BrowserSession(socketPath: "/a.sock")
+        var snap = Inbound(type: "snapshot")
+        snap.seq = 1
+        snap.windows = [
+            SnapshotWindow(id: 1, focused: true, incognito: false, tabs: [Tab(id: 10, windowId: 1, title: "Mail", url: "https://mail.example/")]),
+            SnapshotWindow(id: 2, focused: false, incognito: true, tabs: [Tab(id: 20, windowId: 2, title: "Gift", url: "https://gift.example/")]),
+        ]
+        a.store.apply(snap)
+        #expect(TabSearch.items([a]).filter(\.incognito).map(\.tab.id) == [20])
+    }
+
     @Test func atMostTheLimit() {
         let items = (0..<10).map { item($0, "Tab \($0)", "https://t\($0).example/") }
         #expect(TabSearch.find("tab", in: items, limit: 3).map(\.tab.id) == [0, 1, 2])

@@ -10,7 +10,8 @@ struct ProfilesEditor: View {
     @EnvironmentObject var model: AppModel
     @State private var rows: [Row]
     /// The profiles as the sheet opened, so Done saves only this sheet's changes.
-    private let initial: [BrowserProfile]
+    /// State for the same reason as `RulesEditor`'s.
+    @State private var initial: [BrowserProfile]
     let dismiss: () -> Void
 
     /// The swatch column: as wide as the swatch picker, or as the word
@@ -34,7 +35,7 @@ struct ProfilesEditor: View {
             Row(browser: $0.browser, name: $0.name, directory: $0.directory, color: $0.swiftUIColor,
                 storedColor: .some($0.color), loadedColor: $0.swiftUIColor)
         })
-        self.initial = initial
+        _initial = State(initialValue: initial)
         self.dismiss = dismiss
     }
 

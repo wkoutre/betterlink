@@ -34,6 +34,7 @@ Each flow ends the same way: within 1.5 s of the browser answering, the sidebar 
 | I | A profile without the extension | the sidebar says the extension isn't in that profile, with Set Up | `SidebarLookTests` |
 | K | The tab switcher opens over a window of any supported browser | its cards carry page pictures (`capture`, `preview`) in Chrome, Brave, Dia, Firefox, Zen and Safari alike; in Safari a tab event sent while pictures flow arrives no later than without them | `previews.test.mjs`, `safari-link.test.mjs`, `SafariRelayTests`; live: `betterlink-tabs --browser Safari`, `capture <windowId>` |
 | J | Safari, with another copy of betterlink (an old download, a build elsewhere) registered | the running betterlink takes the extension back at launch and on `SFErrorNoExtensionFound`; `tabs helpers` says the same state every run and commands reach Safari | `SafariCopiesTests`; live: `pluginkit -mADvvv -i com.wkoutre.betterlink.safari` lists one copy |
+| L | A page changes its site icon and keeps its address (an unread badge) | the tab's row shows the new icon, the old one until then, never a letter; Safari and Firefox can't look a page's icon up, and Firefox sends its own when it holds the picture | `acceptance.e2e` L (Chrome, Brave, Dia), `bridge.test.mjs`, `TabStoreTests` |
 
 ## Same features in every browser
 

@@ -68,9 +68,13 @@ The extension does nothing without a betterlink that has the Sidebar page, and a
   - `nativeMessaging`: Talk to the betterlink app installed on the same Mac. This is the extension's only channel; it makes no network requests.
   - `favicon`: Show each tab's icon in the sidebar, from the browser's local icon cache.
   - `storage`: Keep one random id so betterlink can tell which browser profile this copy of the extension runs in.
+  - `tabGroups`: Show the window's tab groups in the sidebar, and make, rename or ungroup them when the user asks.
+  - `bookmarks`, `history`, `sessions`, `readingList`: Find the user's own bookmarks, visited pages, recently closed tabs and Reading List entries in betterlink's Command Bar while they search in it, and add a bookmark or Reading List entry or reopen a closed tab when they ask.
+  - `search`: Run a web search typed in the Command Bar with the browser's own search engine.
+  - `downloads`, `browsingData`, `management`, `privacy`, `contentSettings`: Command Bar actions the user runs and confirms: show or clear downloads, delete browsing data, turn another extension on or off, flip a privacy switch, change the current site's permissions.
   - Host permission `<all_urls>`: Take a small picture of the page in front (`tabs.captureVisibleTab`, which needs it) for betterlink's tab switcher, which shows the window's tabs as cards while the user switches tabs. Pictures go only to the betterlink app on the same Mac and are kept in memory; no script is run on any page and no page text is read.
 - **Remote code:** No, I am not using remote code.
-- **Data usage:** tick **Web history** (tab addresses and titles are handed to the betterlink app on the same Mac). Nothing else. Certify all three disclosures. Ticking nothing is arguable, since the data never leaves the Mac, but the store asks what the extension handles, not only what it uploads, and under-declaring is a common reason for rejection.
+- **Data usage:** tick **Web history** (the addresses and titles of tabs, and of the history and bookmarks the Command Bar searches, are handed to the betterlink app on the same Mac). Nothing else. Certify all three disclosures. Ticking nothing is arguable, since the data never leaves the Mac, but the store asks what the extension handles, not only what it uploads, and under-declaring is a common reason for rejection.
 - **Privacy policy URL:** https://github.com/wkoutre/betterlink/blob/main/docs/tabs-privacy.md
 
 ## Distribution tab

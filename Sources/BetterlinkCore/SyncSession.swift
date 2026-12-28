@@ -19,12 +19,20 @@ public struct SyncDeviceFile: Codable, Equatable, Sendable {
     /// What this Mac's betterlink knows that older ones don't
     /// (`mergeFeature`). Missing: a betterlink from before any.
     public var features: [String]?
+    /// What this Mac's settings files held of the synced state when it was
+    /// written (`SyncSession.joined`). This Mac's own; other Macs ignore it.
+    /// Missing: a betterlink from before it.
+    public var joined: SyncSelection?
+    /// The Mac that writes this file (`SyncDevice.host`), so a second Mac
+    /// with the same device id can tell. Missing: unknown.
+    public var host: String?
     /// The feature a Merge needs on every Mac.
     public static let mergeFeature = "merge"
 
-    public init(device: String, name: String, written: Date, state: SyncState, applied: [String: ProfileRef]? = nil) {
+    public init(device: String, name: String, written: Date, state: SyncState, applied: [String: ProfileRef]? = nil,
+                joined: SyncSelection? = nil, host: String? = nil) {
         self.format = Self.format; self.device = device; self.name = name; self.written = written; self.state = state
-        self.applied = applied
+        self.applied = applied; self.joined = joined; self.host = host
         self.features = [Self.mergeFeature]
     }
 }
@@ -48,6 +56,15 @@ public struct SyncFolder: Sendable {
         // The rename keeps the old file's mode; a file others can change is
         // refused by every Mac (readAll), so this Mac's own file is reset.
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file(for: f.device).path)
+    }
+
+    /// One Mac's file, if it can be read now.
+    func read(_ device: String) -> SyncDeviceFile? {
+        let url = file(for: device)
+        guard FileSafety.problem(with: url, uid: getuid()) == nil, let data = FileManager.default.contents(atPath: url.path) else { return nil }
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return try? d.decode(SyncDeviceFile.self, from: data)
     }
 
     /// Every Mac's file that can be read now. A half-downloaded or broken file
@@ -84,6 +101,8 @@ public final class SyncSession {
     public let folder: SyncFolder
     public let device: String
     public let name: String
+    /// Which Mac this is (`SyncDevice.host`), noted in its file.
+    public var host: String?
     public var selection: SyncSelection
     public var identity: (ProfileRef) -> ProfileIdentity
     public var resolve: (String, String, ProfileIdentity) -> String?
@@ -113,6 +132,18 @@ public final class SyncSession {
     public static let heartbeat: TimeInterval = 86_400
     /// What materialize last put in place for each synced target.
     private var applied: [String: ProfileRef] = [:]
+    /// The part of the selection this Mac's settings files hold as the state
+    /// has it. The state takes in everything other Macs share, selected or
+    /// not, so for what is switched on after being off the files are behind
+    /// it: there, what they say differently is old, not an edit, and what
+    /// they lack was never deleted here. A push treats that part as joining
+    /// (`rejoin`); it counts as joined once a pull has written the files.
+    private var joined: SyncSelection
+    private var writtenJoined: SyncSelection?
+    private var writtenHost: String?
+    /// What the last push had here of the parts switched on, before the
+    /// shared settings won: what the pull then replaces is noted.
+    private var rejoined = SyncState()
     /// A push held back instead of deleting synced items (SyncGuard); nil
     /// while syncing. It is also in sync-local.json, for the CLI.
     public private(set) var held: SyncHold?
@@ -157,6 +188,7 @@ public final class SyncSession {
         self.settings = settings; self.folder = folder; self.device = device; self.name = name
         self.selection = selection; self.identity = identity; self.resolve = resolve
         clock = HLCClock(device: device)
+        joined = selection
         // This Mac's own file carries its state across launches.
         if let mine = folder.readAll().files.first(where: { $0.device == device }) {
             state = mine.state
@@ -164,6 +196,10 @@ public final class SyncSession {
             writtenAt = mine.written
             applied = mine.applied ?? [:]
             writtenApplied = mine.applied
+            joined = mine.joined ?? selection
+            writtenJoined = mine.joined
+            writtenHost = mine.host
+            host = mine.host
             // Written by a betterlink that knew less: rewritten, so other Macs see what this one knows.
             stale = !(mine.features ?? []).contains(SyncDeviceFile.mergeFeature)
             if let m = state.maxStamp { clock.observe(m) }
@@ -261,6 +297,12 @@ public final class SyncSession {
 
         // What this Mac's settings say, stamped as edits: what the guard judges.
         var next = state, nextClock = clock
+        // Switched off since: what other Macs change from here on isn't in the files.
+        joined = joined.intersection(selection)
+        rejoined = SyncState()
+        if !joining, !fresh, joined != selection { rejoin(&local, snap, &next) }
+        let inStep = SyncModel.scope(joined, state: state)
+        SyncModel.placeUnplaced(local, in: &next, device: device)
         if !joining {
             // Stamp an edit with when its file was saved, not when it was
             // noticed, so of two saves moments apart on two Macs the later
@@ -269,7 +311,7 @@ public final class SyncSession {
                 (snap.rulesSaved, Self.isRules), (snap.configSaved, Self.isConfig), (snap.librarySaved, Self.isLibrary),
             ]
             for (saved, mine) in groups {
-                next.record(local.filter { mine($0.key) }, scope: { mine($0) && scope($0) && !keep.contains($0) }, clock: &nextClock,
+                next.record(local.filter { mine($0.key) }, scope: { mine($0) && scope($0) && !keep.contains($0) && inStep($0) }, clock: &nextClock,
                             now: Self.ms(saved.map { min($0, now) } ?? now))
             }
         }
@@ -289,7 +331,8 @@ public final class SyncSession {
             // last wrote, unchanged but for when, once a day. Never new state.
             if let w = written, state == w, applied == (writtenApplied ?? [:]),
                let at = writtenAt, now.timeIntervalSince(at) >= Self.heartbeat {
-                try folder.write(SyncDeviceFile(device: device, name: name, written: now, state: w, applied: writtenApplied))
+                try folder.write(SyncDeviceFile(device: device, name: name, written: now, state: w, applied: writtenApplied,
+                                                joined: writtenJoined, host: writtenHost))
                 writtenAt = now
             }
             throw Held(hold: hold)
@@ -302,6 +345,7 @@ public final class SyncSession {
             // first Mac in a folder stamps normally, so the next one to join
             // can't win.) Deletes it was told to make are the one exception.
             var zero = HLCClock(device: device), mine = SyncState()
+            SyncModel.placeUnplaced(local, in: &mine, device: device)
             mine.record(local, scope: { _ in false }, clock: &zero, now: 0)
             next = state.merged(with: mine)
             nextClock = clock
@@ -320,15 +364,55 @@ public final class SyncSession {
                 if $0.decision?.isEmpty == true { $0.decision = nil }
             }
         }
-        guard state != written || applied != (writtenApplied ?? [:]) || stale
+        guard state != written || applied != (writtenApplied ?? [:]) || stale || joined != writtenJoined || host != writtenHost
                 || writtenAt.map({ now.timeIntervalSince($0) >= Self.heartbeat }) ?? false
                 || !FileManager.default.fileExists(atPath: folder.file(for: device).path) else { return false }
-        try folder.write(SyncDeviceFile(device: device, name: name, written: now, state: state, applied: applied))
+        try folder.write(SyncDeviceFile(device: device, name: name, written: now, state: state, applied: applied, joined: joined, host: host))
         written = state
         writtenAt = now
         stale = false
         writtenApplied = applied
+        writtenJoined = joined; writtenHost = host
         return true
+    }
+
+    /// Takes the settings switched on since the last sync out of `local`,
+    /// which is recorded as edits: what other Macs share wins there, as on a
+    /// Mac's first sync, and what only this Mac has of an item goes in older
+    /// than anything shared. What stays in `local`, as this Mac's own:
+    /// - an item no Mac has shared yet;
+    /// - one this Mac itself deleted from the shared ones (a link moved into
+    ///   a part that didn't sync);
+    /// - all of a Sidebar Profile deleted meanwhile: this Mac kept its copy,
+    ///   and switching it on shares it again.
+    private func rejoin(_ local: inout [String: [String: SyncValue]], _ snap: Snapshot, _ next: inout SyncState) {
+        let inStep = SyncModel.scope(joined, state: state)
+        let had = SyncModel.project(rules: snap.rules, library: snap.library, selection: joined, identity: identity, state: state, applied: applied)
+        // The other Macs' files as they are now: this Mac may not have read them since they changed.
+        let shared = folder.readAll(except: device).files.filter { $0.device != device }.reduce(state) { $0.merged(with: $1.state) }
+        func behind(_ id: String) -> Bool {
+            if id == SyncModel.configID { return !joined.global }
+            if id.hasPrefix("sp:"), let u = SyncModel.uuid(id) {
+                return joined.profiles[u] == nil || (selection.profiles[u]?.appearance == true && joined.profiles[u]?.appearance == false)
+            }
+            return had[id] == nil && !(inStep(id) && state.isLive(id))
+        }
+        func gone(_ profile: String) -> Bool {
+            shared.entities[profile] != nil && !shared.isLive(profile) && shared.value(profile, SyncModel.mergedIntoField) == nil
+        }
+        var old: [String: [String: SyncValue]] = [:]
+        for (id, fields) in local where behind(id) {
+            guard let there = shared.entities[id] else { continue }
+            if !shared.isLive(id), there["deleted"]?.stamp.device == device { continue }
+            if gone(id.hasPrefix("sp:") ? id : "sp:\(fields["profile"]?.string ?? "")") { continue }
+            old[id] = fields
+            // A profile that synced without its name is still here, and still synced.
+            local[id] = inStep(id) ? [:] : nil
+        }
+        var zero = HLCClock(device: device)
+        SyncModel.placeUnplaced(old, in: &rejoined, device: device)
+        rejoined.record(old, scope: { _ in false }, clock: &zero, now: 0)
+        next = next.merged(with: rejoined)
     }
 
     /// Reads every Mac's file, merges, and brings this Mac's settings in line:
@@ -422,16 +506,22 @@ public final class SyncSession {
         // the value it had, so Sync settings can put it back.
         // Not on a Mac's first sync: its own values losing then is expected.
         // An entry counts once its group of settings is written (adopt below).
-        let names = Dictionary(read.files.map { ($0.device, $0.name) }, uniquingKeysWith: { a, _ in a })
+        let names = Dictionary(read.files.map { ($0.device, $0.name) } + [(device, name)], uniquingKeysWith: { a, _ in a })
         var pending: [String: SyncHistoryEntry] = [:]
         if !joinedLastPush {
             for e in SyncSafety.changes(from: state, to: merged, scope: SyncModel.scope(selection, state: state), names: names,
                                         now: now, batch: batch) where found[e.entity] == nil {
                 pending[e.entity] = e
             }
+            // And what this Mac had of the settings just switched on.
+            for e in SyncSafety.changes(from: rejoined, to: merged, scope: { _ in true }, names: names, now: now, batch: batch)
+            where found[e.entity] == nil {
+                pending[e.entity] = e
+            }
         }
         // A Restore is a new edit on this Mac: the old values, stamped now,
         // so they win on every Mac.
+        var resumed: [UUID: SyncSelection.Parts] = [:]
         report.restored = SyncSafety.restoring(notes.restore, from: notes.history)
         for e in report.restored {
             for (k, v) in e.previous.sorted(by: { $0.key < $1.key }) {
@@ -439,6 +529,8 @@ public final class SyncSession {
             }
             if e.kind == .deleted { merged.entities[e.entity, default: [:]]["deleted"] = Stamped(.bool(false), clock.tick(now: Self.ms(now))) }
             pending[e.entity] = nil; found[e.entity] = nil
+            // This Mac kept the rest of the profile to itself: it syncs the same parts again.
+            if let parts = e.parts, let u = SyncModel.uuid(e.entity), selection.profiles[u] == nil { resumed[u] = parts }
         }
         report.keepDone = !(notes.decision?.keep.isEmpty ?? true)
 
@@ -448,6 +540,7 @@ public final class SyncSession {
         // written, must not leave this Mac syncing a profile it doesn't have
         // (its next push would delete that profile on every Mac).
         var sel = selection
+        sel.profiles.merge(resumed) { a, _ in a }
         var requested: Set<UUID> = []
         report.added = notes.adding ?? []
         report.merged = notes.merging ?? []
@@ -468,6 +561,9 @@ public final class SyncSession {
         }
         let followed = SyncModel.followMerges(merged, library: snap.library, selection: sel, requested: requested)
         sel = followed.selection
+        let kept = SyncModel.keepUnsynced(merged, library: followed.library, selection: sel)
+        sel = kept.selection
+        for (id, parts) in kept.parts { pending[SyncModel.profileID(id)]?.parts = parts }
         if sel != selection || followed.library != snap.library {
             // What now syncs that sync has never seen (a profile this Mac
             // kept to itself until the merge, and what a fold brought in) is
@@ -498,7 +594,7 @@ public final class SyncSession {
             for (id, fields) in merged.entities where mine(id) { state.entities[id] = fields }
             for (id, e) in pending where mine(id) { found[id] = e }
         }
-        let r = SyncModel.materialize(merged, rules: snap.rules, library: followed.library, selection: sel, resolve: resolve)
+        let r = SyncModel.materialize(merged, rules: snap.rules, library: kept.library, selection: sel, resolve: resolve)
         // A sync that starts over may have moved things already: keep its notes.
         report.notes.unresolvedRules = r.notes.unresolvedRules
         report.notes.missingProfiles = r.notes.missingProfiles
@@ -507,7 +603,8 @@ public final class SyncSession {
         report.notes.cyclesBroken += r.notes.cyclesBroken.filter { !report.notes.cyclesBroken.contains($0) }
 
         try replace(snap.rules, with: r.rules, in: rules.update, &report)
-        applied = r.applied
+        // Off, sync puts nothing in place; what it had is still what the rules say.
+        if sel.global { applied = r.applied }
         adopt(Self.isRules)
 
         // The new selection is saved before the sidebar it describes: with
@@ -528,6 +625,7 @@ public final class SyncSession {
             report.changedSettings = true
         }
         state = merged
+        joined = selection
     }
 
     /// Writes `new` over `old` under the store's lock, unless the file is no

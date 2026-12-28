@@ -59,7 +59,7 @@ func render(_ sessions: [BrowserSession]) -> [[String: Any]] {
             "pid": s.pid,
             "windows": s.store.orderedWindows.map { w in
                 ["id": w.window.id, "focused": w.window.focused,
-                 "tabs": w.tabs.map { ["id": $0.id, "url": $0.url, "title": $0.title, "active": $0.active, "muted": $0.muted, "groupId": $0.groupId] as [String: Any] },
+                 "tabs": w.tabs.map { ["id": $0.id, "url": $0.url, "favIconUrl": $0.favIconUrl, "title": $0.title, "active": $0.active, "muted": $0.muted, "groupId": $0.groupId] as [String: Any] },
                  "groups": w.groups.values.sorted { $0.id < $1.id }.map { ["id": $0.id, "title": $0.title, "color": $0.color, "collapsed": $0.collapsed] as [String: Any] }] as [String: Any]
             },
             "ops": s.ops.sorted(),

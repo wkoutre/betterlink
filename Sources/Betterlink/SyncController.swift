@@ -1,5 +1,6 @@
 import AppKit
 import BetterlinkCore
+import CryptoKit
 import Foundation
 
 /// Sync between Macs (docs/sync.md): which folder, what syncs, and keeping it
@@ -60,12 +61,24 @@ final class SyncController: ObservableObject {
 
     /// This Mac, as other Macs' Logs name it.
     lazy var deviceName = testDevice.map { "Test \($0)" } ?? Host.current().localizedName ?? "Mac"
-    private lazy var device: String = {
-        if let t = testDevice { return t }
-        if let d = defaults.string(forKey: "sync.device") { return d }
-        let d = UUID().uuidString
-        defaults.set(d, forKey: "sync.device")
-        return d
+
+    /// This Mac's device in `folder` (SyncDevice: one copied from another Mac is replaced).
+    private func currentDevice(in folder: SyncFolder) -> SyncDevice {
+        if let t = testDevice { return SyncDevice(id: t, host: nil) }
+        let saved = SyncDefaults.device(in: defaults)
+        let now = SyncDevice.current(saved: saved, host: Self.host, folder: folder)
+        if now != saved { SyncDefaults.setDevice(now, in: defaults) }
+        if let saved, saved.id != now.id {
+            note("Another Mac was syncing under this Mac's name in the sync folder (its settings were copied from it), so this one joins as a new Mac.")
+        }
+        return now
+    }
+
+    /// This Mac's fingerprint: a hash, so its hardware id never leaves it.
+    private static let host: String? = {
+        var id = [UInt8](repeating: 0, count: 16), wait = timespec(tv_sec: 1, tv_nsec: 0)
+        guard gethostuuid(&id, &wait) == 0 else { return nil }
+        return SHA256.hash(data: Data("betterlink sync host".utf8) + Data(id)).prefix(8).map { String(format: "%02x", $0) }.joined()
     }()
 
     private init() {
@@ -233,9 +246,11 @@ final class SyncController: ObservableObject {
         }
         let f = SyncFolder(folder)
         try? FileManager.default.createDirectory(at: f.devices, withIntermediateDirectories: true)
-        session = SyncSession(settings: settings, folder: f, device: device, name: deviceName, selection: selection,
+        let device = currentDevice(in: f)
+        session = SyncSession(settings: settings, folder: f, device: device.id, name: deviceName, selection: selection,
                               identity: { [weak self] in self?.identity($0) ?? ProfileIdentity(name: nil, account: nil) },
                               resolve: { [weak self] b, d, who in self?.resolve(b, d, who) })
+        session?.host = device.host
         // An Add or Merge saves the selection before the sidebar it describes.
         let d = defaults
         session?.saveSelection = { SyncDefaults.setSelection($0, in: d) }

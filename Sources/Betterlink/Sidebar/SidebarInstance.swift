@@ -73,7 +73,10 @@ final class SidebarInstance: ObservableObject {
     private(set) var chosenWidth: Double
     /// The browser is narrowed for its open sidebar: closing gives it the
     /// pair's frame. Mirrored into the controller's FitMemory, which outlives the app.
-    private var paired = false
+    private var paired = false { didSet { if paired { everPaired = true } } }
+    /// Its sidebar was open before: its frame is its own by now, no longer
+    /// one its browser copied from another window (`FitMemory.before`).
+    private var everPaired = false
     /// An open being carried out, until its last call (`answer()`): the
     /// frame the pair occupies (the window's with the sidebar closed), what
     /// the browser was asked for, and when the open's cap is reached
@@ -427,6 +430,11 @@ final class SidebarInstance: ObservableObject {
     /// The browser's frame when the sidebar closes from a browser at `b` (rule 4).
     private func closedFrame(from b: CGRect, side: SidebarSide) -> CGRect {
         SidebarGeometry.closed(browser: b, width: CGFloat(width), side: side, displays: Displays.all.map(\.frame))
+    }
+
+    /// `pair` moved onto the displays, as a closing pair is.
+    private func onDisplays(_ pair: CGRect) -> CGRect {
+        SidebarGeometry.closed(browser: pair, width: 0, side: placedSide, displays: Displays.all.map(\.frame))
     }
 
     /// The browser's frame with its sidebar closed while betterlink is still
@@ -1107,7 +1115,8 @@ final class SidebarInstance: ObservableObject {
                 return layout()
             }
             systemSlack = 0
-            open(from: closedUnderWay ?? onScreenFrame, slide: false)
+            let reopened = everPaired || closedUnderWay != nil ? nil : sidebar.pairBefore(window, at: t.frame)
+            open(from: reopened.map(onDisplays) ?? closedUnderWay ?? onScreenFrame, slide: false)
             return layout()
         }
         // Placed anew (both horizontal edges moved, or across a display's whole visible width with its top or bottom

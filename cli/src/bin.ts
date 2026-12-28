@@ -39,16 +39,22 @@ export function appBinary(): string {
 
 type Envelope = { version: number; ok: boolean; data?: unknown; error?: string }
 
+/** Why this command line can't run as typed (`readWords`), told by `core`, so
+ *  it reads like every other refusal and nothing was changed. */
+let misread: string | undefined
+
 /** Runs one agent command in the app binary and returns its data. */
 export function core(command: string, input: Record<string, unknown> = {}): unknown {
+  if (misread) throw new Errors.IncurError({ code: 'REFUSED', message: misread })
   const clean = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined))
   // Outside the try, so APP_NOT_FOUND and its hint reach the caller unchanged.
   const app = appBinary()
   let out: string
   try {
-    out = execFileSync(app, ['agent', command, JSON.stringify(clean)], { encoding: 'utf8' })
+    out = execFileSync(app, ['agent', command, JSON.stringify(clean)], { encoding: 'utf8', maxBuffer: Infinity })
   } catch (e) {
-    // Non-zero exit: the envelope is still on stdout.
+    // Non-zero exit: the envelope is still on stdout. (An answer is never cut
+    // short: with a maxBuffer, a change that was saved read as a failure.)
     out = (e as { stdout?: string }).stdout ?? ''
     if (!out) throw new Errors.IncurError({ code: 'APP_FAILED', message: `betterlink didn't answer: ${String(e)}` })
   }
@@ -67,8 +73,8 @@ const profileOptions = {
   browser: z.string().optional().describe('Browser name ("Google Chrome") or bundle id; needed when two browsers have the profile'),
 }
 
-/** An on/off switch. A z.boolean() option would drop a separate value:
- *  `--enabled false` arrived as true. */
+/** An on/off switch: something that is one or the other until changed. A
+ *  z.boolean() option is for asking a command to do more, off when left out. */
 const onOff = (what: string) => z.enum(['on', 'off']).describe(`on or off: ${what}`)
 const isOn = (v: 'on' | 'off') => v === 'on'
 
@@ -970,12 +976,6 @@ const tourTarget = {
 // A bare word after the command would be dropped and the command would act on
 // the whole tour (`tour reset link-rules` forgetting everything), so it is
 // refused.
-const tourStray = z.object({ what: z.string().optional().describe('Not used: name a step or topic with --step or --topic') })
-function refuseStray(what: string | undefined, flags: string) {
-  if (what !== undefined) {
-    throw new Errors.IncurError({ code: 'REFUSED', message: `"${what}" isn't an option. Say which with ${flags} (ids: tour status).` })
-  }
-}
 const tour = Cli.create('tour', {
   description: "betterlink's tour: the first-run flow and What's New. See what has been seen, show it, or put it back (this Mac only)",
 })
@@ -985,12 +985,8 @@ const tour = Cli.create('tour', {
   })
   .command('show', {
     description: "Open betterlink's window on the whole tour, or on one topic",
-    args: tourStray,
     options: z.object({ topic: z.string().optional().describe('Only this topic, by id (tour status)') }),
-    run: (c) => {
-      refuseStray(c.args.what, '--topic')
-      return core('tour.show', { topic: c.options.topic })
-    },
+    run: (c) => core('tour.show', { topic: c.options.topic }),
   })
   .command('new', {
     description: "Open betterlink's window on What's New: only the steps added or changed since the tour was last seen",
@@ -998,21 +994,13 @@ const tour = Cli.create('tour', {
   })
   .command('done', {
     description: 'Mark the tour seen without showing it: all of it, one topic or one step',
-    args: tourStray,
     options: z.object(tourTarget),
-    run: (c) => {
-      refuseStray(c.args.what, '--step or --topic')
-      return core('tour.done', c.options)
-    },
+    run: (c) => core('tour.done', c.options),
   })
   .command('reset', {
     description: 'Forget what was seen, so it shows again: all of it (the first run comes back), one topic or one step',
-    args: tourStray,
     options: z.object(tourTarget),
-    run: (c) => {
-      refuseStray(c.args.what, '--step or --topic')
-      return core('tour.reset', c.options)
-    },
+    run: (c) => core('tour.reset', c.options),
   })
 
 // The betterlink skill (skills/betterlink/SKILL.md, bundled in the app) in
@@ -1112,4 +1100,74 @@ export const cli = Cli.create('betterlink', {
   .command(license)
   .command(agentSkill)
 
-if (import.meta.main) cli.serve()
+type Leaf = { args?: z.ZodObject<any>; options?: z.ZodObject<any>; commands?: Map<string, Leaf> }
+
+const typeOf = (field: unknown): string => {
+  let f = field as { def?: { innerType?: unknown }; constructor: { name: string } }
+  while (f.def?.innerType) f = f.def.innerType as typeof f
+  return f.constructor.name
+}
+
+/** Incur's own options that take a value. Every other one of its options stands alone. */
+const valued = new Set(['format', 'filter-output', 'token-limit', 'token-offset'])
+
+/** The command line as incur should read it, and what is wrong with it.
+ *  Incur's parser takes a boolean option as true whatever follows, so
+ *  `--confirm false` confirmed, and drops words a command has no place for,
+ *  so `agent-skill remove claude-code` removed the skill from every agent.
+ *  Here `--confirm false` becomes `--confirm=false`, and any other word left
+ *  over is refused. */
+export function readWords(argv: string[], commands = Cli.toCommands.get(cli) as unknown as Map<string, Leaf>): { argv: string[]; problem?: string } {
+  const out: string[] = []
+  const path: string[] = []
+  let at: Leaf = { commands }
+  let words = 0
+  let problem: string | undefined
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i]!
+    if (!token.startsWith('-')) {
+      out.push(token)
+      if (at.commands) {
+        const next = at.commands.get(token)
+        if (!next) return { argv } // incur's own commands, or none: it says so
+        at = next
+        path.push(token)
+        continue
+      }
+      words += 1
+      const places = Object.values(at.args?.shape ?? {})
+      if (words > places.length && (places.length === 0 || typeOf(places.at(-1)) !== 'ZodArray')) problem ??= leftOver(token, path, at)
+      continue
+    }
+    const [flag, given] = token.split(/=(.*)/s) as [string, string | undefined]
+    const name = flag.replace(/^--/, '')
+    const key = Object.keys(at.options?.shape ?? {}).find((k) => k === name || kebab(k) === name)
+    if (key && typeOf(at.options!.shape[key]) === 'ZodBoolean') {
+      const value = given ?? (['true', 'false'].includes(argv[i + 1] ?? '') ? argv[++i] : undefined)
+      if (value !== undefined && value !== 'true' && value !== 'false') problem ??= `${flag} takes true or false, not "${value}".`
+      out.push(value === undefined ? flag : `${flag}=${value}`)
+      continue
+    }
+    out.push(token)
+    if (given === undefined && (key || valued.has(name)) && i + 1 < argv.length) out.push(argv[++i]!)
+  }
+  return problem ? { argv: out, problem } : { argv: out }
+}
+
+const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
+
+function leftOver(word: string, path: string[], at: Leaf): string {
+  const options = Object.keys(at.options?.shape ?? {}).map((k) => `--${k}`)
+  const args = Object.keys(at.args?.shape ?? {}).map((k) => `<${k}>`)
+  const commas = Object.values(at.args?.shape ?? {}).some((f) => /\bcomma/.test((f as z.ZodType).description ?? ''))
+  const takes = args.length === 0 ? 'no words of its own'
+    : `only ${args.join(' ')}; ${commas ? 'separate several with commas' : 'put quotes around one with spaces'}`
+  return `betterlink ${path.join(' ')} has no place for "${word}", so nothing was done. It takes ${takes}` +
+    (options.length > 0 ? `. Its options: ${options.join(', ')}.` : '.')
+}
+
+if (import.meta.main) {
+  const read = readWords(process.argv.slice(2))
+  misread = read.problem
+  cli.serve(read.argv)
+}

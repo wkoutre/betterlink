@@ -23,6 +23,12 @@ public struct HLC: Codable, Comparable, Hashable, Sendable, CustomStringConverti
     }
 
     public var description: String { "\(wall).\(counter)@\(device)" }
+
+    /// The stamp of a rule's target from a Mac that has no such profile and
+    /// doesn't know which one it was (`SyncModel.placeUnplaced`): older than
+    /// any edit, and than what a Mac joining sends.
+    static func unplaced(_ device: String) -> HLC { HLC(wall: -1, counter: 0, device: device) }
+    var isUnplaced: Bool { wall < 0 }
 }
 
 /// Hands out stamps that never go back: never below the clock, never below

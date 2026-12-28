@@ -332,6 +332,24 @@ struct FaviconStoreTests {
         s.apply(decode(#"{"type":"event","kind":"tabUpdated","seq":4,"changes":["favIconUrl"],"tab":{"id":10,"windowId":1,"index":0,"title":"A2","url":"https://b/","favIconUrl":"https://b/i.png","active":true,"pinned":false,"audible":false,"status":"loading"}}"#))
         #expect(s.tabs[10]?.favIconUrl == "https://b/i.png")
     }
+
+    @Test func aPageThatSwapsItsIconKeepsItsPictureUntilTheNewOneComes() {
+        func swapped(_ seq: Int, to icon: String) -> Inbound {
+            decode(#"{"type":"event","kind":"tabUpdated","seq":\#(seq),"changes":["favIconUrl"],"tab":{"id":10,"windowId":1,"index":0,"title":"A","url":"https://a/","favIconUrl":"\#(icon)","active":true,"pinned":false,"audible":false,"status":"complete"}}"#)
+        }
+        var s = TabStore()
+        s.apply(decode(#"{"type":"snapshot","seq":1,"windows":[{"id":1,"focused":true,"tabs":[{"id":10,"windowId":1,"index":0,"title":"A","url":"https://a/","favIconUrl":"https://a/i.png","active":true,"pinned":false,"audible":false,"status":"complete"}]}]}"#))
+        s.apply(decode(#"{"type":"event","kind":"tabFavicon","seq":2,"tabId":10,"favicon":"data:image/png;base64,AAAA"}"#))
+        s.apply(swapped(3, to: "https://a/unread.png"))
+        #expect(s.tabs[10]?.favIconUrl == "data:image/png;base64,AAAA", "never a letter in between")
+        s.apply(decode(#"{"type":"event","kind":"tabFavicon","seq":4,"tabId":10,"favicon":"data:image/png;base64,BBBB"}"#))
+        #expect(s.tabs[10]?.favIconUrl == "data:image/png;base64,BBBB")
+        // Firefox sends the picture itself; a page may also take its icon away.
+        s.apply(swapped(5, to: "data:image/png;base64,CCCC"))
+        #expect(s.tabs[10]?.favIconUrl == "data:image/png;base64,CCCC")
+        s.apply(swapped(6, to: ""))
+        #expect(s.tabs[10]?.favIconUrl == "")
+    }
 }
 
 /// The browser's own word for each window (`chrome.windows`: normal, popup,
