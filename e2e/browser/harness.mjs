@@ -54,7 +54,7 @@ export async function pages() {
     if (icons[req.url]) return res.writeHead(200, { "content-type": "image/png" }).end(icons[req.url]);
     if (req.url.startsWith("/icon/")) {
       res.writeHead(200, { "content-type": "text/html" });
-      return res.end(`<!doctype html><title>page ${req.url}</title><link rel="icon" href="/read.png">`);
+      return res.end('<!doctype html><title>icon</title><link rel="icon" href="/read.png">');
     }
     res.writeHead(200, { "content-type": "text/html" });
     res.end(`<!doctype html><title>page ${req.url}</title><p>${req.url}`);
