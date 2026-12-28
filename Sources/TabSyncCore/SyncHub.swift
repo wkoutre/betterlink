@@ -162,6 +162,8 @@ public final class SyncHub: @unchecked Sendable {
 
     public func send(_ cmd: Command, to socketPath: String) {
         q.async {
+            // A tab moves to a place in the list; the browser counts its own (`TabStore.wire`).
+            let cmd = self.sessions[socketPath]?.store.wire(cmd) ?? cmd
             guard let fd = self.connections[socketPath], var data = try? JSONEncoder().encode(cmd) else { return }
             data.append(0x0A)
             self.pending[cmd.id] = cmd.t

@@ -29,6 +29,56 @@ struct TabStoreTests {
         #expect(s.tabs[12]?.active == true)
     }
 
+    /// Zen's window: an empty tab of its own holds index 0 (or the one after
+    /// the pinned tabs) and is never listed.
+    func zen(pinned: [Int] = [], _ rest: [Int]) -> TabStore {
+        var snap = Inbound(type: "snapshot")
+        snap.seq = 1
+        let tabs = pinned.enumerated().map { Tab(id: $1, windowId: 1, index: $0, pinned: true) }
+            + rest.enumerated().map { Tab(id: $1, windowId: 1, index: pinned.count + 1 + $0) }
+        snap.windows = [SnapshotWindow(id: 1, focused: true, tabs: tabs)]
+        var s = TabStore()
+        s.apply(snap)
+        return s
+    }
+
+    @Test func aNewTabAtTheTopIsFirstInZen() {
+        var s = zen([10, 11])
+        s.apply(decode(#"{"type":"event","kind":"tabCreated","seq":2,"tab":\#(tabJSON(12, 1, 1))}"#))
+        #expect(ids(s) == [12, 10, 11])
+        s.apply(decode(#"{"type":"event","kind":"tabCreated","seq":3,"tab":\#(tabJSON(13, 1, 1))}"#))
+        #expect(ids(s) == [13, 12, 10, 11])
+        s.apply(decode(#"{"type":"event","kind":"tabRemoved","seq":4,"tabId":12,"windowId":1,"isWindowClosing":false}"#))
+        s.apply(decode(#"{"type":"event","kind":"tabCreated","seq":5,"tab":\#(tabJSON(14, 1, 3))}"#))
+        #expect(ids(s) == [13, 10, 14, 11])
+        s.apply(decode(#"{"type":"event","kind":"tabMoved","seq":6,"tabId":11,"windowId":1,"fromIndex":4,"toIndex":1}"#))
+        #expect(ids(s) == [11, 13, 10, 14])
+    }
+
+    @Test func zensEmptyTabUnderThePinnedOnes() {
+        var s = zen(pinned: [1, 2], [10, 11])
+        s.apply(decode(#"{"type":"event","kind":"tabCreated","seq":2,"tab":\#(tabJSON(12, 1, 3))}"#))
+        #expect(ids(s) == [1, 2, 12, 10, 11])
+        // Pinning 11 puts it behind the pinned ones, and the empty tab after it.
+        s.apply(decode(#"{"type":"event","kind":"tabMoved","seq":3,"tabId":11,"windowId":1,"fromIndex":5,"toIndex":2}"#))
+        s.apply(decode(#"{"type":"event","kind":"tabCreated","seq":4,"tab":\#(tabJSON(13, 1, 4))}"#))
+        #expect(ids(s) == [1, 2, 11, 13, 12, 10])
+    }
+
+    @Test func aMoveIsSentAsTheBrowsersIndex() {
+        let z = zen(pinned: [1, 2], [10, 11, 12]) // 1:0 2:1 empty:2 10:3 11:4 12:5
+        #expect(z.wire(.move(12, to: 2)).index == 3)
+        #expect(z.wire(.move(10, to: 4)).index == 5)
+        #expect(z.wire(.move(10, to: 3)).index == 4)
+        #expect(z.wire(.move(1, to: 1)).index == 1)
+        #expect(z.wire(.move(2, to: 0)).index == 0)
+        #expect(z.wire(.move(12, to: -1)).index == -1)
+        // Every other browser lists all it counts: nothing changes.
+        let s = seeded()
+        for to in 0...3 { #expect(s.wire(.move(10, to: to)).index == to) }
+        #expect(s.wire(.close(10)).index == nil)
+    }
+
     @Test func removedMovedActivated() {
         var s = seeded()
         s.apply(decode(#"{"type":"event","kind":"tabMoved","seq":2,"tabId":10,"windowId":1,"fromIndex":0,"toIndex":1}"#))

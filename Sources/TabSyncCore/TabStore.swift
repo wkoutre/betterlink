@@ -18,14 +18,20 @@ public struct BrowserWindow: Equatable, Identifiable, Sendable {
 
 /// The app's mirror of one browser's tabs. It is a pure reducer: feed it the
 /// extension's messages in order and it holds exactly the browser's state.
-/// Order inside a window is kept as an id list, so Chrome's index semantics
-/// (insert at index, move from/to, attach at position) apply directly.
+/// Order inside a window is kept as an id list, and each tab's own index in
+/// the browser beside it (`places`): Zen keeps an empty tab of its own under
+/// the pinned ones, which takes an index and is never listed, so a tab's index
+/// there is not its position in the list. Events are read by index, and a
+/// move is sent as one (`wire`).
 public struct TabStore: Equatable, Sendable {
     public private(set) var windows: [Int: BrowserWindow] = [:]
     public private(set) var windowOrder: [Int] = []
     public private(set) var tabs: [Int: Tab] = [:]
     /// Every window's tab groups, by id (extension 0.4 and later).
     public private(set) var groups: [Int: TabGroup] = [:]
+    /// Each tab's index in the browser, by tab id: its position in the list,
+    /// plus the tabs before it that the browser counts and doesn't list.
+    private var places: [Int: Int] = [:]
     public private(set) var lastSeq: Int = 0
     public private(set) var hasSnapshot = false
     /// Whether the browser has said where a window moved to (a `windowBounds`
@@ -104,6 +110,29 @@ public struct TabStore: Equatable, Sendable {
 
     public var tabCount: Int { tabs.count }
 
+    /// A command as the browser takes it. The app moves a tab to a position in
+    /// the list; the browser is told the index there. A pinned tab goes right
+    /// behind the one before it and any other right before the one after it,
+    /// so neither crosses the end of the pinned ones.
+    public func wire(_ cmd: Command) -> Command {
+        guard cmd.op == Command.Op.move.rawValue, let to = cmd.index, to >= 0, let id = cmd.tabId, let tab = tabs[id],
+              let ids = windows[cmd.windowId ?? tab.windowId]?.tabIds else { return cmd }
+        let from = ids.contains(id) ? places[id] : nil
+        let others = ids.filter { $0 != id }.map { other -> Int in
+            let at = places[other] ?? 0
+            return from.map { at > $0 } == true ? at - 1 : at
+        }
+        var out = cmd
+        if to >= others.count {
+            out.index = others.last.map { $0 + 1 + to - others.count } ?? to
+        } else if tab.pinned {
+            out.index = to == 0 ? 0 : others[to - 1] + 1
+        } else {
+            out.index = others[to]
+        }
+        return out
+    }
+
     // MARK: - internals
 
     /// A tab still at the address it had keeps the inline icon the store
@@ -111,13 +140,16 @@ public struct TabStore: Equatable, Sendable {
     /// (`Command.refresh`) sends no icons after it.
     private mutating func loadSnapshot(_ wins: [SnapshotWindow]) {
         let before = tabs
-        windows = [:]; windowOrder = []; tabs = [:]
+        windows = [:]; windowOrder = []; tabs = [:]; places = [:]
         for w in wins {
             let sorted = w.tabs.sorted { $0.index < $1.index }
             windows[w.id] = BrowserWindow(id: w.id, focused: w.focused, incognito: w.incognito ?? false, tabIds: sorted.map(\.id),
                                           bounds: w.bounds, type: w.windowType)
             windowOrder.append(w.id)
+            var next = 0
             for var t in sorted {
+                places[t.id] = max(t.index, next)
+                next = places[t.id]! + 1
                 if let old = before[t.id], old.url == t.url, old.favIconUrl.hasPrefix("data:"), !t.favIconUrl.hasPrefix("data:") {
                     t.favIconUrl = old.favIconUrl
                 }
@@ -133,19 +165,28 @@ public struct TabStore: Equatable, Sendable {
         }
     }
 
+    /// Puts a tab at the browser's `index` in a window: before the first tab
+    /// at that index or later, which all make room for it.
     private mutating func insert(_ tabId: Int, window wid: Int, at index: Int) {
         ensureWindow(wid)
-        var ids = windows[wid]!.tabIds.filter { $0 != tabId }
-        ids.insert(tabId, at: max(0, min(index, ids.count)))
-        windows[wid]!.tabIds = ids
+        if windows[wid]!.tabIds.contains(tabId) { unlink(tabId, window: wid) }
+        let ids = windows[wid]!.tabIds
+        let at = ids.firstIndex { places[$0] ?? 0 >= index } ?? ids.count
+        for id in ids[at...] { places[id, default: 0] += 1 }
+        let end = ids.last.flatMap { places[$0] }.map { $0 + 1 } ?? 0
+        places[tabId] = index == Int.max ? end : max(0, index)
+        windows[wid]!.tabIds.insert(tabId, at: at)
         tabs[tabId]?.windowId = wid
     }
 
+    /// Takes a tab out of its window's list; the ones after it move up.
     private mutating func unlink(_ tabId: Int, window wid: Int?) {
-        if let wid, windows[wid] != nil {
-            windows[wid]!.tabIds.removeAll { $0 == tabId }
-        } else {
-            for k in windows.keys { windows[k]!.tabIds.removeAll { $0 == tabId } }
+        let from = wid.flatMap { windows[$0] == nil ? nil : [$0] } ?? Array(windows.keys)
+        for k in from {
+            guard let i = windows[k]!.tabIds.firstIndex(of: tabId) else { continue }
+            windows[k]!.tabIds.remove(at: i)
+            for id in windows[k]!.tabIds[i...] { places[id, default: 0] -= 1 }
+            places[tabId] = nil
         }
     }
 
@@ -203,6 +244,7 @@ public struct TabStore: Equatable, Sendable {
             t.id = added
             tabs[removed] = nil
             tabs[added] = t
+            if let at = places.removeValue(forKey: removed) { places[added] = at }
         case "windowCreated":
             guard let wid = m.windowId else { return }
             ensureWindow(wid)
@@ -222,7 +264,7 @@ public struct TabStore: Equatable, Sendable {
             groups[id] = nil
         case "windowRemoved":
             guard let wid = m.windowId else { return }
-            for id in windows[wid]?.tabIds ?? [] { tabs[id] = nil }
+            for id in windows[wid]?.tabIds ?? [] { tabs[id] = nil; places[id] = nil }
             groups = groups.filter { $0.value.windowId != wid }
             windows[wid] = nil
             windowOrder.removeAll { $0 == wid }
