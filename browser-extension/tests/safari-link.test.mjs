@@ -57,7 +57,8 @@ test("one request at a time, and what comes meanwhile goes next, in order", asyn
   await tick();
   assert.equal(n.requests.length, 1);
   assert.deepEqual(n.requests[0].body, { instance: "betterlink-instance-me", messages: [{ type: "hello", instance: "betterlink-instance-me" }] });
-  // The snapshot and two events wait behind the hello.
+  // Two events wait behind the hello. The snapshot is taken once the app
+  // has answered it: with no app there, no window is read.
   link.send({ type: "event", seq: 2 });
   link.send({ type: "event", seq: 3 });
   await tick();
@@ -65,7 +66,7 @@ test("one request at a time, and what comes meanwhile goes next, in order", asyn
   n.answer(0);
   await tick(); await tick();
   assert.equal(n.requests.length, 2);
-  assert.deepEqual(n.requests[1].body.messages, [{ type: "snapshot", n: 1 }, { type: "event", seq: 2 }, { type: "event", seq: 3 }]);
+  assert.deepEqual(n.requests[1].body.messages, [{ type: "event", seq: 2 }, { type: "event", seq: 3 }, { type: "snapshot", n: 1 }]);
   n.answer(1);
   await tick(); await tick();
   assert.equal(n.requests.length, 2, "nothing more to send");
@@ -89,7 +90,10 @@ test("no answer drops what waited and tries again later with hello and a snapsho
   await tick();
   assert.equal(n.requests.length, 2);
   assert.deepEqual(n.requests[1].body.messages, [{ type: "hello", instance: "betterlink-instance-me" }]);
-  assert.equal(snaps(), 2);
+  assert.equal(snaps(), 0, "no window is read for an app that isn't there");
+  n.answer(1);
+  await tick(); await tick();
+  assert.equal(snaps(), 1);
 });
 
 test("a rejected request counts as no answer", async () => {
@@ -115,7 +119,7 @@ test("betterlink saying it started connects at once", async () => {
   n.answer(1);
   await tick(); await tick();
   assert.equal(clock.pending(), 0, "the backoff's try is no longer needed");
-  assert.equal(snaps(), 2);
+  assert.equal(snaps(), 1);
 });
 
 test("a command runs only in the copy it is for", async () => {

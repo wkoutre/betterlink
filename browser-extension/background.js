@@ -74,8 +74,12 @@ function connect() {
     return reconnect.failed();
   }
   port = p;
+  let greeted = false;
   p.onMessage.addListener((msg) => {
     reconnect.succeeded(); // the host is really there (it greets on start), so reset the backoff
+    // Every window and icon is read only now: with no host to start, each
+    // try would read them all for no one.
+    if (!greeted) { greeted = true; bridge.snapshot(); }
     bridge.handle(msg);
   });
   p.onDisconnect.addListener(() => {
@@ -96,7 +100,6 @@ function connect() {
     brands: (navigator.userAgentData && navigator.userAgentData.brands || []).map((b) => b.brand),
     instance,
   });
-  bridge.snapshot();
 }
 
 chrome.runtime.onStartup.addListener(connect);
