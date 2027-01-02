@@ -30,6 +30,11 @@ public struct RuleStore: Sendable {
             self.rules = rules; self.profiles = profiles; self.fallback = fallback; self.showLog = showLog
             self.modifierRules = modifierRules; self.defaultApps = defaultApps
         }
+
+        /// Whether a Link Rule, a modifier key rule or the fallback opens links in this profile.
+        public func uses(_ ref: ProfileRef) -> Bool {
+            rules.contains { $0.targets.contains(ref) } || (modifierRules ?? []).contains { $0.target == ref } || fallback == ref
+        }
     }
 
     /// The saved contents, or empty when there is no file. Throws when the

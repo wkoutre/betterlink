@@ -16,12 +16,14 @@ public struct AgentEnvironment: Sendable {
     /// Launch Services, for `default-apps`. The app passes the real one;
     /// nil refuses those commands.
     public let defaultApps: DefaultAppSystem?
+    /// The keys that ask where a link goes on this Mac (`AskWhere`), [] when off.
+    public let askWhereKeys: ModifierKeys
 
     public init(folder: SettingsFolder, installed: [Browser], compiler: TypeScriptCompiler? = nil,
                 symbolExists: (@Sendable (String) -> Bool)? = nil, proAccess: ProAccess = ProLicense.current(),
-                defaultApps: DefaultAppSystem? = nil) {
+                defaultApps: DefaultAppSystem? = nil, askWhereKeys: ModifierKeys = []) {
         self.folder = folder; self.installed = installed; self.compiler = compiler; self.symbolExists = symbolExists
-        self.proAccess = proAccess; self.defaultApps = defaultApps
+        self.proAccess = proAccess; self.defaultApps = defaultApps; self.askWhereKeys = askWhereKeys
     }
 }
 
@@ -121,7 +123,7 @@ public enum Agent {
     static func string(_ input: [String: Any], _ key: String) throws -> String? {
         guard let v = input[key], !(v is NSNull) else { return nil }
         guard let s = v as? String else { throw fail("\(key) must be text.") }
-        return s.trimmingCharacters(in: .whitespaces)
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// A list position, counted from 1. Refuses 0 and below (the smallest
@@ -200,7 +202,11 @@ public enum Agent {
         }
         let matches = candidates.filter { $0.name == profile || ($0.directory == profile && !profile.isEmpty) }
         if matches.count == 1 { return matches[0] }
-        if matches.isEmpty { throw fail("No profile \"\(profile)\"\(b.map { " in \($0)" } ?? ""). See profiles.list.") }
+        if matches.isEmpty {
+            // The name may be another browser's.
+            let other = cat.profiles.first { $0.name == profile || $0.directory == profile }.flatMap { Browser.known(bundleId: $0.browser)?.name }
+            throw fail("No profile \"\(profile)\"\(b.map { " in \($0)" } ?? "").\(other.map { " \($0) has one: add --browser \"\($0)\"." } ?? "") See profiles.list.")
+        }
         // Browsers let two profiles share a name; the folder tells them apart.
         if Set(matches.map(\.browser)).count == 1 {
             let folders = matches.map { "\"\($0.directory)\"" }.joined(separator: ", ")
@@ -217,7 +223,7 @@ public enum Agent {
             "settingsFolder": env.folder.directory.path,
             "rules": c.rules.count,
             "keyRules": (c.modifierRules ?? []).count,
-            "profiles": (c.profiles ?? []).count,
+            "profiles": try catalog(env, c).profiles.count,
             "fallback": try fallbackDescription(c, env),
             "config": SettingsFile.isThere(env.folder.configFile) ? "present" : "absent",
             "installedBrowsers": env.installed.map(\.name),
@@ -317,21 +323,48 @@ public enum Agent {
         return k
     }
 
+    /// What to know about a rule just saved: that it does nothing on this Mac,
+    /// or repeats another. nil when there is nothing to say.
+    private static func note(_ rule: Rule, in c: RuleStore.Contents, _ env: AgentEnvironment) throws -> String? {
+        var notes: [String] = []
+        if rule.opensIn(has(try catalog(env, c), env)) == nil { notes.append(missingNote(rule.browser, "this rule is passed over here")) }
+        if let i = c.rules.firstIndex(where: { $0.id != rule.id && $0.kind == rule.kind && $0.pattern.caseInsensitiveCompare(rule.pattern) == .orderedSame }) {
+            notes.append("Rule \(i + 1) has the same kind and pattern; the higher of the two in the list gets the links.")
+        }
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
+    }
+
+    private static func missingNote(_ browser: String, _ effect: String) -> String {
+        "\(Browser.known(bundleId: browser)?.name ?? browser) isn't installed on this Mac, so \(effect)."
+    }
+
+    private static func given(_ input: [String: Any], _ keys: String...) -> Bool {
+        keys.contains { input[$0] != nil && !(input[$0] is NSNull) }
+    }
+
     private static func rulesAdd(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
         let k = try kind(try string(input, "kind"))
         let pattern = try string(input, "pattern") ?? ""
-        var added: Rule?
+        var added: Rule?, said: String?
         try store(env).update { c in
             let cat = try catalog(env, c)
             let p = try resolveProfile(browser: try string(input, "browser"), profile: try string(input, "profile"), in: cat)
             var rule = Rule(kind: k, pattern: pattern, browser: p.browser, profile: p.directory)
             if let more = try backups(input, in: cat) { rule.setTargets([p.ref] + more) }
-            if let problem = rule.problem { throw fail("Not added: \(problem) (kind \(k.rawValue), domain or link pattern).") }
+            if let problem = rule.refusal { throw fail("Not added: \(problem) (kind \(k.rawValue))") }
             let at = try position(input, "position").map { max(0, min($0 - 1, c.rules.count)) } ?? c.rules.count
             c.rules.insert(rule, at: at)
             added = rule
+            said = try note(rule, in: c, env)
         }
-        return .success(["id": added!.id.uuidString])
+        return .success(saved(added!.id, said))
+    }
+
+    private static func saved(_ id: UUID?, _ note: String?) -> [String: Any]? {
+        var out: [String: Any] = [:]
+        if let id { out["id"] = id.uuidString }
+        if let note { out["note"] = note }
+        return out.isEmpty ? nil : out
     }
 
     private static func ruleIndex(_ input: [String: Any], _ c: RuleStore.Contents) throws -> Int {
@@ -341,6 +374,10 @@ public enum Agent {
     }
 
     private static func rulesUpdate(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
+        guard given(input, "kind", "pattern", "profile", "browser", "then") else {
+            throw fail("Nothing to change: give a kind, pattern, profile, browser or then.")
+        }
+        var said: String?
         try store(env).update { c in
             let i = try ruleIndex(input, c)
             var r = c.rules[i]
@@ -354,10 +391,11 @@ public enum Agent {
             }
             if let more = try backups(input, in: try catalog(env, c)) { r.setTargets([r.target] + more) }
             else { r.setTargets(r.targets) }
-            if let problem = r.problem { throw fail("Not updated: \(problem)") }
+            if let problem = given(input, "kind", "pattern") ? r.refusal : r.problem { throw fail("Not updated: \(problem)") }
             c.rules[i] = r
+            said = try note(r, in: c, env)
         }
-        return .success()
+        return .success(saved(nil, said))
     }
 
     private static func rulesRemove(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
@@ -380,21 +418,8 @@ public enum Agent {
     /// "control,command", "ctrl+cmd", "⌃⌘", or ["control", "command"].
     private static func modifierKeys(_ input: [String: Any], _ key: String) throws -> ModifierKeys? {
         guard let v = input[key], !(v is NSNull) else { return nil }
-        let names: [String]
-        if let list = v as? [Any] {
-            guard let strings = list as? [String] else { throw fail("\(key) must be key names, such as control,command.") }
-            names = strings
-        } else if let s = v as? String {
-            // Split names on , + - and spaces; symbols may also run together ("⌃⌘").
-            let symbols: Set<Character> = ["⌃", "⌥", "⇧", "⌘"]
-            names = s.split(whereSeparator: { ",+- ".contains($0) })
-                .flatMap { part -> [String] in
-                    part.allSatisfy { symbols.contains($0) } ? part.map { String($0) } : [String(part)]
-                }
-        } else {
-            throw fail("\(key) must be key names, such as control,command.")
-        }
-        guard let keys = ModifierKeys(names: names) else {
+        guard v is String || v is [String] else { throw fail("\(key) must be key names, such as control,command.") }
+        guard let keys = ModifierKeys(parsing: v) else {
             throw fail("Unknown key in \(key): use control, option, shift and command (or ctrl, alt, cmd).")
         }
         return keys
@@ -419,26 +444,31 @@ public enum Agent {
         }
     }
 
-    private static func checkKeys(_ list: [ModifierRule], verb: String, applies: (ModifierRule) -> Bool) throws {
-        let problems = ModifierRule.problems(in: list, applies: applies)
-        if let first = problems.keys.min(), let problem = problems[first] {
-            throw fail("\(verb): \(problem)")
-        }
+    /// Refuses the rule at `i`, just written, when its keys are taken.
+    private static func checkKeys(_ list: [ModifierRule], at i: Int, since before: [ModifierRule], verb: String, _ env: AgentEnvironment,
+                                  applies: (ModifierRule) -> Bool) throws {
+        if let problem = ModifierRule.problem(at: i, in: list, applies: applies)
+            ?? AskWhere.clashes(in: list, since: before, keys: env.askWhereKeys)[i] { throw fail("\(verb): \(problem)") }
+    }
+
+    private static func note(_ rule: ModifierRule, _ applies: Bool) -> String? {
+        applies ? nil : missingNote(rule.browser, "these keys do nothing here")
     }
 
     private static func keysAdd(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
         guard let keys = try modifierKeys(input, "keys") else { throw fail("Missing keys, such as control,command.") }
-        var added: ModifierRule?
+        var added: ModifierRule?, said: String?
         try store(env).update { c in
             let p = try resolveProfile(browser: try string(input, "browser"), profile: try string(input, "profile"), in: try catalog(env, c))
             let rule = ModifierRule(keys: keys, browser: p.browser, profile: p.directory)
             let next = (c.modifierRules ?? []) + [rule]
             let here = has(try catalog(env, c), env)
-            try checkKeys(next, verb: "Not added") { here($0.target) }
+            try checkKeys(next, at: next.count - 1, since: c.modifierRules ?? [], verb: "Not added", env) { here($0.target) }
             c.modifierRules = next
             added = rule
+            said = note(rule, here(rule.target))
         }
-        return .success(["id": added!.id.uuidString])
+        return .success(saved(added!.id, said))
     }
 
     private static func keyRuleIndex(_ input: [String: Any], _ c: RuleStore.Contents) throws -> Int {
@@ -449,6 +479,8 @@ public enum Agent {
     }
 
     private static func keysUpdate(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
+        guard given(input, "keys", "profile", "browser") else { throw fail("Nothing to change: give keys, a profile or a browser.") }
+        var said: String?
         try store(env).update { c in
             var list = c.modifierRules ?? []
             let i = try keyRuleIndex(input, c)
@@ -462,10 +494,11 @@ public enum Agent {
             }
             list[i] = r
             let here = has(try catalog(env, c), env)
-            try checkKeys(list, verb: "Not updated") { here($0.target) }
+            try checkKeys(list, at: i, since: c.modifierRules ?? [], verb: "Not updated", env) { here($0.target) }
             c.modifierRules = list
+            said = note(r, here(r.target))
         }
-        return .success()
+        return .success(saved(nil, said))
     }
 
     private static func keysRemove(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
@@ -512,11 +545,16 @@ public enum Agent {
     }
 
     private static func fallbackSet(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
+        var said: String?
         try store(env).update { c in
             let p = try resolveProfile(browser: try string(input, "browser"), profile: try string(input, "profile"), in: try catalog(env, c))
             c.fallback = p.ref
+            let used = effectiveFallback(p.ref, installed: env.installed)
+            if used != p.ref {
+                said = missingNote(p.browser, "links no rule claims open in \(Browser.known(bundleId: used.browser)?.name ?? used.browser) here")
+            }
         }
-        return .success()
+        return .success(saved(nil, said))
     }
 
     // MARK: Profiles
@@ -524,7 +562,7 @@ public enum Agent {
     private static func color(_ s: String?) throws -> UInt32? {
         guard let s, !s.isEmpty else { return nil }
         let h = s.hasPrefix("#") ? String(s.dropFirst()) : s
-        guard h.count == 6, let v = UInt32(h, radix: 16) else { throw fail("Colour must look like #5B8DEF.") }
+        guard h.count == 6, h.allSatisfy({ $0.isASCII && $0.isHexDigit }), let v = UInt32(h, radix: 16) else { throw fail("Colour must look like #5B8DEF.") }
         return v
     }
 
@@ -535,7 +573,7 @@ public enum Agent {
             if p.name.isEmpty { throw fail("Give the profile a name.") }
             if !BrowserProfile.isValid(directory: p.directory, family: b.family) {
                 throw fail(b.family == .chromium ? "The folder must be \"Default\" or \"Profile\" and a number (see chrome://version)."
-                                                 : "Give the Firefox profile's name; it can't start with \"-\".")
+                                                 : "Give the profile's name as about:profiles shows it, with --directory; it can't start with \"-\".")
             }
         }
         for (i, p) in profiles.enumerated() {
@@ -552,10 +590,11 @@ public enum Agent {
         guard let bs = try string(input, "browser"), let b = browser(named: bs) else { throw fail("Missing or unknown browser. See browsers.list.") }
         let p = BrowserProfile(browser: b.bundleId, directory: try string(input, "directory") ?? "",
                                name: try string(input, "name") ?? "", color: try color(try string(input, "color")))
+        defer { refreshDeclarations(env) }
         try store(env).update { c in
             let next = (c.profiles ?? []) + [p]
             try validate(next, before: c.profiles ?? [])
-            c.profiles = next
+            c.profiles = BrowserProfile.markingEdits(next, since: c.profiles ?? [])
         }
         return .success(describe(p))
     }
@@ -568,7 +607,16 @@ public enum Agent {
         return i
     }
 
+    /// The profile names config.ts is checked against in an editor, after
+    /// they changed. The app writes them too, when it runs.
+    private static func refreshDeclarations(_ env: AgentEnvironment) {
+        guard SettingsFile.isThere(env.folder.configFile), let cat = try? catalog(env) else { return }
+        try? ConfigLoader.writeEditorSupport(paths: env.folder, catalog: cat)
+    }
+
     private static func profilesUpdate(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
+        guard given(input, "name", "color") else { throw fail("Nothing to change: give a name or a color.") }
+        defer { refreshDeclarations(env) }
         try store(env).update { c in
             var list = c.profiles ?? []
             let i = try profileIndex(input, c)
@@ -577,12 +625,13 @@ public enum Agent {
                                      name: try string(input, "name") ?? old.name,
                                      color: input["color"] == nil ? old.color : try color(try string(input, "color")))
             try validate(list, before: c.profiles ?? [])
-            c.profiles = list
+            c.profiles = BrowserProfile.markingEdits(list, since: c.profiles ?? [])
         }
         return .success()
     }
 
     private static func profilesRemove(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
+        defer { refreshDeclarations(env) }
         try store(env).update { c in
             let i = try profileIndex(input, c)
             let p = (c.profiles ?? [])[i]
@@ -593,7 +642,7 @@ public enum Agent {
             if let k = (c.modifierRules ?? []).first(where: { $0.target == p.ref }) {
                 throw fail("\(p.name) is used by the \(k.keys.symbols) modifier key rule; change or remove it first.")
             }
-            if c.fallback == p.ref { throw fail("\(p.name) is where unmatched links open; set another fallback first.") }
+            if c.fallback == p.ref || effectiveFallback(c.fallback, installed: env.installed) == p.ref { throw fail("\(p.name) is where unmatched links open; set another fallback first.") }
             c.profiles?.remove(at: i)
         }
         return .success()
@@ -613,11 +662,26 @@ public enum Agent {
             throw fail(unreadable.isEmpty ? "No installed browser has profiles to import."
                        : importFailure(env.installed.filter { unreadable.contains($0.name) }))
         }
-        let readIDs = Set(live.map(\.browser))
+        defer { refreshDeclarations(env) }
+        var changed: BrowserProfile.Refresh?
         try store(env).update { c in
-            c.profiles = (c.profiles ?? []).filter { !readIDs.contains($0.browser) } + live
+            // A profile the browser no longer lists stays while something
+            // opens links in it: dropping it would change where they go.
+            let r = BrowserProfile.refresh(c.profiles ?? [], with: live, keep: c.uses)
+            c.profiles = r.profiles
+            changed = r
         }
-        return .success(["imported": live.count, "browsers": read, "couldNotRead": unreadable])
+        return .success(importReport(changed!, imported: live.count).merging(["browsers": read, "couldNotRead": unreadable]) { a, _ in a })
+    }
+
+    static func importReport(_ r: BrowserProfile.Refresh, imported: Int) -> [String: Any] {
+        func list(_ p: [BrowserProfile]) -> [String] { p.map { "\(Browser.known(bundleId: $0.browser)?.name ?? $0.browser) \($0.name) (\($0.directory))" } }
+        var out: [String: Any] = ["imported": imported, "kept": list(r.kept), "dropped": list(r.dropped), "renamed": list(r.renamed)]
+        if !r.kept.isEmpty {
+            out["note"] = "Kept, because a rule, modifier keys or the fallback open links in them, though the browser no longer lists them: "
+                + "\(list(r.kept).joined(separator: ", ")). Point those elsewhere, then remove the profile."
+        }
+        return out
     }
 
     /// Why no browser's profiles could be read, from what each read ran into.
@@ -678,7 +742,7 @@ public enum Agent {
     // MARK: Test
 
     private static func test(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
-        guard let link = try string(input, "link"), !link.isEmpty else { throw fail("Missing link.") }
+        guard try string(input, "link")?.isEmpty == false, let link = input["link"] as? String else { throw fail("Missing link.") }
         let held = try modifierKeys(input, "keys") ?? []
         let c = try store(env).load()
         var script: ConfigScript?
@@ -695,7 +759,7 @@ public enum Agent {
         let router = Router(rules: c.rules, modifierRules: c.modifierRules ?? [], script: script, catalog: try catalog(env, c),
                             fallback: effectiveFallback(c.fallback, installed: env.installed),
                             installed: Set(env.installed.map(\.bundleId)))
-        let d = router.decide(link, modifiers: held)
+        let (d, asks) = AskWhere.decide(link, held: held, keys: env.askWhereKeys, router: router)
         var result: [String: Any]
         switch d.action {
         case .refuse: result = ["opens": false, "reason": d.reason]
@@ -703,6 +767,7 @@ public enum Agent {
             result = ["opens": true, "browser": p.browser, "browserName": Browser.known(bundleId: p.browser)?.name ?? p.browser,
                       "profile": p.directory, "profileName": p.name, "link": arg, "reason": d.reason]
         }
+        result["asks"] = asks
         if let configError {
             result["configError"] = configError
             result["note"] = "config.ts didn't load, so this result skips it. The app keeps using the last config.ts that loaded, so it may route this link differently."

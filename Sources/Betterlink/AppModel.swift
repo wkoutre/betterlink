@@ -194,7 +194,7 @@ final class AppModel: ObservableObject {
         if AskWhere.asks(held: modifiers, keys: askWhereKeys) {
             // Where it would have gone without the keys is the first choice.
             let routed = router.decide(raw, opener: opener)
-            if case .open(let profile, let argument) = routed.action, ["http://", "https://"].contains(where: argument.lowercased().hasPrefix) {
+            if case .open(let profile, let argument) = routed.action, AskWhere.offers(routed) {
                 ask(raw, opener, modifiers, routed: routed, profile: profile, argument: argument)
                 return
             }
@@ -271,7 +271,9 @@ final class AppModel: ObservableObject {
     }
 
     /// What would happen to a link, without opening it (the link tester).
-    func preview(_ raw: String, modifiers: ModifierKeys = []) -> Decision { router.decide(raw, opener: nil, modifiers: modifiers) }
+    func preview(_ raw: String, modifiers: ModifierKeys = []) -> Decision {
+        AskWhere.decide(raw, held: modifiers, keys: askWhereKeys, router: router).decision
+    }
 
     /// - Parameter ifSwitchFails: for a Dia link, the plan that opens it in
     ///   the fallback profile when Dia can't show the link's space
@@ -498,7 +500,8 @@ final class AppModel: ObservableObject {
     func saveProfiles(_ new: [BrowserProfile], from base: [BrowserProfile]) {
         let real = new.filter { !$0.directory.isEmpty }
         save(note: "Profiles saved.") {
-            $0.profiles = ListMerge.merge(base: base.filter { !$0.directory.isEmpty }, mine: real, theirs: $0.profiles ?? [])
+            let base = base.filter { !$0.directory.isEmpty }
+            $0.profiles = ListMerge.merge(base: base, mine: BrowserProfile.markingEdits(real, since: base), theirs: $0.profiles ?? [])
         }
     }
 
@@ -549,9 +552,8 @@ final class AppModel: ObservableObject {
                 let live = ProfileCatalog.load(browsers: [b]).profiles
                 guard !live.isEmpty else { continue }   // unreadable: keep the saved ones, try again next time
                 seen[file.path] = date
-                // A Firefox family may share one profiles.ini; keep each browser's own entries.
-                let others = merged.filter { $0.browser != b.bundleId }
-                let next = others + live
+                // Names and colors chosen in betterlink stay.
+                let next = BrowserProfile.refresh(merged, with: live).profiles
                 refreshed[b.bundleId] = live
                 if Set(next) != Set(merged) { merged = next; changed = true }
             }
@@ -560,12 +562,20 @@ final class AppModel: ObservableObject {
             // Only remember a file's version once it is saved, so a refused
             // save (rules.json doesn't load) is retried on the next check.
             guard rulesError == nil else { return }
+            // Profiles the browser no longer lists that links were sent to. They
+            // go: a browser asked to open a deleted profile makes an empty one.
+            var gone: [BrowserProfile] = []
             save(note: "Profiles updated from the browsers.") { contents in
-                var list = contents.profiles ?? []
-                for (bundleId, live) in refreshed { list = list.filter { $0.browser != bundleId } + live }
-                contents.profiles = list
+                for live in refreshed.values {
+                    let r = BrowserProfile.refresh(contents.profiles ?? [], with: live)
+                    contents.profiles = r.profiles
+                    gone += r.dropped.filter { contents.uses($0.ref) }
+                }
             }
             guard rulesError == nil else { return }
+            for p in gone {
+                note("\(browserName(p.browser)) no longer has the profile \(p.name), so the rules for it are passed over. Choose another profile for them.")
+            }
         }
         profileFileDates.merge(seen) { $1 }
     }

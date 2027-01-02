@@ -48,6 +48,7 @@ struct KeysEditor: View {
     var body: some View {
         let elsewhere = elsewhere
         let problems = ModifierRule.problems(in: rules) { !elsewhere.contains($0.id) }
+            .merging(AskWhere.clashes(in: rules, since: initial, keys: model.askWhereKeys)) { a, _ in a }
         let shown = rules.filter { !elsewhere.contains($0.id) }
         VStack(alignment: .leading, spacing: DS.Space.space4) {
             VStack(alignment: .leading, spacing: 4) {
@@ -109,7 +110,7 @@ struct KeysEditor: View {
     /// A new row starts as ⌃⌘, or the first combination not yet used.
     private func add() {
         let target = model.catalog.profiles.first(where: { !$0.directory.isEmpty })?.ref ?? model.fallback
-        let used = Set(rules.filter { !elsewhere.contains($0.id) }.map(\.keys))
+        let used = Set(rules.filter { !elsewhere.contains($0.id) }.map(\.keys)).union([model.askWhereKeys])
         let candidates: [ModifierKeys] = [[.control, .command], [.option, .command], [.control, .option],
                                           [.control, .option, .command], [.shift, .command]]
         let keys = candidates.first { !used.contains($0) } ?? []

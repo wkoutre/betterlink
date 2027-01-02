@@ -195,7 +195,7 @@ const profiles = Cli.create('profiles', { description: 'Browser profiles that ru
     run: (c) => core('profiles.add', c.options),
   })
   .command('update', {
-    description: 'Rename or recolour a profile',
+    description: 'Rename or recolour a profile. The name and color stay when the browser is read again',
     options: z.object({
       browser: z.string(),
       directory: z.string(),
@@ -210,7 +210,7 @@ const profiles = Cli.create('profiles', { description: 'Browser profiles that ru
     run: (c) => core('profiles.remove', c.options),
   })
   .command('import', {
-    description: "Read every installed browser's profile list (needs access to other apps' data; a terminal usually has it)",
+    description: "Read every installed browser's profile list, keeping names and colors chosen in betterlink, and profiles links are sent to (needs access to other apps' data; a terminal usually has it)",
     run: () => core('profiles.import'),
   })
 
@@ -1070,7 +1070,7 @@ export const cli = Cli.create('betterlink', {
 })
   .command('status', { description: 'Settings folder, rule and profile counts, fallback, installed browsers', run: () => core('status') })
   .command('test', {
-    description: 'Show where a link would open, and why, without opening it',
+    description: 'Show where a link would open, and why, without opening it (asks: true when the held keys would show Ask Where instead)',
     args: z.object({ link: z.string().describe('The link to test') }),
     options: z.object({ keys: keyNames.optional().describe('Pretend these modifier keys are held, e.g. control,command') }),
     run: (c) => core('test', { link: c.args.link, keys: c.options.keys }),

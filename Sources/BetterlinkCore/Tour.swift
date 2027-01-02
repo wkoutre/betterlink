@@ -401,12 +401,14 @@ public enum TourAgent {
             let step = input["step"] as? String, topic = input["topic"] as? String
             if step != nil && topic != nil { return .failure(Refusal(message: "Give step or topic, not both.")) }
             if let step {
+                guard !step.isEmpty else { return .failure(Refusal(message: "step is empty. Steps: \(stepIds).")) }
                 guard let s = topics.flatMap(\.steps).first(where: { $0.id == step }) else {
                     return .failure(Refusal(message: "No step \(step). Steps: \(stepIds)."))
                 }
                 return .success([s])
             }
             if let topic {
+                guard !topic.isEmpty else { return .failure(Refusal(message: "topic is empty. Topics: \(topicIds).")) }
                 guard let t = topics.first(where: { $0.id == topic }) else {
                     return .failure(Refusal(message: "No topic \(topic). Topics: \(topicIds)."))
                 }

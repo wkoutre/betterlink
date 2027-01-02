@@ -97,7 +97,8 @@ enum AgentCommand {
         }
         let response = Agent.run(command, input: input, env: AgentEnvironment(folder: folder, installed: installed, compiler: compiler,
                                                                             symbolExists: { SymbolCheck.exists($0) },
-                                                                            defaultApps: DefaultAppsMac()))
+                                                                            defaultApps: DefaultAppsMac(),
+                                                                            askWhereKeys: AskWhere.keys(in: MenuBarIcon.defaults())))
         let out = response.json()
         if changes(command) && response.ok { notifyApp() }
         return emit(out)

@@ -49,6 +49,24 @@ public struct ModifierKeys: OptionSet, Hashable, Sendable {
     }
 }
 
+extension ModifierKeys {
+    /// Keys as commands take them: "control,command", "ctrl+cmd", "⌃⌘", or a
+    /// list of those. Nil when any name is unknown.
+    public init?(parsing value: Any) {
+        let parts: [String]
+        switch value {
+        case let list as [String]: parts = list
+        case let s as String: parts = [s]
+        default: return nil
+        }
+        // Names split on , + - and spaces; symbols may also run together ("⌃⌘").
+        let symbols: Set<Character> = ["⌃", "⌥", "⇧", "⌘"]
+        self.init(names: parts.flatMap { $0.split(whereSeparator: { ",+- ".contains($0) }) }.flatMap { part -> [String] in
+            part.allSatisfy { symbols.contains($0) } ? part.map { String($0) } : [String(part)]
+        })
+    }
+}
+
 extension ModifierKeys: Codable {
     public init(from decoder: Decoder) throws {
         let names = try decoder.singleValueContainer().decode([String].self)
@@ -110,5 +128,14 @@ public struct ModifierRule: Codable, Equatable, Identifiable, Sendable {
             }
         }
         return out
+    }
+
+    /// Why the rule at `i`, just written, can't be: its own problem, or
+    /// another rule anywhere in the list with its keys, which the message names.
+    public static func problem(at i: Int, in rules: [ModifierRule], applies: (ModifierRule) -> Bool) -> String? {
+        let r = rules[i]
+        if let p = r.problem { return p }
+        guard applies(r), let j = rules.indices.first(where: { $0 != i && rules[$0].keys == r.keys && applies(rules[$0]) }) else { return nil }
+        return "\(r.keys.symbols) is already used by rule \(j + 1)."
     }
 }
