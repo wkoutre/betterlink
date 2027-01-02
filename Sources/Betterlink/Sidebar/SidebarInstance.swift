@@ -891,7 +891,7 @@ final class SidebarInstance: ObservableObject {
         width = chosenWidth
         let side = sidebar.side
         let browser = SidebarGeometry.opened(frame, width: CGFloat(width), side: side)
-        awaitsBrowser = false
+        if awaitsBrowser { awaitsBrowser = false; sidebar.updatePickedKeys() }
         let o = Opening(frame: frame, asked: browser, ends: cap, pressed: slide)
         opening = o
         paired = true
@@ -1056,6 +1056,7 @@ final class SidebarInstance: ObservableObject {
         DragTrace.log("open: window \(window.number) not answered within \(WindowSteps.cap) s: waits for its browser")
         opening = nil
         awaitsBrowser = true
+        sidebar.updatePickedKeys()
         closePanelNow()
         unpair()
         restoring = o.frame
