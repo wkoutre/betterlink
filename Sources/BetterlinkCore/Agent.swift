@@ -195,12 +195,12 @@ public enum Agent {
         guard let profile, !profile.isEmpty else { throw fail("Missing profile: give a profile name or folder, and optionally a browser.") }
         var candidates = cat.profiles
         if let b, !b.isEmpty {
-            guard let br = browser(named: b) else { throw fail("Unknown browser \"\(b)\". See browsers.list.") }
+            guard let br = browser(named: b) else { throw fail("Unknown browser \"\(b)\". See browsers list.") }
             candidates = candidates.filter { $0.browser == br.bundleId }
         }
         let matches = candidates.filter { $0.name == profile || ($0.directory == profile && !profile.isEmpty) }
         if matches.count == 1 { return matches[0] }
-        if matches.isEmpty { throw fail("No profile \"\(profile)\"\(b.map { " in \($0)" } ?? ""). See profiles.list.") }
+        if matches.isEmpty { throw fail("No profile \"\(profile)\"\(b.map { " in \($0)" } ?? ""). See profiles list.") }
         // Browsers let two profiles share a name; the folder tells them apart.
         if Set(matches.map(\.browser)).count == 1 {
             let folders = matches.map { "\"\($0.directory)\"" }.joined(separator: ", ")
@@ -336,7 +336,7 @@ public enum Agent {
 
     private static func ruleIndex(_ input: [String: Any], _ c: RuleStore.Contents) throws -> Int {
         guard let id = try string(input, "id"), let i = c.rules.firstIndex(where: { $0.id.uuidString.caseInsensitiveCompare(id) == .orderedSame })
-        else { throw fail("No rule with id \"\(try string(input, "id") ?? "")\". See rules.list.") }
+        else { throw fail("No rule with id \"\(try string(input, "id") ?? "")\". See rules list.") }
         return i
     }
 
@@ -444,7 +444,7 @@ public enum Agent {
     private static func keyRuleIndex(_ input: [String: Any], _ c: RuleStore.Contents) throws -> Int {
         guard let id = try string(input, "id"),
               let i = (c.modifierRules ?? []).firstIndex(where: { $0.id.uuidString.caseInsensitiveCompare(id) == .orderedSame })
-        else { throw fail("No modifier key rule with id \"\(try string(input, "id") ?? "")\". See keys.list.") }
+        else { throw fail("No modifier key rule with id \"\(try string(input, "id") ?? "")\". See keys list.") }
         return i
     }
 
@@ -549,7 +549,7 @@ public enum Agent {
     }
 
     private static func profilesAdd(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
-        guard let bs = try string(input, "browser"), let b = browser(named: bs) else { throw fail("Missing or unknown browser. See browsers.list.") }
+        guard let bs = try string(input, "browser"), let b = browser(named: bs) else { throw fail("Missing or unknown browser. See browsers list.") }
         let p = BrowserProfile(browser: b.bundleId, directory: try string(input, "directory") ?? "",
                                name: try string(input, "name") ?? "", color: try color(try string(input, "color")))
         try store(env).update { c in
@@ -564,7 +564,7 @@ public enum Agent {
         guard let bs = try string(input, "browser"), let b = browser(named: bs) else { throw fail("Missing or unknown browser.") }
         let dir = try string(input, "directory") ?? ""
         guard let i = (c.profiles ?? []).firstIndex(where: { $0.browser == b.bundleId && $0.directory == dir })
-        else { throw fail("No \(b.name) profile with folder \"\(dir)\". See profiles.list.") }
+        else { throw fail("No \(b.name) profile with folder \"\(dir)\". See profiles list.") }
         return i
     }
 

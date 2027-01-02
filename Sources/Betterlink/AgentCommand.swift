@@ -213,7 +213,7 @@ enum AgentCommand {
                 return AgentResponseJSON.failure("Give automatic and install as true or false.")
             }
             if automatic == nil && install == nil {
-                return AgentResponseJSON.failure("Give automatic (true or false), install (true or false), or both.")
+                return AgentResponseJSON.failure("Nothing to change: give automatic (on or off), install (on or off), or both.")
             }
             let d = UpdateChecks.defaults()
             if let automatic { UpdateChecks.setAutomatic(automatic, in: d) }
@@ -242,7 +242,7 @@ enum AgentCommand {
         case "toast.set":
             let shown = input["shown"]
             let position = input["position"]
-            if shown == nil && position == nil { return AgentResponseJSON.failure("Give shown (true or false), position (top or bottom), or both.") }
+            if shown == nil && position == nil { return AgentResponseJSON.failure("Nothing to change: give shown (on or off), position (top or bottom), or both.") }
             var newShown: Bool?
             if let shown {
                 guard let n = shown as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else {
@@ -267,7 +267,7 @@ enum AgentCommand {
             return AgentResponseJSON.success(askWhere(AskWhere.keys(in: MenuBarIcon.defaults())))
         case "ask.set":
             guard let names = input["keys"] as? [String], let keys = ModifierKeys(names: names) else {
-                return AgentResponseJSON.failure("Give keys: a list of control, option, shift and command (two or more), or [] to turn it off.")
+                return AgentResponseJSON.failure("Give keys: a list of control, option, shift and command (two or more), or off to turn it off.")
             }
             let mods = (try? RuleStore(folder: SettingsFolder.resolve()).load().modifierRules ?? []) ?? []
             if let problem = AskWhere.problem(keys, modifierRules: mods) { return AgentResponseJSON.failure(problem) }

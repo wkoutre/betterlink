@@ -229,8 +229,12 @@ const config = Cli.create('config', { description: 'config.ts: optional TypeScri
   .command('path', { description: "Show config.ts's path", run: () => core('config.path') })
   .command('init', { description: 'Create a starter config.ts (never overwrites)', run: () => core('config.init') })
   .command('check', {
-    description: 'Type-check config.ts exactly as betterlink does and list the errors',
-    run: () => core('config.check'),
+    description: 'Type-check config.ts exactly as betterlink does and list the errors; exits with 1 when there are any',
+    run: () => {
+      const found = core('config.check')
+      if ((found as { errors?: unknown[] }).errors?.length) process.exitCode = 1
+      return found
+    },
   })
 
 const defaultBrowser = Cli.create('default-browser', { description: 'Whether betterlink is the default browser' })
@@ -1099,6 +1103,43 @@ export const cli = Cli.create('betterlink', {
   .command(changelog)
   .command(license)
   .command(agentSkill)
+
+type Issue = { code?: string; path?: PropertyKey[]; expected?: string; values?: unknown[]; message?: string }
+
+/** What is wrong with one value, in words. */
+function inWords(issue: Issue, data: Record<string, unknown>, label: (key: string) => string): string {
+  const key = String(issue.path?.[0] ?? '')
+  const name = label(key)
+  if (!(key in data)) return `${name} is missing`
+  if (issue.values) return `${name} must be ${issue.values.join(', ').replace(/, (?=[^,]*$)/, ' or ')}, not "${String(data[key])}"`
+  if (issue.code === 'invalid_type' && issue.expected === 'int') return `${name} must be a whole number`
+  if (issue.code === 'invalid_type') return `${name} must be ${issue.expected === 'number' ? 'a number' : issue.expected}`
+  return `${name}: ${issue.message}`
+}
+
+/** Has every command say what is wrong with its words and options
+ *  (`inWords`). Incur puts the checker's message, a JSON list of its issues,
+ *  into its own. */
+function sayProblemsInWords(commands: Map<string, Leaf>) {
+  for (const at of commands.values()) {
+    if (at.commands) sayProblemsInWords(at.commands)
+    for (const [schema, label] of [[at.args, (k: string) => `<${k}>`], [at.options, (k: string) => `--${k}`]] as const) {
+      if (!schema) continue
+      const parse = schema.parse.bind(schema)
+      schema.parse = (data: unknown) => {
+        try {
+          return parse(data)
+        } catch (e) {
+          const issues = (e as { issues?: Issue[] }).issues
+          if (!issues) throw e
+          const given = (data ?? {}) as Record<string, unknown>
+          throw Object.assign(new Error(''), { issues: issues.map((i) => ({ ...i, message: inWords(i, given, label) })) })
+        }
+      }
+    }
+  }
+}
+sayProblemsInWords(Cli.toCommands.get(cli) as unknown as Map<string, Leaf>)
 
 type Leaf = { args?: z.ZodObject<any>; options?: z.ZodObject<any>; commands?: Map<string, Leaf> }
 
