@@ -5,7 +5,9 @@
 # Usage: scripts/firefox-signed.sh        (the release workflow runs it)
 #
 # Mozilla signs each add-on version once: a second upload of the same version
-# is refused. So a signed file is reused, not signed again:
+# is refused. So a signed file is reused, not signed again (and the add-on's
+# files change only with its version: browser-extension/tests/package.test.mjs
+# fails otherwise):
 #   1. already in signed/  -> nothing to do
 #   2. an earlier GitHub Release carries it as an asset -> download it
 #   3. with AMO_JWT_ISSUER and AMO_JWT_SECRET set, ask Mozilla about this
