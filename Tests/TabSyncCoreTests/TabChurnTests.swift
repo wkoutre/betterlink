@@ -252,6 +252,17 @@ final class FakeHost {
         guard client >= 0 else { throw CancellationError() }
     }
 
+    /// The commands the hub sent, once any came or the time is up.
+    func received(within seconds: Double) -> [Command] {
+        var p = pollfd(fd: client, events: Int16(POLLIN), revents: 0)
+        guard poll(&p, 1, Int32(seconds * 1000)) > 0 else { return [] }
+        var buf = [UInt8](repeating: 0, count: 64 * 1024)
+        let n = read(client, &buf, buf.count)
+        guard n > 0 else { return [] }
+        var lines = LineDecoder()
+        return lines.feed(Data(buf[0..<n])).compactMap { try? JSONDecoder().decode(Command.self, from: $0) }
+    }
+
     func send(_ lines: [String]) {
         let data = Data(lines.map { $0 + "\n" }.joined().utf8)
         data.withUnsafeBytes { raw in

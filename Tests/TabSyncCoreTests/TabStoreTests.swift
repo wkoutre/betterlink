@@ -101,6 +101,39 @@ struct TabStoreTests {
         #expect(s.tabs[11]?.windowId == 2)
     }
 
+    /// Merge windows, live in Chromium: the moved tab was active in its old
+    /// window, and the window it lands in keeps the tab it showed.
+    @Test func aMergedWindowKeepsOneActiveTab() {
+        var s = seeded()
+        s.apply(decode(#"{"type":"event","kind":"windowCreated","seq":2,"windowId":2,"focused":false,"incognito":false}"#))
+        s.apply(decode(#"{"type":"event","kind":"tabCreated","seq":3,"tab":\#(tabJSON(20, 2, 0, active: true))}"#))
+        s.apply(decode(#"{"type":"event","kind":"tabDetached","seq":4,"tabId":20,"windowId":2,"fromIndex":0}"#))
+        s.apply(decode(#"{"type":"event","kind":"tabAttached","seq":5,"tabId":20,"windowId":1,"toIndex":2}"#))
+        #expect(s.entry(1)?.tabs.filter(\.active).map(\.id) == [10])
+        // Dragged out into a window of its own, it is still the one showing.
+        s.apply(decode(#"{"type":"event","kind":"tabDetached","seq":6,"tabId":10,"windowId":1,"fromIndex":0}"#))
+        s.apply(decode(#"{"type":"event","kind":"tabAttached","seq":7,"tabId":10,"windowId":3,"toIndex":0}"#))
+        #expect(s.entry(3)?.tabs.filter(\.active).map(\.id) == [10])
+    }
+
+    /// An update made while the tab was between windows, or one that took over
+    /// another tab's place, names a window the tab isn't listed in.
+    @Test func aTabsWindowIsTheOneItIsListedIn() {
+        var s = seeded()
+        s.apply(decode(#"{"type":"event","kind":"tabUpdated","seq":2,"changes":["title"],"tab":\#(tabJSON(11, -1, 1))}"#))
+        #expect(s.tabs[11]?.windowId == 1)
+        s.apply(decode(#"{"type":"event","kind":"tabReplaced","seq":3,"tabId":30,"removedTabId":11}"#))
+        s.apply(decode(#"{"type":"event","kind":"tabReplaced","seq":4,"tabId":31,"removedTabId":30,"tab":\#(tabJSON(31, -1, 1))}"#))
+        #expect(ids(s) == [10, 31])
+        #expect(s.tabs[31]?.windowId == 1)
+    }
+
+    @Test func anUpdateThatShowsATabLeavesOneActive() {
+        var s = seeded()
+        s.apply(decode(#"{"type":"event","kind":"tabUpdated","seq":2,"changes":["status"],"tab":\#(tabJSON(11, 1, 1, active: true))}"#))
+        #expect(s.entry(1)?.tabs.filter(\.active).map(\.id) == [11])
+    }
+
     @Test func updatedKeepsPosition() {
         var s = seeded()
         s.apply(decode(#"{"type":"event","kind":"tabUpdated","seq":2,"tab":{"id":10,"windowId":1,"index":0,"title":"A2","url":"https://a2/","favIconUrl":"","active":true,"pinned":false,"audible":false,"status":"complete"},"changes":["title"]}"#))

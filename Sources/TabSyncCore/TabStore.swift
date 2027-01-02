@@ -206,7 +206,7 @@ public struct TabStore: Equatable, Sendable {
             tabs[id]?.favIconUrl = icon
         case "tabUpdated":
             guard var t = m.tab else { return }
-            let known = tabs[t.id] != nil
+            let known = tabs[t.id]
             // Keep the inline icon we already have until a new one arrives. A
             // page that swaps its icon at the same address names only the new
             // icon's address here; the picture follows as a tabFavicon.
@@ -215,8 +215,12 @@ public struct TabStore: Equatable, Sendable {
                 let pictureToCome = old.url == t.url && !t.favIconUrl.isEmpty && !t.favIconUrl.hasPrefix("data:")
                 if !swapped || pictureToCome { t.favIconUrl = old.favIconUrl }
             }
+            // The window is the one it is listed in: an update made while the
+            // tab was between windows names another, or none (-1).
+            if let known { t.windowId = known.windowId }
             tabs[t.id] = t
-            if !known { insert(t.id, window: t.windowId, at: t.index) }
+            if known == nil { insert(t.id, window: t.windowId, at: t.index) }
+            if t.active { setActive(t.id, window: t.windowId) }
         case "tabRemoved":
             guard let id = m.tabId else { return }
             unlink(id, window: m.windowId)
@@ -232,16 +236,22 @@ public struct TabStore: Equatable, Sendable {
             unlink(id, window: m.windowId)
         case "tabAttached":
             guard let id = m.tabId, let wid = m.windowId else { return }
+            // It was showing in the window it left. The one it joins keeps
+            // the tab it shows, until the browser says that changed
+            // (Merge windows left several marked as showing).
+            if windows[wid]?.tabIds.contains(where: { $0 != id && tabs[$0]?.active == true }) == true { tabs[id]?.active = false }
             insert(id, window: wid, at: m.toIndex ?? Int.max)
         case "tabReplaced":
             guard let added = m.tabId, let removed = m.removedTabId else { return }
+            var listedIn: Int?
             for (wid, w) in windows {
-                if let i = w.tabIds.firstIndex(of: removed) { windows[wid]!.tabIds[i] = added }
+                if let i = w.tabIds.firstIndex(of: removed) { windows[wid]!.tabIds[i] = added; listedIn = wid }
             }
             // A snapshot that already shows the new tab keeps it when the
             // event carries none.
             var t = m.tab ?? tabs[removed] ?? tabs[added] ?? Tab(id: added, windowId: -1)
             t.id = added
+            if let listedIn { t.windowId = listedIn }
             tabs[removed] = nil
             tabs[added] = t
             if let at = places.removeValue(forKey: removed) { places[added] = at }
