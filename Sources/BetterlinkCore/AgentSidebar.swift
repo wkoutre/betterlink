@@ -619,7 +619,8 @@ extension Agent {
                 "replaced": replacing && !before.isEmpty,
                 "suggested": suggested.map { ["sidebarProfile": $0.profile.uuidString, "browser": $0.ref.browser, "browserProfile": $0.ref.directory] },
                 "linked": linking && !suggested.isEmpty,
-                "todayTabs": notes.today, "splitViews": notes.splitViews, "skipped": notes.skipped,
+                "todayTabs": notes.today, "splitViews": notes.splitViews, "skipped": notes.skipped, "overLimit": notes.overLimit,
+                "note": notes.pastLimit ?? NSNull(),
             ])
         }
         func bookmarks(_ data: Data, from url: URL, named name: String) throws -> AgentResponse {
@@ -629,7 +630,11 @@ extension Agent {
             else { throw fail("\(url.lastPathComponent) isn't a bookmarks file this can read.") }
             guard !imported.isEmpty else { throw fail("No bookmarks in \(url.lastPathComponent).") }
             let r = try edit(input, env) { lib, pid in lib.update(pid) { $0.add(imported, inFolder: name) } }
-            return .success(["links": imported.linkCount, "folder": name, "profile": r.data ?? NSNull()])
+            var out: [String: Any] = ["links": imported.linkCount, "folder": name, "profile": r.data ?? NSNull(),
+                                      "skipped": imported.notes.skipped, "overLimit": imported.notes.overLimit]
+            let left = [imported.notes.notWeb, imported.notes.pastLimit].compactMap { $0 }
+            if !left.isEmpty { out["note"] = left.joined(separator: " ") }
+            return .success(out)
         }
         switch try nonEmpty(input, "from")?.lowercased() {
         case "arc":

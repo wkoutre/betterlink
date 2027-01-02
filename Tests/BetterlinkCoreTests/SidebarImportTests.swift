@@ -367,4 +367,42 @@ struct SidebarImportTests {
         #expect(lib.addProfiles([ImportedSidebar(name: "Empty")]).isEmpty)
         #expect(lib.profiles.count == 3)
     }
+
+    @Test func whatABookmarksImportLeavesOutIsCounted() throws {
+        let json = #"{"roots":{"bookmark_bar":{"children":[{"type":"url","name":"a","url":"https://a.example"},{"type":"url","name":"js","url":"javascript:1"},{"type":"folder","name":"F","children":[{"type":"url","name":"x","url":"chrome://x"}]}]}}}"#
+        #expect(try SidebarImport.chromiumBookmarks(Data(json.utf8)).notes == ImportNotes(skipped: 2))
+        #expect(SidebarImport.bookmarksHTML("<DL><DT><A HREF=\"place:x\">P</A><DT><A HREF=\"https://a.example\">A</A></DL>").notes == ImportNotes(skipped: 1))
+        let over = SidebarImport.bookmarksHTML("<DL>" + (0..<(SidebarImport.limit + 3)).map { "<DT><A HREF=\"https://e.example/\($0)\">x</A>" }.joined() + "</DL>")
+        #expect(over.linkCount == SidebarImport.limit && over.notes == ImportNotes(overLimit: 3))
+    }
+
+    /// Links in folders nested too deep come over, in the deepest folder kept.
+    @Test func deeplyNestedFoldersKeepTheirLinks() throws {
+        func node(_ depth: Int) -> String {
+            let link = #"{"type":"url","name":"l\#(depth)","url":"https://e.example/\#(depth)"}"#
+            return depth == 60 ? link : link + #",{"type":"folder","name":"f\#(depth)","children":[\#(node(depth + 1))]}"#
+        }
+        let json = #"{"roots":{"bookmark_bar":{"children":[\#(node(0))]}}}"#
+        let chromium = try SidebarImport.chromiumBookmarks(Data(json.utf8))
+        #expect(chromium.linkCount == 61)
+        func html(_ depth: Int) -> String {
+            "<DT><A HREF=\"https://e.example/\(depth)\">l\(depth)</A>" + (depth == 60 ? "" : "<DT><H3>f\(depth)</H3><DL>" + html(depth + 1) + "</DL>")
+        }
+        let page = SidebarImport.bookmarksHTML("<DL>" + html(0) + "<DT><A HREF=\"https://last.example\">last</A></DL>")
+        #expect(page.linkCount == 62)
+        for imported in [chromium, page] {
+            func depth(_ items: [SidebarItem]) -> Int {
+                1 + (items.compactMap { item -> Int? in if case .folder(let f) = item { return depth(f.items) }; return nil }.max() ?? 0)
+            }
+            #expect(depth(imported.items) <= 34)
+        }
+        #expect(page.items.last.map { if case .link(let l) = $0 { return l.title == "last" }; return false } == true, "the lists close where they opened")
+    }
+
+    @Test func twoSpacesWhoseNamesDifferOnlyByCaseStayApart() {
+        var lib = SidebarLibrary(profiles: [SidebarProfile(name: "Work", favorites: [SavedLink(title: "a", url: "https://a.example")])])
+        lib.addProfiles([ImportedSidebar(name: "work", items: [.link(SavedLink(title: "b", url: "https://b.example"))]),
+                         ImportedSidebar(name: " WORK ", items: [.link(SavedLink(title: "c", url: "https://c.example"))])])
+        #expect(lib.profiles.map(\.name) == ["Work", "work 2", "WORK 3"])
+    }
 }
