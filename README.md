@@ -292,6 +292,7 @@ For screenshots and manual checks, these environment variables change how better
 | Variable | Effect |
 |---|---|
 | `BETTERLINK_HOME` | Settings folder to use instead of the standard one. Use a temporary folder so tests never touch your real rules. This Mac's own settings (the sidebar, Sync, the toast, the text size) are separate for each such folder too. |
+| `BETTERLINK_TABS_SOCKET_DIR` | Folder the sidebar and the browsers' Tabs extensions meet in, instead of the standard one (under `BETTERLINK_HOME`, `tabs-sockets` in there, or a short folder in `/tmp` when that path is too long for a socket). Start the browser under test with the same variables as betterlink, or the two don't meet. |
 | `BETTERLINK_TABS_EXTENSION_DIR` | Folder betterlink keeps the Tabs extension in, instead of the standard one (under `BETTERLINK_HOME`, `tabs-extension` in there). |
 | `BETTERLINK_APPEARANCE` | `light` or `dark`, regardless of the system setting. |
 | `BETTERLINK_PAGE` | Page to open: `rules`, `profiles`, `permissions`, `config`, `general`, `log` (while it is shown), `about`. |

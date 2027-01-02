@@ -97,7 +97,7 @@ e2e/                         full pipe test
 
 ## Try it
 
-1. Build and run betterlink (CONTRIBUTING.md: use a `BETTERLINK_HOME` temp folder).
+1. Build and run betterlink (CONTRIBUTING.md: use a `BETTERLINK_HOME` temp folder, and start the browser with the same variable: that is how the two find each other's socket).
 2. Sidebar page › Sidebar › **Show the sidebar**, on. The rest of the page (Browsers, Tabs, Appearance, the keyboard shortcuts and Import) shows only while it is on.
 3. Sidebar page › Browsers › **Set Up** next to the browser. That writes one file, `NativeMessagingHosts/com.wkoutre.betterlink.tabs.json`, in that browser's data folder, pointing at this betterlink's `Contents/Helpers/betterlink-tabhost`. **Uninstall** deletes it.
 
