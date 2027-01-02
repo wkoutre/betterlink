@@ -10,6 +10,8 @@
 //   D2 the browser never answers tabGroups.query: the tabs still arrive
 //   D  the browser never answers the extension's request for its tabs
 //   L  a page changes its icon and keeps its address (an unread badge)
+//   N  several apps connect at once while tabs open and close
+//   O  one window's tabs are merged into another
 //
 // D is how Nick's Dia "UTILITY" profile left its sidebar blank (Dec 17):
 // the copy said hello and nothing else. It must say which call the browser
@@ -104,6 +106,36 @@ test("acceptance: first run, a second profile, a late start and a browser that n
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(iconOf(app.states.at(-1)), drawn, "L: the browser's saved icon never replaces it");
   await mail.close();
+
+  // O: every tab of one window goes into another (the Command Bar's Merge
+  // Windows): each window still shows one tab in front, the browser's.
+  await second.worker.evaluate(async () => {
+    const [into] = await chrome.windows.getAll({ populate: true });
+    const from = await chrome.windows.create({ url: ["about:blank?1", "about:blank?2"] });
+    await new Promise((r) => setTimeout(r, 300));
+    await chrome.tabs.move(from.tabs.map((t) => t.id), { windowId: into.id, index: -1 });
+  });
+  const shown = (windows) => JSON.stringify(windows.toSorted((x, y) => x.id - y.id).map((w) => [w.id, w.tabs.map((t) => [t.id, t.active])]));
+  const inApp = (app) => shown(app.states.at(-1)?.sessions.find((x) => x.instance === b)?.windows ?? []);
+  const inBrowser = async () => shown(await second.worker.evaluate(() => chrome.windows.getAll({ populate: true })));
+  await poll(async () => inApp(app) === await inBrowser(),
+    "O: after a merge the app's tabs, and the one in front, are the browser's", 10000);
+
+  // N: several apps connect at once while tabs open and close: each asks for
+  // the list, and none of them misses a tab.
+  const crowd = [1, 2, 3].map(() => startApp(sockets));
+  t.after(() => crowd.forEach((c) => c.app.kill()));
+  await second.worker.evaluate(async () => {
+    for (let i = 0; i < 12; i++) {
+      const t = await chrome.tabs.create({ url: "about:blank?n" + i, active: i % 3 === 0, index: 0 });
+      if (i % 2) await chrome.tabs.remove(t.id);
+    }
+  });
+  const now = await inBrowser();
+  for (const c of crowd) {
+    await poll(() => inApp(c) === now, "N: every app has the browser's tabs, in its order", 10000);
+    c.app.kill();
+  }
 
   // C: betterlink starts after the browser: every copy's hello and tabs.
   const late = startApp(sockets);

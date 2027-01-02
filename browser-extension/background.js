@@ -77,7 +77,7 @@ function connect() {
   let greeted = false;
   p.onMessage.addListener((msg) => {
     reconnect.succeeded(); // the host is really there (it greets on start), so reset the backoff
-    // Every window and icon is read only now: with no host to start, each
+    // Every window and icon is read only now: with no host there, each
     // try would read them all for no one.
     if (!greeted) { greeted = true; bridge.snapshot(); }
     bridge.handle(msg);
