@@ -900,7 +900,7 @@ final class AppModel: ObservableObject {
         - Run `betterlink --llms` to see every command, and add `--help` to any command for its options.
         - Start with `betterlink status`, `betterlink profiles list` and `betterlink rules list` to see my setup.
         - Ask me which sites should open in which browser and profile. Then add rules with `betterlink rules add` and check each one with `betterlink test <link>`.
-        - To open a link in a profile by holding keys while clicking it (such as ⌃⌘ for Work), use `betterlink keys add` and check with `betterlink test <link> --keys control,command`.
+        - To open a link in a profile by holding keys while clicking it (such as ⌥⌘ for Work), use `betterlink keys add` and check with `betterlink test <link> --keys option,command`.
         - For anything Link Rules can't express, write TypeScript in config.ts (`betterlink config path`) and run `betterlink config check` after every edit.
         - Changes show up in betterlink right away. Don't change my default browser or Open at login unless I ask.
         """

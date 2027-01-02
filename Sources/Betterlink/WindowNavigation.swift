@@ -52,6 +52,12 @@ final class WindowNavigator: ObservableObject {
         update { $0.removeAll(where: { $0.page == .rules && gone($0.rules) }, fallback: WindowPlace(.rules)) }
     }
 
+    /// A page that isn't shown any more (the Log, turned off in General) drops
+    /// out of history; a window on it goes to `fallback`.
+    func removePage(_ gone: RootView.Page, fallback: RootView.Page) {
+        update { $0.removeAll(where: { $0.page == gone }, fallback: WindowPlace(fallback)) }
+    }
+
     private func update(_ change: (inout NavHistory<WindowPlace>) -> Void) {
         var h = history
         change(&h)

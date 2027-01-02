@@ -1,7 +1,7 @@
 # betterlink
 
 A native macOS link router. Set it as your default browser, and it opens each link in the right browser and profile:
-- Modifier keys: hold a combination such as ⌃⌘ while you click a link to open it in a chosen profile.
+- Modifier keys: hold a combination such as ⌥⌘ while you click a link to open it in a chosen profile.
 - Link Rules, made in a Dia-style editor, decide where a link opens.
 - An optional `config.ts` in TypeScript runs before those rules.
 - Everything else opens in your fallback profile.
@@ -94,15 +94,16 @@ Rules and profiles are stored in `rules.json` in betterlink's settings folder (`
 
 ## Modifier keys
 
-Hold keys while you click a link to choose its profile for that one click, like Finicky's modifier rules. Set them under **Link Rules › Modifier keys › Edit Keys…**: each row reads "Hold ⌃⌘ to open links in Work".
+Hold keys while you click a link to choose its profile for that one click, like Finicky's modifier rules. Set them under **Link Rules › Modifier keys › Edit Keys…**: each row reads "Hold ⌥⌘ to open links in Work".
 
 - They are checked first, before config.ts and the Link Rules, because holding the keys is a choice made for that click.
-- The keys must match exactly. ⌃⌘ doesn't match ⌃⌥⌘ or a plain ⌘-click (which is how Terminal opens links), so each combination can have its own profile. Caps Lock and fn are ignored.
+- The keys must match exactly. ⌥⌘ doesn't match ⌥⇧⌘ or a plain ⌘-click (which is how Terminal opens links), so each combination can have its own profile. Caps Lock and fn are ignored.
+- Leave ⌃ out. In most apps a Control-click opens a menu instead of the link, so the click never reaches betterlink. Combinations with ⌃ saved before still work where an app hands the link on.
 - They work for any link betterlink would open, including a local file and a link whose host it can't read with certainty: the keys don't depend on the host, so a lookalike host can't fool them. Links betterlink refuses stay refused.
 - betterlink reads the keys as the link arrives, so keep holding them until the browser comes forward. If betterlink isn't running yet, it may start too late to see them; turn on **Open at login** to avoid that.
 - Some apps treat a modified click as their own shortcut and never send the link. Pick a combination the app ignores.
 
-Test a combination in the link tester on the Link Rules page (the **Holding** keys), or with `betterlink test <link> --keys control,command`.
+Test a combination in the link tester on the Link Rules page (the **Holding** keys), or with `betterlink test <link> --keys option,command`.
 
 ### Ask where
 
@@ -247,8 +248,8 @@ betterlink rules profiles                            # the profiles that have ru
 betterlink rules list --profile Work                 # one profile's rules, numbered by their place in the full order
 betterlink rules add --kind domain --pattern example.com --profile Work
 betterlink test https://app.example.com/billing      # where it would open, and why
-betterlink keys add --keys control,command --profile Work   # hold ⌃⌘ to open in Work
-betterlink test https://example.com --keys control,command  # as if ⌃⌘ were held
+betterlink keys add --keys option,command --profile Work   # hold ⌥⌘ to open in Work
+betterlink test https://example.com --keys option,command  # as if ⌥⌘ were held
 betterlink fallback set --browser Brave --profile Personal
 betterlink config check                              # type errors in config.ts, exactly as the app sees them
 betterlink --llms                                    # the full command list, for agents
@@ -293,7 +294,7 @@ For screenshots and manual checks, these environment variables change how better
 | `BETTERLINK_HOME` | Settings folder to use instead of the standard one. Use a temporary folder so tests never touch your real rules. This Mac's own settings (the sidebar, Sync, the toast, the text size) are separate for each such folder too. |
 | `BETTERLINK_TABS_EXTENSION_DIR` | Folder betterlink keeps the Tabs extension in, instead of the standard one (under `BETTERLINK_HOME`, `tabs-extension` in there). |
 | `BETTERLINK_APPEARANCE` | `light` or `dark`, regardless of the system setting. |
-| `BETTERLINK_PAGE` | Page to open: `rules`, `profiles`, `permissions`, `config`, `general`, `log`, `about`. |
+| `BETTERLINK_PAGE` | Page to open: `rules`, `profiles`, `permissions`, `config`, `general`, `log` (while it is shown), `about`. |
 | `BETTERLINK_SYNC_DEVICE` | Tests only: this copy's sync device id, with its own sync settings, so two copies on one Mac sync like two Macs. |
 | `BETTERLINK_TRACE` | `1` logs sidebar diagnostics to `trace.log` in the settings folder: how far the sidebar trailed each window drag, each show and hide, each word on the focus from macOS and from the extension, each pairing the focus made or lost, how long each read of the window server's list took, and each closed window with what said it was gone. |
 | `BETTERLINK_SHEET` | `rules` or `profiles` opens that editor sheet. |

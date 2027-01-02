@@ -382,7 +382,7 @@ public enum Agent {
         guard let v = input[key], !(v is NSNull) else { return nil }
         let names: [String]
         if let list = v as? [Any] {
-            guard let strings = list as? [String] else { throw fail("\(key) must be key names, such as control,command.") }
+            guard let strings = list as? [String] else { throw fail("\(key) must be key names, such as option,command.") }
             names = strings
         } else if let s = v as? String {
             // Split names on , + - and spaces; symbols may also run together ("⌃⌘").
@@ -392,7 +392,7 @@ public enum Agent {
                     part.allSatisfy { symbols.contains($0) } ? part.map { String($0) } : [String(part)]
                 }
         } else {
-            throw fail("\(key) must be key names, such as control,command.")
+            throw fail("\(key) must be key names, such as option,command.")
         }
         guard let keys = ModifierKeys(names: names) else {
             throw fail("Unknown key in \(key): use control, option, shift and command (or ctrl, alt, cmd).")
@@ -427,7 +427,7 @@ public enum Agent {
     }
 
     private static func keysAdd(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
-        guard let keys = try modifierKeys(input, "keys") else { throw fail("Missing keys, such as control,command.") }
+        guard let keys = try modifierKeys(input, "keys") else { throw fail("Missing keys, such as option,command.") }
         var added: ModifierRule?
         try store(env).update { c in
             let p = try resolveProfile(browser: try string(input, "browser"), profile: try string(input, "profile"), in: try catalog(env, c))

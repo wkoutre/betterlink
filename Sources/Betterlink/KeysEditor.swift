@@ -52,7 +52,7 @@ struct KeysEditor: View {
         VStack(alignment: .leading, spacing: DS.Space.space4) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Modifier Keys").font(DS.TextStyle.title2).tracking(DS.TextStyle.title2Tracking)
-                Text("Hold these keys while you click a link to open it in a profile. They win over config.ts and Link Rules. The keys must match exactly: ⌃⌘ doesn't match ⌃⌥⌘.")
+                Text("Hold these keys while you click a link to open it in a profile. They win over config.ts and Link Rules. The keys must match exactly: ⌥⌘ doesn't match ⌥⇧⌘.")
                     .foregroundStyle(DS.Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -106,13 +106,11 @@ struct KeysEditor: View {
         .font(DS.TextStyle.body)
     }
 
-    /// A new row starts as ⌃⌘, or the first combination not yet used.
+    /// A new row starts as ⌥⌘, or the first combination not yet used.
     private func add() {
         let target = model.catalog.profiles.first(where: { !$0.directory.isEmpty })?.ref ?? model.fallback
         let used = Set(rules.filter { !elsewhere.contains($0.id) }.map(\.keys))
-        let candidates: [ModifierKeys] = [[.control, .command], [.option, .command], [.control, .option],
-                                          [.control, .option, .command], [.shift, .command]]
-        let keys = candidates.first { !used.contains($0) } ?? []
+        let keys = ModifierRule.starter(used: used, ask: model.askWhereKeys)
         rules.append(ModifierRule(keys: keys, browser: target.browser, profile: target.directory))
     }
 }
@@ -139,6 +137,9 @@ private struct KeysRow: View {
             }
             if let problem {
                 Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger).padding(.leading, keysLeading)
+            } else if let note = rule.note {
+                Text(note).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary).padding(.leading, keysLeading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .coordinateSpace(.named(Self.row))
