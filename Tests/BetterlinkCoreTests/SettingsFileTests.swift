@@ -65,7 +65,7 @@ import Testing
         try put(rules, at: f.rulesFile)
         #expect(try RuleStore(folder: f).load().rules.isEmpty)
         let refused = message { try RuleStore(folder: f).update { $0.showLog = true } }
-        #expect(refused.contains("rules.json") && refused.contains("newer betterlink") && refused.contains("Update"), "\(refused)")
+        #expect(refused.contains("rules.json") && refused.contains("newer betterlink") && refused.contains("Check for Updates") && !refused.contains("updates install"), "\(refused)")
         #expect(!message { try RuleStore(folder: f).save(RuleStore.Contents()) }.isEmpty)
         #expect(try String(contentsOf: f.rulesFile, encoding: .utf8) == rules)
 

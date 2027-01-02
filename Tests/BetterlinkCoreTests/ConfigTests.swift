@@ -92,8 +92,8 @@ private func script(_ ts: String) throws -> ConfigScript {
     }
 
     /// A promise chain that never ends runs after route() has returned and is
-    /// stopped too. Nothing is thrown: macOS 27 gives no value, macOS 26 the
-    /// one route() had returned, so either answer is right. Neither hangs.
+    /// stopped too. Nothing is thrown, and what route() returned is its answer
+    /// (macOS 26 and 27.2.1); no value at all would read as "took too long".
     @Test func aPromiseThatNeverEndsIsStopped() throws {
         try #require(ConfigScript.hasTimeLimit)
         let s = try script("export default function route(link: Link): any { const f = (): any => Promise.resolve().then(f); f(); }")

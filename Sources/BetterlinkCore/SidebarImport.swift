@@ -365,7 +365,8 @@ public enum SidebarImport {
     /// An inline `ICON="data:…"` becomes the link's icon.
     public static func bookmarksHTML(_ text: String) -> ImportedSidebar {
         // One pass over the four tags that matter, in document order.
-        let pattern = #"<H3[^>]*>(.*?)</H3>|<A\s([^>]*)>(.*?)</A>|<DL[^>]*>|</DL>"#
+        // A quoted value may hold a ">" (a bookmarklet's `=>`), which doesn't end its tag.
+        let pattern = #"<H3[^>]*>(.*?)</H3>|<A\s((?:"[^"]*"|[^">]+)*+)>(.*?)</A>|<DL[^>]*>|</DL>"#
         guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else {
             return ImportedSidebar(name: "Bookmarks")
         }

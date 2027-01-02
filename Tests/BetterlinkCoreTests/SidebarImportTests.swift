@@ -372,6 +372,11 @@ struct SidebarImportTests {
         let json = #"{"roots":{"bookmark_bar":{"children":[{"type":"url","name":"a","url":"https://a.example"},{"type":"url","name":"js","url":"javascript:1"},{"type":"folder","name":"F","children":[{"type":"url","name":"x","url":"chrome://x"}]}]}}}"#
         #expect(try SidebarImport.chromiumBookmarks(Data(json.utf8)).notes == ImportNotes(skipped: 2))
         #expect(SidebarImport.bookmarksHTML("<DL><DT><A HREF=\"place:x\">P</A><DT><A HREF=\"https://a.example\">A</A></DL>").notes == ImportNotes(skipped: 1))
+        // A ">" inside a link's address doesn't end its tag: a bookmarklet is counted, a page comes over whole.
+        let arrow = SidebarImport.bookmarksHTML(#"<DL><DT><A HREF="javascript:(()=>alert(1))()">J</A><DT><A HREF="https://a.example/?q=a>b" ICON="data:image/png;base64,AA==">A</A></DL>"#)
+        #expect(arrow.notes == ImportNotes(skipped: 1) && arrow.linkCount == 1)
+        guard case .link(let kept)? = arrow.items.first else { Issue.record("no link"); return }
+        #expect(kept.url == "https://a.example/?q=a>b" && kept.icon != nil)
         let over = SidebarImport.bookmarksHTML("<DL>" + (0..<(SidebarImport.limit + 3)).map { "<DT><A HREF=\"https://e.example/\($0)\">x</A>" }.joined() + "</DL>")
         #expect(over.linkCount == SidebarImport.limit && over.notes == ImportNotes(overLimit: 3))
     }

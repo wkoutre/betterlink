@@ -48,7 +48,7 @@ public enum SettingsFile {
     }
 
     private static func newer(_ file: URL) -> ConfigError {
-        .unsafeFile("\(file.lastPathComponent) was written by a newer betterlink, so this one leaves it as it is. Update betterlink on this Mac: betterlink updates install")
+        .unsafeFile("\(file.lastPathComponent) was written by a newer betterlink, so this one leaves it as it is. Update betterlink on this Mac: choose Check for Updates in its menu bar menu.")
     }
 
     private static func reason(_ error: DecodingError) -> String {
