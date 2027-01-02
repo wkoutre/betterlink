@@ -34,6 +34,9 @@ public struct TabStore: Equatable, Sendable {
     private var places: [Int: Int] = [:]
     public private(set) var lastSeq: Int = 0
     public private(set) var hasSnapshot = false
+    /// Tabs the browser sent updates of and didn't list when asked: those of
+    /// a Zen workspace that isn't in front.
+    private var unlisted: Set<Int> = []
     /// Whether the browser has said where a window moved to (a `windowBounds`
     /// event). Dia never does (1.58, read on Nick's laptop: no event when a
     /// window was dragged or resized), so where its windows are is known only
@@ -46,7 +49,8 @@ public struct TabStore: Equatable, Sendable {
     public enum Outcome: Equatable {
         case applied
         case ignored
-        /// A sequence gap (a dropped message): the caller should ask for a snapshot.
+        /// A sequence gap (a dropped message), or a tab the list should have
+        /// and doesn't: the caller should ask for a snapshot.
         case needsSnapshot
     }
 
@@ -55,6 +59,7 @@ public struct TabStore: Equatable, Sendable {
         switch m.type {
         case "snapshot":
             loadSnapshot(m.windows ?? [])
+            unlisted.subtract(tabs.keys)
             groups = Dictionary((m.groups ?? []).map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             lastSeq = m.seq ?? 0
             hasSnapshot = true
@@ -66,8 +71,7 @@ public struct TabStore: Equatable, Sendable {
                 if s != lastSeq + 1 { lastSeq = s; return .needsSnapshot }
                 lastSeq = s
             }
-            applyEvent(m)
-            return .applied
+            return applyEvent(m) ? .applied : .needsSnapshot
         default:
             return .ignored
         }
@@ -194,19 +198,28 @@ public struct TabStore: Equatable, Sendable {
         for id in windows[wid]?.tabIds ?? [] { tabs[id]?.active = (id == tabId) }
     }
 
-    private mutating func applyEvent(_ m: Inbound) {
+    /// False when the event names a tab that should be in the list and isn't.
+    @discardableResult
+    private mutating func applyEvent(_ m: Inbound) -> Bool {
         switch m.kind {
         case "tabCreated":
-            guard let t = m.tab else { return }
+            guard let t = m.tab, t.id >= 0 else { return true }
+            unlisted.remove(t.id)
             tabs[t.id] = t
             insert(t.id, window: t.windowId, at: t.index)
             if t.active { setActive(t.id, window: t.windowId) }
         case "tabFavicon":
-            guard let id = m.tabId, let icon = m.favicon else { return }
+            guard let id = m.tabId, let icon = m.favicon else { return true }
             tabs[id]?.favIconUrl = icon
         case "tabUpdated":
-            guard var t = m.tab else { return }
+            // Firefox gives a tab it doesn't count the id -1 (Zen's empty one).
+            guard var t = m.tab, t.id >= 0 else { return true }
             let known = tabs[t.id]
+            // Every tab comes in a snapshot or with its own event. One that
+            // didn't is in a Zen workspace that isn't in front, or the list is
+            // behind: asked for once, never put in by its index, which counts
+            // that other workspace's tabs.
+            if known == nil, windows[t.windowId]?.tabIds.contains(t.id) != true { return !unlisted.insert(t.id).inserted }
             // Keep the inline icon we already have until a new one arrives. A
             // page that swaps its icon at the same address names only the new
             // icon's address here; the picture follows as a tabFavicon.
@@ -219,30 +232,31 @@ public struct TabStore: Equatable, Sendable {
             // tab was between windows names another, or none (-1).
             if let known { t.windowId = known.windowId }
             tabs[t.id] = t
-            if known == nil { insert(t.id, window: t.windowId, at: t.index) }
             if t.active { setActive(t.id, window: t.windowId) }
         case "tabRemoved":
-            guard let id = m.tabId else { return }
+            guard let id = m.tabId else { return true }
             unlink(id, window: m.windowId)
             tabs[id] = nil
+            unlisted.remove(id)
         case "tabMoved":
-            guard let id = m.tabId, let wid = m.windowId, let to = m.toIndex else { return }
+            guard let id = m.tabId, let wid = m.windowId, let to = m.toIndex else { return true }
             insert(id, window: wid, at: to)
         case "tabActivated":
-            guard let id = m.tabId, let wid = m.windowId else { return }
+            guard let id = m.tabId, let wid = m.windowId else { return true }
             setActive(id, window: wid)
+            return windows[wid]?.tabIds.contains(id) == true
         case "tabDetached":
-            guard let id = m.tabId else { return }
+            guard let id = m.tabId else { return true }
             unlink(id, window: m.windowId)
         case "tabAttached":
-            guard let id = m.tabId, let wid = m.windowId else { return }
+            guard let id = m.tabId, let wid = m.windowId else { return true }
             // It was showing in the window it left. The one it joins keeps
             // the tab it shows, until the browser says that changed
             // (Merge windows left several marked as showing).
             if windows[wid]?.tabIds.contains(where: { $0 != id && tabs[$0]?.active == true }) == true { tabs[id]?.active = false }
             insert(id, window: wid, at: m.toIndex ?? Int.max)
         case "tabReplaced":
-            guard let added = m.tabId, let removed = m.removedTabId else { return }
+            guard let added = m.tabId, let removed = m.removedTabId else { return true }
             var listedIn: Int?
             for (wid, w) in windows {
                 if let i = w.tabIds.firstIndex(of: removed) { windows[wid]!.tabIds[i] = added; listedIn = wid }
@@ -256,33 +270,34 @@ public struct TabStore: Equatable, Sendable {
             tabs[added] = t
             if let at = places.removeValue(forKey: removed) { places[added] = at }
         case "windowCreated":
-            guard let wid = m.windowId else { return }
+            guard let wid = m.windowId else { return true }
             ensureWindow(wid)
             windows[wid]!.incognito = m.incognito ?? false
             windows[wid]!.type = m.windowType
             if let b = WindowBounds(left: m.left, top: m.top, width: m.width, height: m.height) { windows[wid]!.bounds = b }
         case "windowBounds":
             guard let wid = m.windowId, windows[wid] != nil,
-                  let b = WindowBounds(left: m.left, top: m.top, width: m.width, height: m.height) else { return }
+                  let b = WindowBounds(left: m.left, top: m.top, width: m.width, height: m.height) else { return true }
             windows[wid]!.bounds = b
             tellsMoves = true
         case "groupUpdated":
-            guard let g = m.group else { return }
+            guard let g = m.group else { return true }
             groups[g.id] = g
         case "groupRemoved":
-            guard let id = m.groupId else { return }
+            guard let id = m.groupId else { return true }
             groups[id] = nil
         case "windowRemoved":
-            guard let wid = m.windowId else { return }
+            guard let wid = m.windowId else { return true }
             for id in windows[wid]?.tabIds ?? [] { tabs[id] = nil; places[id] = nil }
             groups = groups.filter { $0.value.windowId != wid }
             windows[wid] = nil
             windowOrder.removeAll { $0 == wid }
         case "windowFocused":
-            guard let wid = m.windowId else { return }
+            guard let wid = m.windowId else { return true }
             for k in windows.keys { windows[k]!.focused = (k == wid) }
         default:
             break
         }
+        return true
     }
 }
