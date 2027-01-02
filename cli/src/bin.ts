@@ -143,7 +143,7 @@ const rules = Cli.create('rules', { description: 'Link Rules: the first rule tha
   })
 
 const keyNames = z.string()
-  .describe('Modifier keys, comma separated: control, option, shift, command (or ctrl, alt, cmd). Example: control,command')
+  .describe('Modifier keys, comma separated: control, option, shift, command (or ctrl, alt, cmd). Example: option,command. Leave out control: in most apps a Control-click opens a menu instead of the link')
 
 const keys = Cli.create('keys', {
   description: 'Modifier keys: hold them while clicking a link to open it in a profile. Checked before config.ts and Link Rules; the keys must match exactly',
@@ -1079,7 +1079,7 @@ export const cli = Cli.create('betterlink', {
   .command('test', {
     description: 'Show where a link would open, and why, without opening it (asks: true when the held keys would show Ask Where instead)',
     args: z.object({ link: z.string().describe('The link to test') }),
-    options: z.object({ keys: keyNames.optional().describe('Pretend these modifier keys are held, e.g. control,command') }),
+    options: z.object({ keys: keyNames.optional().describe('Pretend these modifier keys are held, e.g. option,command') }),
     run: (c) => core('test', { link: c.args.link, keys: c.options.keys }),
   })
   .command(rules)

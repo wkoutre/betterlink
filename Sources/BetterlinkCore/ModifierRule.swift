@@ -104,6 +104,27 @@ public struct ModifierRule: Codable, Equatable, Identifiable, Sendable {
         keys.isEmpty ? "Choose at least one key." : nil
     }
 
+    /// What Add Keys offers, in order: each could open a link in every app,
+    /// so none has Control (`note`), and the first is the one betterlink's
+    /// words teach. Two keys at least, since one alone is held for other
+    /// reasons when a link is clicked.
+    public static let starters: [ModifierKeys] = [
+        [.option, .command], [.shift, .command], [.option, .shift], [.option, .shift, .command],
+    ]
+
+    /// The keys a new row starts with: the first starter neither another
+    /// rule nor Ask Where has, or none.
+    public static func starter(used: Set<ModifierKeys>, ask: ModifierKeys) -> ModifierKeys {
+        starters.first { !used.contains($0) && $0 != ask } ?? []
+    }
+
+    /// What to know about keys that are allowed but may not do anything:
+    /// Control, which Ask Where refuses for the same reason. A rule that has
+    /// it is kept, for it still works where an app hands the link on.
+    public var note: String? {
+        keys.contains(.control) ? "In most apps a Control-click opens a menu instead of the link. Keys without ⌃ work everywhere." : nil
+    }
+
     /// Exactly these keys, no more and no fewer: ⌃⌘ doesn't match ⌃⌥⌘, so
     /// each combination can have its own profile, and a plain ⌘-click (how
     /// Terminal opens links) never matches a ⌃⌘ rule.

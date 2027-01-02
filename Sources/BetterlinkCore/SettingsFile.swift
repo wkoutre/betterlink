@@ -126,8 +126,3 @@ public enum SettingsFile {
         return try body()
     }
 }
-
-/// The window shows `localizedDescription`, so it reads what the command does.
-extension ConfigError: LocalizedError {
-    public var errorDescription: String? { description }
-}

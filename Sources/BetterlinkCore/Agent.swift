@@ -418,7 +418,7 @@ public enum Agent {
     /// "control,command", "ctrl+cmd", "⌃⌘", or ["control", "command"].
     private static func modifierKeys(_ input: [String: Any], _ key: String) throws -> ModifierKeys? {
         guard let v = input[key], !(v is NSNull) else { return nil }
-        guard v is String || v is [String] else { throw fail("\(key) must be key names, such as control,command.") }
+        guard v is String || v is [String] else { throw fail("\(key) must be key names, such as option,command.") }
         guard let keys = ModifierKeys(parsing: v) else {
             throw fail("Unknown key in \(key): use control, option, shift and command (or ctrl, alt, cmd).")
         }
@@ -456,7 +456,7 @@ public enum Agent {
     }
 
     private static func keysAdd(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
-        guard let keys = try modifierKeys(input, "keys") else { throw fail("Missing keys, such as control,command.") }
+        guard let keys = try modifierKeys(input, "keys") else { throw fail("Missing keys, such as option,command.") }
         var added: ModifierRule?, said: String?
         try store(env).update { c in
             let p = try resolveProfile(browser: try string(input, "browser"), profile: try string(input, "profile"), in: try catalog(env, c))

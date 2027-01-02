@@ -2330,7 +2330,11 @@ struct SidebarView: View {
         .confirmationDialog(confirmClear.map { $0.count == 1 ? "Close 1 tab?" : "Close \($0.count) tabs?" } ?? "",
                             isPresented: Binding(get: { confirmClear != nil }, set: { if !$0 { confirmClear = nil } })) {
             Button("Close Tabs", role: .destructive) {
-                if let list = confirmClear { closeTabs(list, in: m.session) }
+                // The tabs as they are now: one switched to, pinned or saved
+                // since the question came up stays.
+                if let asked = confirmClear, let now = sidebar.resolved(), now.session.id == m.session.id {
+                    closeTabs(TabClear.confirmed(asked, now: now.window?.tabs ?? [], claimed: now.links.claimed), in: now.session)
+                }
                 confirmClear = nil
             }
         } message: {

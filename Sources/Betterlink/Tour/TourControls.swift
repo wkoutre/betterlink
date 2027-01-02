@@ -58,7 +58,7 @@ struct TourControlView: View {
                 RulesEditor(initial: model.rules) { editingRules = false }.environmentObject(model)
             }
             .sheet(isPresented: $editingKeys) {
-                KeysEditor(initial: model.modifierRules) { editingKeys = false }.environmentObject(model)
+                KeysEditor(initial: model.modifierRules, applies: model.keyApplies) { editingKeys = false }.environmentObject(model)
             }
             .sheet(isPresented: $addingDefaultApp) {
                 DefaultAppEditor(initial: nil) { addingDefaultApp = false }
@@ -235,7 +235,7 @@ struct TourControlView: View {
     }
 
     private var editKeys: some View {
-        let n = model.modifierRules.count
+        let n = model.modifierRules.filter(model.keyApplies).count
         return row(n == 0 ? "No modifier keys yet." : "\(n) key combination\(n == 1 ? "" : "s") set.") {
             Button(n == 0 ? "Add Keys…" : "Edit Keys…") { editingKeys = true }.disabled(model.rulesError != nil)
         }

@@ -288,7 +288,7 @@ final class SidebarController: ObservableObject {
     /// The menu item: for the window in front, or with no browser in front for
     /// every window.
     var toggleTitle: String {
-        if let i = front { return i.hidden ? "Show Sidebar" : "Hide Sidebar" }
+        if let i = front { return i.hidden || i.awaitsBrowser ? "Show Sidebar" : "Hide Sidebar" }
         return allHidden ? "Show Sidebars" : "Hide Sidebars"
     }
 
@@ -308,7 +308,7 @@ final class SidebarController: ObservableObject {
     func toggle(_ i: SidebarInstance) {
         // Over the page no longer: it slides in beside the window, or away.
         peek.watch(nil)
-        i.toggle()
+        if i.awaitsBrowser { i.openNow() } else { i.toggle() }
         chosen.set(hidden: i.hidden, window: i.window.number, pid: i.window.target.pid)
         saveChosen()
         updatePickedKeys()
@@ -351,7 +351,7 @@ final class SidebarController: ObservableObject {
 
     /// The picked shortcuts: each registered while an attached browser is in
     /// front, unless another sidebar shortcut has its keys.
-    private func updatePickedKeys() {
+    func updatePickedKeys() {
         var problems: [PickedShortcut: String] = [:]
         for p in PickedShortcut.all {
             guard let hk = pickedHotKeys[p] else { continue }
@@ -361,7 +361,7 @@ final class SidebarController: ObservableObject {
             // Tab Above and Tab Below follow the list on screen, so a hidden
             // sidebar leaves their keys to the browser.
             let needsList = p == .tabAbove || p == .tabBelow
-            let on = front.map { !needsList || !$0.hidden } ?? false
+            let on = front.map { !needsList || !($0.hidden || $0.awaitsBrowser) } ?? false
             hk.setRegistered(enabled && on && s != nil && problem == nil)
             if problem == nil, s != nil { problem = hk.problem }
             problems[p] = problem
@@ -803,6 +803,7 @@ final class SidebarController: ObservableObject {
         DragTrace.log("removed: window \(w.number) of \(w.target.bundleId), \(closed ? "closed" : "no longer followed")")
         i.close(closed: closed)
         takenOver.remove(w.id)
+        awaitingTakeover.remove(w.id)
         if closed {
             windowClosed(w)
             chosen.forget(window: w.number)
@@ -844,6 +845,7 @@ final class SidebarController: ObservableObject {
         }
         i.settle(t)
         pair(countingWindows: true) // by where it rests now
+        if awaitingTakeover.remove(t.id) != nil { takeOverFront() }
     }
 
     private func focusChanged() {
@@ -867,6 +869,7 @@ final class SidebarController: ObservableObject {
     func refused(_ i: SidebarInstance) {
         chosen.set(hidden: true, window: i.window.number, pid: i.window.target.pid)
         saveChosen()
+        updatePickedKeys() // Tab Above and Below go back to the browser
     }
 
     /// The window's sidebar is closed: nothing narrowed to remember.
@@ -1160,6 +1163,8 @@ final class SidebarController: ObservableObject {
     private var takenOver: Set<Int> = []
     /// Windows with a takeover run in progress, by id.
     private var takingOver: Set<Int> = []
+    /// Windows whose run ended because the browser didn't answer.
+    private var awaitingTakeover: Set<Int> = []
     /// Browsers (bundle ids) where a press did not do what it was for: their
     /// tab strips are left alone for the rest of this launch.
     private var takeoverGaveUp: Set<String> = []
@@ -1204,18 +1209,24 @@ final class SidebarController: ObservableObject {
             // setting went off: the run ends here, and the next time starts
             // from what the window then shows.
             guard let w, self.takeOverTabs, self.tracker.frontWindow === w, self.instances[id] != nil else { self.takingOver.remove(id); return }
-            guard w.watcher?.isFocusedMain(w) == true else { return self.takeOverLook(w, look: look + 1, flow: flow) }
+            guard w.watcher?.isFocusedMain(w) == true else {
+                if AXWindow.timedOut { return self.takeoverMissed(w) }
+                return self.takeOverLook(w, look: look + 1, flow: flow)
+            }
             let t = w.target
             var flow = flow
             let began = CACurrentMediaTime()
             let reading = TabStripTakeover.read(pid: t.pid, window: w.element)
+            if TabStripTakeover.missed { return self.takeoverMissed(w) }
             let step = flow.step(reading)
             DragTrace.log(String(format: "takeover: look %d read in %.1f ms: %@ -> %@", look, (CACurrentMediaTime() - began) * 1000,
                                  reading.summary, "\(step)"))
             switch step {
             case .press(let item):
-                // An item that can't be pressed after all: nothing more for this window.
-                guard TabStripTakeover.press(item, pid: t.pid) else { return self.finishTakeover(id) }
+                guard TabStripTakeover.press(item, pid: t.pid) else {
+                    // An item that can't be pressed after all: nothing more for this window.
+                    return TabStripTakeover.missed ? self.takeoverMissed(w) : self.finishTakeover(id)
+                }
                 DragTrace.log("takeover: pressed \(item) in \(t.bundleId)")
                 self.takeOverLook(w, look: look + 1, flow: flow)
             case .pressBack(let item):
@@ -1231,6 +1242,16 @@ final class SidebarController: ObservableObject {
                 self.takingOver.remove(id) // not written off: its next time in front looks again
             }
         }
+    }
+
+    /// The browser stopped answering: the run ends, for each look would hold
+    /// up the main thread again. A new one starts once it answers and the
+    /// window is settled (`BrowserWatcher.missed`), from what it then shows.
+    private func takeoverMissed(_ w: TrackedWindow) {
+        DragTrace.log("takeover: \(w.target.bundleId) did not answer, left until it does")
+        takingOver.remove(w.id)
+        awaitingTakeover.insert(w.id)
+        w.watcher?.missed()
     }
 
     private func finishTakeover(_ id: Int) {

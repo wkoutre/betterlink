@@ -28,4 +28,35 @@ import Testing
         let p = SocketDirectory.hostSocket(in: dir, browser: "ブラウザブラウザ", pid: 7)
         #expect(p != nil && (p?.utf8.count ?? 999) <= SocketDirectory.longestPath, "\(p ?? "nil")")
     }
+
+    private func dir(_ env: [String: String]) -> String { SocketDirectory.path(environment: env) }
+
+    /// A test run on its own folder used to share the installed betterlink's
+    /// sockets, and so drive the tabs of the person's real browsers.
+    @Test func aTestHomeHasItsOwnSockets() {
+        #expect(dir(["BETTERLINK_HOME": "/tmp/h"]) == "/tmp/h/tabs-sockets")
+        #expect(dir(["BETTERLINK_HOME": ""]) == dir([:]))
+        #expect(dir(["BETTERLINK_HOME": "/tmp/h/"]) == dir(["BETTERLINK_HOME": "/tmp/h"]))
+    }
+
+    @Test func theSocketFoldersOwnVariableStillWins() {
+        #expect(dir(["BETTERLINK_HOME": "/tmp/h", "BETTERLINK_TABS_SOCKET_DIR": "/tmp/s"]) == "/tmp/s")
+    }
+
+    /// `mktemp -d` on a Mac is 49 letters before anything is in it, and a
+    /// test's folder is often deeper: a folder too long for a socket's
+    /// address gets a short one, the same for the app and for the browser's
+    /// helper, and another home's is another.
+    @Test func aLongHomeGetsAShortFolderOfItsOwn() {
+        let mac = "/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/T/tmp.AbCdEfGhIj"
+        #expect(dir(["BETTERLINK_HOME": mac]) == mac + "/tabs-sockets")
+        let long = "/private/tmp/claude-501/" + String(repeating: "deep/", count: 15) + "home"
+        let short = dir(["BETTERLINK_HOME": long])
+        #expect(short.hasPrefix("/tmp/betterlink-"))
+        #expect(short == dir(["BETTERLINK_HOME": long]))
+        #expect(short == dir(["BETTERLINK_HOME": long + "/"]))
+        #expect(short != dir(["BETTERLINK_HOME": long + "2"]))
+        let socket = SocketDirectory.hostSocket(in: short, browser: "googlechromefortesting", pid: 4_194_304)
+        #expect(socket?.contains("googlechromefortesting") == true, "\(socket ?? "nil")")
+    }
 }

@@ -97,7 +97,12 @@ struct RootView: View {
         }
         // The sidebar's "Sidebar Settings…" opens a page here.
         .onReceive(NotificationCenter.default.publisher(for: .betterlinkOpenPage)) { note in
-            if let raw = note.object as? String, let p = Page(rawValue: raw) { nav.go(to: p) }
+            if let raw = note.object as? String, let p = Page(rawValue: raw) { nav.go(to: p == .log && !model.showLog ? .general : p) }
+        }
+        // The Log is a page only while it is shown, also for Back, Forward
+        // and the page last open. General has the switch that shows it.
+        .onChange(of: model.showLog, initial: true) { _, shown in
+            if !shown { nav.removePage(.log, fallback: .general) }
         }
         // The tour (first run, What's New, replay) sits over the pages, which
         // stay as they are underneath.

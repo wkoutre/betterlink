@@ -37,6 +37,13 @@ struct TourTests {
         #expect(withDia.more.map(\.id) == ["extra", "dia"])
     }
 
+    /// Skipping marks every step seen and the first run never comes back by
+    /// itself, so one stray Esc on its first step must not do it.
+    @Test func escClosesEveryTourButTheFirstRun() {
+        #expect(!TourPlan.Mode.welcome.closesOnEscape)
+        for mode in [TourPlan.Mode.whatsNew, .replay, .topic] { #expect(mode.closesOnEscape, "\(mode)") }
+    }
+
     @Test func onlyTheFirstRunShowsByItself() {
         #expect(Tour.modeWhenWindowOpens(seen: TourSeen()) == .welcome)
         var seen = TourSeen()
