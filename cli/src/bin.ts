@@ -420,7 +420,10 @@ const sidebarProfiles = Cli.create('profiles', {
   })
   .command('remove', {
     description: 'Delete a Sidebar Profile and everything saved in it (the last one stays)',
-    options: z.object({ profile: z.string().describe('Name or id') }),
+    options: z.object({
+      profile: z.string().describe('Name or id'),
+      withContents: z.boolean().optional().describe('Needed to delete one that has things in it'),
+    }),
     run: (c) => core('sidebar.profiles.remove', c.options),
   })
   .command('assign', {
