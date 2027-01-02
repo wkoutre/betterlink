@@ -75,6 +75,10 @@ public final class SyncHub: @unchecked Sendable {
     private let q = DispatchQueue(label: "betterlink.tabs.hub")
     private var sessions: [String: BrowserSession] = [:]
     private var connections: [String: Int32] = [:]
+    /// Which connection each path has now: a reader that ends late never ends
+    /// the one made after its own.
+    private var turns: [String: Int] = [:]
+    private var turn = 0
     private var pending: [String: Double] = [:]
     private var watcher: DirectoryWatcher?
     private let onChange: Listener
@@ -197,6 +201,9 @@ public final class SyncHub: @unchecked Sendable {
             return
         }
         connections[path] = fd
+        turn += 1
+        let mine = turn
+        turns[path] = mine
         sessions[path] = BrowserSession(socketPath: path)
         publish()
         Thread.detachNewThread { [weak self] in
@@ -213,13 +220,20 @@ public final class SyncHub: @unchecked Sendable {
                 hub.q.sync { hub.handle(lines, from: path, receivedAt: received) }
             }
             guard let hub = self else { return }
-            hub.q.async { hub.disconnect(path) }
+            hub.q.async {
+                guard hub.turns[path] == mine else { return }
+                hub.disconnect(path)
+                // Its socket is still there when the helper only let this app
+                // go (it fell too far behind): connect again.
+                hub.rescan()
+            }
         }
     }
 
     private func disconnect(_ path: String) {
         held[path] = nil
         unread.remove(path)
+        turns[path] = nil
         if let fd = connections.removeValue(forKey: path) { close(fd) }
         if sessions.removeValue(forKey: path) != nil { publish() }
     }

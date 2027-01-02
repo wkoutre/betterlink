@@ -252,6 +252,16 @@ final class FakeHost {
         guard client >= 0 else { throw CancellationError() }
     }
 
+    /// Hangs up on the hub and says whether it connects again.
+    func hangUp(connectsWithin seconds: Double) -> Bool {
+        Darwin.close(client)
+        client = -1
+        var p = pollfd(fd: listener, events: Int16(POLLIN), revents: 0)
+        guard poll(&p, 1, Int32(seconds * 1000)) > 0 else { return false }
+        client = Darwin.accept(listener, nil, nil)
+        return client >= 0
+    }
+
     /// The commands the hub sent, once any came or the time is up.
     func received(within seconds: Double) -> [Command] {
         var p = pollfd(fd: client, events: Int16(POLLIN), revents: 0)

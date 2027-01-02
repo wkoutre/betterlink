@@ -26,4 +26,19 @@ import Testing
         host.send([bad])
         #expect(host.received(within: 5).map(\.op) == ["snapshot"])
     }
+
+    /// A helper lets go of an app that fell too far behind (HostFanout).
+    /// The browser is still there, so the app connects again.
+    @Test func anAppLetGoConnectsAgain() throws {
+        let host = try FakeHost()
+        defer { host.close() }
+        let hub = SyncHub(directory: host.dir, onChange: { _ in })
+        hub.start()
+        try host.accept()
+        host.send([TabChurnTests.snapshot()])
+        try TabChurnTests().wait(hub) { $0.first?.store.hasSnapshot == true }
+        #expect(host.hangUp(connectsWithin: 5))
+        host.send([TabChurnTests.snapshot()])
+        try TabChurnTests().wait(hub) { $0.first?.store.hasSnapshot == true }
+    }
 }
