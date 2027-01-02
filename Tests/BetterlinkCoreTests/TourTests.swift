@@ -237,6 +237,8 @@ struct TourTests {
         // Dia's step doesn't apply here, so it is left for the day it does.
         #expect(TourSeen(defaults: d).steps.count == 4)
 
+        guard case .failure(let empty) = TourAgent.run("tour.done", input: ["step": ""], defaults: d, met: [], topics: sample) else { Issue.record("took an empty step"); return }
+        #expect(empty.message.hasPrefix("step is empty. Steps: "))
         out = try TourAgent.run("tour.reset", input: ["step": "c"], defaults: d, met: [], topics: sample).get()
         #expect(out["new"] as? [String] == ["c"])
         #expect(out["showsNext"] as? String == "new")
