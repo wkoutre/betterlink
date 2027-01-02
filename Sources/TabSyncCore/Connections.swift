@@ -11,17 +11,23 @@ public struct ExtensionConnections: Equatable, Sendable {
         public var name: String?
         /// The extension version it runs, from its hello.
         public var version: String?
-        /// It runs an older version than the folder holds. A copy that can
-        /// reload itself is asked to at once (`TabsModel`), so this lasts
-        /// only for one that can't (before 0.3) or that was loaded from
-        /// another folder.
+        /// It was loaded from a folder and runs an older version than the
+        /// folder holds. A copy that can reload itself is asked to at once
+        /// (`TabsModel`), so this lasts only for one that can't (before 0.3)
+        /// or that was loaded from another folder. Never a store copy: the
+        /// browser updates that one, some time after betterlink's own update.
         public var needsReload: Bool
         /// It said hello and has sent no tabs: what it waits for. Nil once
         /// it sent them.
         public var waiting: Waiting?
+        /// It came from the Chrome Web Store (`ProfileLocator.isStoreCopy`);
+        /// false for one loaded from a folder; nil while its profile isn't
+        /// found, and in Firefox and Zen, which the store doesn't serve.
+        public var fromStore: Bool?
 
-        public init(name: String?, version: String?, needsReload: Bool, waiting: Waiting? = nil) {
+        public init(name: String?, version: String?, needsReload: Bool, waiting: Waiting? = nil, fromStore: Bool? = nil) {
             self.name = name; self.version = version; self.needsReload = needsReload; self.waiting = waiting
+            self.fromStore = fromStore
         }
     }
 
@@ -55,14 +61,42 @@ public struct ExtensionConnections: Equatable, Sendable {
     /// version in the folder browsers load the extension from.
     /// `waiting`: for each session, what it waits for when it has sent no
     /// tabs (`Profile.waiting`).
-    public init(running: Bool, sessions: [(name: String?, version: String?)], folderVersion: String?, waiting: [Waiting?] = []) {
+    /// `fromStore`: for each session, where it was installed from
+    /// (`Profile.fromStore`).
+    /// `storeServes`: a Chromium browser, whose copy can be the store's. Until
+    /// its origin is known, an older copy there isn't called outdated: it may
+    /// be the store's, which reloading doesn't update.
+    public init(running: Bool, sessions: [(name: String?, version: String?)], folderVersion: String?, waiting: [Waiting?] = [],
+                fromStore: [Bool?] = [], storeServes: Bool = false) {
         profiles = sessions.enumerated().map { i, s in
             let older = s.version.flatMap { v in folderVersion.map { ExtensionCopy.compare(v, $0) == .orderedAscending } } ?? false
-            return Profile(name: s.name, version: s.version, needsReload: older, waiting: i < waiting.count ? waiting[i] : nil)
+            let store = i < fromStore.count ? fromStore[i] : nil
+            return Profile(name: s.name, version: s.version, needsReload: older && (storeServes ? store == false : store != true),
+                           waiting: i < waiting.count ? waiting[i] : nil, fromStore: store)
         }
         .sorted { ($0.name ?? "\u{10FFFF}").localizedStandardCompare($1.name ?? "\u{10FFFF}") == .orderedAscending }
         if profiles.isEmpty { state = running ? .none : .notRunning }
         else { state = profiles.contains(where: \.needsReload) ? .outdated : .connected }
+    }
+
+    /// The profiles whose copy was loaded from a folder, which can move to
+    /// the Chrome Web Store's, by the names the line gives them.
+    public var loadedFromFolder: [String] {
+        zip(profiles, labels).filter { $0.0.fromStore == false }.map { $0.0.name ?? $0.1 }
+    }
+
+    /// What the setup guide says to someone whose copy was loaded from a
+    /// folder, or nil when there is none. The store's page offers Remove, not
+    /// Add, while a copy with the same id is there, and turns to Add once it
+    /// is gone.
+    public var moveToStoreLine: String? {
+        let names = loadedFromFolder
+        guard let last = names.last else { return nil }
+        let which = names.count == 1 ? last : names.dropLast().joined(separator: ", ") + " and " + last
+        return "\(which) \(names.count == 1 ? "runs a copy" : "run copies") loaded from a folder, which still works. "
+            + "To switch, open the store's page in that profile, click Remove, then Add on the same page. "
+            + "Removing it forgets names you gave to open tabs and turns Allow in Incognito off. "
+            + "Once every profile has switched, you can turn Developer mode off."
     }
 
     /// One line for under the browser's row, or nil when there's nothing to say.
@@ -78,7 +112,7 @@ public struct ExtensionConnections: Equatable, Sendable {
             guard helperSetUp else { return nil }
             return addOn
                 ? "No Tabs add-on is connected in \(browser). Install it in each profile from the setup guide."
-                : "No Tabs extension is connected in \(browser). Add it in each profile, and check that Developer mode is still on in chrome://extensions."
+                : "No Tabs extension is connected in \(browser). Add it in each profile from the setup guide. If you loaded it from a folder, check that Developer mode is still on in chrome://extensions."
         case .connected, .outdated:
             let names = labels
             var text = "Connected: " + names.joined(separator: ", ") + "."

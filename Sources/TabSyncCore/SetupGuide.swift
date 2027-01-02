@@ -7,9 +7,10 @@ public struct TabsSetupGuide: Equatable, Sendable {
     public enum Step: Int, CaseIterable, Sendable {
         /// Set Up: the file that lets the browser start betterlink's helper.
         case helper = 1
-        /// Load unpacked in chrome://extensions, once per browser profile.
+        /// Added from the Chrome Web Store (an add-on file in Firefox and
+        /// Zen), once per browser profile.
         case addExtension
-        /// The extension said hello, on the folder's version.
+        /// The extension said hello, and doesn't need reloading by hand.
         case connect
     }
 

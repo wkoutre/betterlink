@@ -11,6 +11,9 @@ public enum HostRegistration {
     /// browser-extension/manifest.json is that item's public key, so an unpacked
     /// copy has this id too and both match `allowed_origins`.
     public static let extensionId = "gjjllnebeeegbipppiclhlomdppbnljh"
+    /// The extension's page in the Chrome Web Store, where every Chromium
+    /// browser installs it from.
+    public static let storePage = URL(string: "https://chromewebstore.google.com/detail/\(extensionId)")!
     static var origin: String { "chrome-extension://\(extensionId)/" }
     /// The Firefox add-on's id (browser-extension/firefox/manifest.json), which
     /// a Mozilla helper file allows by `allowed_extensions` instead of an origin.

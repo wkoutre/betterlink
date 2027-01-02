@@ -4,10 +4,10 @@ import BetterlinkCore
 import TabSyncCore
 
 /// The guided Tabs setup for one Chromium browser: the helper file, the
-/// extension (its Extensions page and folder opened side by side), and the
-/// profiles it connects in, each step turning green as the browser reports
-/// it. Opened from a browser's row on the Sidebar page and from a sidebar
-/// that has no tabs to show.
+/// extension (its page in the Chrome Web Store), and the profiles it connects
+/// in, each step turning green as the browser reports it. Opened from a
+/// browser's row on the Sidebar page and from a sidebar that has no tabs to
+/// show.
 struct TabsSetupSheet: View {
     let browser: Browser
     @ObservedObject private var tabs = TabsModel.shared
@@ -38,22 +38,18 @@ struct TabsSetupSheet: View {
             }
 
             let add = TabsModel.addStep(for: browser)
-            let addTitle = add == .loadFolder ? "Open Extensions Page" : "Install Add-on"
-            step(.addExtension, guide, title: add == .loadFolder ? "Add the Tabs extension" : "Add the Tabs add-on",
-                 text: addText(add)) {
+            let addTitle = add == .store ? "Open Chrome Web Store" : "Install Add-on"
+            step(.addExtension, guide, title: add == .store ? "Add the Tabs extension" : "Add the Tabs add-on",
+                 text: addText(add, connections)) {
                 switch add {
-                case .loadFolder:
-                    Button("Open Extensions Page") { tabs.openExtensionsPage(in: browser) }
+                case .store:
+                    Button(addTitle) { tabs.openInstallPage(in: browser) }
                         .buttonStyle(DSButtonStyle(kind: guide.current == .addExtension ? .primary : .secondary))
-                        .disabled(tabs.extensionVersion == nil)
-                    Button("Show Folder") { tabs.showExtensionFolder() }
-                        .buttonStyle(.dsGhost)
-                        .disabled(tabs.extensionVersion == nil)
                 case .installAddOn:
-                    Button("Install Add-on") { tabs.openExtensionsPage(in: browser) }
+                    Button("Install Add-on") { tabs.openInstallPage(in: browser) }
                         .buttonStyle(DSButtonStyle(kind: guide.current == .addExtension ? .primary : .secondary))
                 case .loadTemporary(let xpi):
-                    Button("Open about:debugging") { tabs.openExtensionsPage(in: browser) }
+                    Button("Open about:debugging") { tabs.openInstallPage(in: browser) }
                         .buttonStyle(DSButtonStyle(kind: guide.current == .addExtension ? .primary : .secondary))
                     Button("Show File") { NSWorkspace.shared.activateFileViewerSelecting([xpi]) }
                         .buttonStyle(.dsGhost)
@@ -65,7 +61,7 @@ struct TabsSetupSheet: View {
             step(.connect, guide, title: guide.current == nil ? "Connected" : "Connect",
                  text: guide.connectLine(browser: browser.name, addOn: browser.family == .firefox)) {
                 if guide.current == .connect, add != .noAddOn {
-                    Button(add == .loadFolder ? "Open Extensions Page" : addTitle) { tabs.openExtensionsPage(in: browser) }.buttonStyle(.dsPrimary)
+                    Button(addTitle) { tabs.openInstallPage(in: browser) }.buttonStyle(.dsPrimary)
                 }
             }
 
@@ -93,17 +89,30 @@ struct TabsSetupSheet: View {
         .onAppear { tabs.start() }
     }
 
-    /// What the second step says: Chromium loads a folder, Firefox and Zen an add-on file.
-    private func addText(_ add: TabsModel.AddStep) -> String {
+    /// What the second step says: a Chromium browser adds it from the Chrome
+    /// Web Store, Firefox and Zen from an add-on file.
+    private func addText(_ add: TabsModel.AddStep, _ connections: ExtensionConnections) -> String {
         switch add {
-        case .loadFolder:
-            return "Open Extensions Page opens chrome://extensions in \(browser.name) with the extension's folder in Finder beside it. Turn on Developer mode at the top right of the page, then drag the folder onto the page. Do this once in each profile, and leave Developer mode on, or the browser turns the extension off. For Incognito windows, also turn on Allow in Incognito for it."
+        case .store:
+            let add = "Open Chrome Web Store opens the extension's page in \(browser.name). \(otherStores)Click Add there, then confirm. Do this once in each profile. For Incognito windows, also turn on Allow in Incognito for it in chrome://extensions."
+            return add + (connections.moveToStoreLine.map { "\n\n" + $0 }
+                ?? " If the page says Remove instead, that profile has a copy that is turned off: click Remove, then Add.")
         case .installAddOn:
             return "Install Add-on opens betterlink's Tabs add-on in \(browser.name), which asks whether to add it. Click Add, then allow it in private windows if you use them. Do this once in each profile."
         case .loadTemporary:
             return "This betterlink's add-on isn't signed by Mozilla, so \(browser.name) keeps it only until it quits. Open about:debugging, click Load Temporary Add-on, and choose the file Show File points to."
         case .noAddOn:
             return "This build of betterlink has no add-on for \(browser.name)."
+        }
+    }
+
+    /// What Edge and Opera want before they add anything from Google's store.
+    private var otherStores: String {
+        switch browser.bundleId {
+        case "com.microsoft.edgemac": return "If Edge offers to allow extensions from other stores, allow it. "
+        case "com.operasoftware.Opera", "com.operasoftware.OperaGX":
+            return "If the page has no Add button, first get Install Chrome Extensions from Opera's add-ons site. "
+        default: return ""
         }
     }
 

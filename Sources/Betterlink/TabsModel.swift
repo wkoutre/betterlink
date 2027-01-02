@@ -24,6 +24,9 @@ final class TabsModel: ObservableObject {
     /// in it shows a Dia Space that runs on another profile's data, not a
     /// profile of its own (WindowPairing.namesOtherProfile).
     @Published private(set) var browserProfileNames: [String: Set<String>] = [:]
+    /// Whether each copy of the extension, by instance id, came from the
+    /// Chrome Web Store; read with its profile above.
+    @Published private(set) var storeCopies: [String: Bool] = [:]
     private var profileLookups: [String: Date] = [:]
     /// When each instance's profile was first looked for.
     private var profileFirstLookups: [String: Date] = [:]
@@ -150,7 +153,9 @@ final class TabsModel: ObservableObject {
         return ExtensionConnections(running: running,
                                     sessions: mine.map { (name: $0.instance.flatMap { profiles[$0]?.name }, version: $0.extensionVersion) },
                                     folderVersion: extensionVersion,
-                                    waiting: mine.map { s in s.store.hasSnapshot ? nil : s.stall.map { .browser($0) } ?? .tabs })
+                                    waiting: mine.map { s in s.store.hasSnapshot ? nil : s.stall.map { .browser($0) } ?? .tabs },
+                                    fromStore: mine.map { s in s.instance.flatMap { storeCopies[$0] } },
+                                    storeServes: b.family == .chromium)
     }
 
     /// How often, at most, what tabs show goes on while it keeps changing
@@ -229,6 +234,13 @@ final class TabsModel: ObservableObject {
         let prefs = FileManager.default.contents(atPath: root.appendingPathComponent(dir).appendingPathComponent("Preferences").path)
         let color = ProfileCatalog.profileColor(browser, preferencesJSON: prefs, localStateJSON: state, directory: dir)
         return (ref, name, color)
+    }
+
+    /// Whether a session's copy came from the Chrome Web Store: nil in a
+    /// browser the store doesn't serve. Reads a folder.
+    nonisolated static func isStoreCopy(_ s: BrowserSession, in ref: ProfileRef, _ browser: Browser, _ root: URL) -> Bool? {
+        guard browser.family == .chromium, let version = s.extensionVersion else { return nil }
+        return ProfileLocator.isStoreCopy(version: version, directory: ref.directory, dataFolder: root)
     }
 
     /// Every profile name in a Chromium browser's Local State, or nil when
@@ -446,7 +458,9 @@ final class TabsModel: ObservableObject {
             DispatchQueue.global(qos: .utility).async {
                 let all = Self.profileNames(place.browser, place.root)
                 guard let (ref, name, color) = Self.readProfile(instance: instance, browserPid: s.browserPid, place.browser, place.root) else { return }
+                let store = Self.isStoreCopy(s, in: ref, place.browser, place.root)
                 DispatchQueue.main.async {
+                    if self.storeCopies[instance] != store { self.storeCopies[instance] = store }
                     if let all, self.browserProfileNames[place.browser.bundleId] != all { self.browserProfileNames[place.browser.bundleId] = all }
                     // Publish only a change: a re-read that finds the same
                     // profile must not redraw everything watching it.
@@ -628,16 +642,13 @@ struct Favicon: View {
 // MARK: Guided setup
 
 extension TabsModel {
-    /// The Extensions page every Chromium browser answers to (Brave and Dia
-    /// take it to their own).
-    nonisolated static let extensionsPage = URL(string: "chrome://extensions")!
     /// Where Firefox loads an add-on until it quits.
     nonisolated static let debuggingPage = URL(string: "about:debugging#/runtime/this-firefox")!
 
     /// How the Tabs extension gets into a browser.
     enum AddStep: Equatable {
-        /// A Chromium browser: chrome://extensions, then the folder dragged onto it.
-        case loadFolder
+        /// A Chromium browser: the extension's page in the Chrome Web Store.
+        case store
         /// Firefox or Zen with a Mozilla-signed add-on in this app: opening the
         /// file in the browser installs it, once Add is clicked.
         case installAddOn(URL)
@@ -661,23 +672,23 @@ extension TabsModel {
     }
 
     nonisolated static func addStep(for b: Browser) -> AddStep {
-        guard b.family == .firefox else { return .loadFolder }
+        guard b.family == .firefox else { return .store }
         guard let xpi = addOnFile else { return .noAddOn }
         return isSigned(addOn: xpi) ? .installAddOn(xpi) : .loadTemporary(xpi)
     }
 
-    /// The guide's second step in `b`: chrome://extensions in a Chromium
+    /// The guide's second step in `b`: the Chrome Web Store in a Chromium
     /// browser, the add-on file in Firefox or Zen (which asks to add it), or
     /// about:debugging for an unsigned add-on. Calls `done` with nil once the
     /// browser is the active app (so a window shown after it stays in front),
     /// or with why it couldn't. Not for Safari, whose extension comes with the
     /// app. Needs the main run loop running.
-    static func openExtensionsPage(in b: Browser, done: @escaping @MainActor (String?) -> Void) {
+    static func openInstallPage(in b: Browser, done: @escaping @MainActor (String?) -> Void) {
         guard b.hostFolder != nil else { return done("\(b.name)'s Tabs extension comes with betterlink: turn it on in Safari Settings, Extensions.") }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: b.bundleId) else { return done("\(b.name) isn't installed.") }
         let page: URL
         switch addStep(for: b) {
-        case .loadFolder: page = extensionsPage
+        case .store: page = HostRegistration.storePage
         case .installAddOn(let xpi): page = xpi
         case .loadTemporary: page = debuggingPage
         case .noAddOn: return done("This build of betterlink has no add-on for \(b.name).")
@@ -706,7 +717,7 @@ extension TabsModel {
                     if activated?.bundleIdentifier == b.bundleId { MainActor.assumeIsolated { finish() } }
                 }
                 // A browser that never says it came forward (another Space,
-                // a full-screen window) still gets its folder shown.
+                // a full-screen window) still gets its add-on file shown.
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(3))
                     finish()
@@ -715,29 +726,24 @@ extension TabsModel {
         }
     }
 
-    /// What Finder shows in front of the browser after `openExtensionsPage`,
-    /// ready to drag or pick: the extension's folder, or the unsigned add-on
-    /// file. Nil when the browser's own prompt is all there is.
+    /// What Finder shows in front of the browser after `openInstallPage`,
+    /// ready to pick: the unsigned add-on file. Nil when the page or the
+    /// browser's own prompt is all there is.
     nonisolated static func fileToShow(for b: Browser) -> URL? {
         switch addStep(for: b) {
-        case .loadFolder: return ExtensionCopy.folder
         case .loadTemporary(let xpi): return xpi
-        case .installAddOn, .noAddOn: return nil
+        case .store, .installAddOn, .noAddOn: return nil
         }
     }
 
-    /// The guide's Open Extensions Page (Install Add-on in Firefox and Zen):
+    /// The guide's Open Chrome Web Store (Install Add-on in Firefox and Zen):
     /// the browser's page, then what to drag or pick in Finder in front of it.
-    func openExtensionsPage(in b: Browser) {
-        Self.openExtensionsPage(in: b) { problem in
+    func openInstallPage(in b: Browser) {
+        Self.openInstallPage(in: b) { problem in
             let model = TabsModel.shared
             model.extensionError = problem
             guard problem == nil else { return }
-            switch Self.addStep(for: b) {
-            case .loadFolder: model.showExtensionFolder()
-            case .loadTemporary(let xpi): NSWorkspace.shared.activateFileViewerSelecting([xpi])
-            case .installAddOn, .noAddOn: break
-            }
+            if let show = Self.fileToShow(for: b) { NSWorkspace.shared.activateFileViewerSelecting([show]) }
         }
     }
 

@@ -93,8 +93,13 @@ struct SidebarPage: View {
                     SidebarBrowserRow(browser: b, version: tabs.registrationVersion)
                 }
             }
-            // What the browsers load, after the browsers themselves.
-            ExtensionRow()
+            // The folder only matters to a copy loaded from it: everyone else
+            // has the store's, which the browser updates.
+            if model.browsers.contains(where: { b in
+                b.family == .chromium && tabs.connections(b).profiles.contains { $0.fromStore == false || $0.needsReload }
+            }) {
+                ExtensionRow()
+            }
         } header: {
             Text("Browsers")
         } footer: {
@@ -353,18 +358,19 @@ private struct DisclosureLabel: View {
     }
 }
 
-/// The Tabs extension on this Mac: its version, and its folder in Finder for
-/// dragging onto a browser's Extensions page.
+/// The copy of the Tabs extension betterlink keeps in a folder, for browser
+/// profiles that loaded it from there before the Chrome Web Store had it.
 private struct ExtensionRow: View {
     @ObservedObject private var tabs = TabsModel.shared
 
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Tabs extension")
+                Text("Extension folder")
                 Group {
                     if let version = tabs.extensionVersion {
-                        Text("Version \(version). Updates with betterlink.")
+                        Text("Version \(version), for a profile that loaded the extension from this folder. It updates with betterlink.")
+                            .fixedSize(horizontal: false, vertical: true)
                     } else {
                         Text("Not in this build. Load browser-extension from the source folder.")
                     }
@@ -405,6 +411,7 @@ private struct SidebarBrowserRow: View {
                 switch state {
                 case .installed:
                     if connections.state == .none { Button("Finish Setup…") { tabs.setupGuide = browser } }
+                    else if !connections.loadedFromFolder.isEmpty { Button("Switch to Store…") { tabs.setupGuide = browser } }
                     Button("Uninstall") { tabs.setRegistered(false, browser) }.buttonStyle(.dsGhost)
                 case .notInstalled: Button("Set Up…") { tabs.setRegistered(true, browser); tabs.setupGuide = browser }
                 case .stale: Button("Set Up Again…") { tabs.setRegistered(true, browser); tabs.setupGuide = browser }

@@ -2645,15 +2645,13 @@ struct SidebarView: View {
 
     /// A browser profile without the Tabs extension (Dia shows every profile
     /// in its one window): says so, and installs it there. The button opens
-    /// the browser's Extensions page in the profile on screen with the
-    /// extension's folder in Finder beside it (`tabs extension --open`), and
-    /// the steps say what to do on the page.
+    /// the extension's page in the Chrome Web Store in the profile on screen
+    /// (`tabs extension --open`), and the steps say what to do there.
     /// `space`: `profile` is a Dia Space whose profile Dia doesn't name; the
-    /// Extensions page opens in the profile on screen, which is that one.
+    /// store opens in the profile on screen, which is that one.
     private func missingExtensionState(_ profile: String, space: Bool = false) -> some View {
         let browser = Browser.known.first { $0.bundleId == sidebar.window.target.bundleId }
         let app = sidebar.window.target.appName
-        let folder = (ExtensionCopy.folder.path as NSString).abbreviatingWithTildeInPath
         return VStack(alignment: .leading, spacing: DS.Space.space3) {
             Text(space ? "The Tabs extension isn't installed in the \(app) profile the “\(profile)” space runs on."
                        : "The Tabs extension isn't installed in \(app)'s “\(profile)” profile.")
@@ -2661,20 +2659,13 @@ struct SidebarView: View {
                 .foregroundStyle(pal.text)
                 .fixedSize(horizontal: false, vertical: true)
             Button(space ? "Install Here…" : "Install in \(profile)…") {
-                if let browser { TabsModel.shared.openExtensionsPage(in: browser) } else { BetterlinkWindow.open(.sidebar) }
+                if let browser { TabsModel.shared.openInstallPage(in: browser) } else { BetterlinkWindow.open(.sidebar) }
             }
             .buttonStyle(.dsSecondary)
             .accessibilityIdentifier("sidebar.installExtension")
             VStack(alignment: .leading, spacing: DS.Space.space2) {
-                step(1, "Turn on Developer mode at the top right of the Extensions page.")
-                step(2, "Drag the extension folder from Finder onto the page. Or click Load unpacked, press ⌘⇧G and paste:")
-                Text(folder)
-                    .font(DS.TextStyle.caption.monospaced())
-                    .foregroundStyle(pal.textSecondary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, DS.Space.space4)
-                step(3, "Leave Developer mode on. This sidebar fills in once the extension connects.")
+                step(1, "Click Add on the Chrome Web Store page that opens, then confirm. If it says Remove, a copy here is turned off: click Remove, then Add.")
+                step(2, "This sidebar fills in once the extension connects.")
             }
         }
         .padding(DS.Space.space4)
