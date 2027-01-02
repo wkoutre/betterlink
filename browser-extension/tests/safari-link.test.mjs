@@ -138,6 +138,29 @@ test("a command runs only in the copy it is for", async () => {
   assert.deepEqual(handled.map((c) => c.id), ["b", "c"]);
 });
 
+test("a command Safari hands over several times runs once", async () => {
+  const { n, link, handled } = setup();
+  link.connect();
+  await tick();
+  n.answer(0);
+  const open = { name: "cmd", userInfo: { instance: "betterlink-instance-me", cmd: '{"type":"cmd","id":"b","op":"open","url":"https://a.example"}' } };
+  await Promise.all(Array.from({ length: 7 }, () => link.fromApp(open)));
+  await link.fromApp({ name: "cmd", userInfo: { instance: "betterlink-instance-me", cmd: '{"type":"cmd","id":"c","op":"open","url":"https://a.example"}' } });
+  assert.deepEqual(handled.map((c) => c.id), ["b", "c"]);
+});
+
+test("a betterlink that starts is greeted once, however often Safari says so", async () => {
+  const { n, link } = setup();
+  for (let i = 0; i < 7; i++) link.fromApp({ name: "host", userInfo: { id: "h1" } });
+  await tick();
+  n.answer(0);
+  await tick(); await tick();
+  const hellos = n.requests.flatMap((r) => r.body.messages).filter((m) => m.type === "hello");
+  assert.equal(hellos.length, 1);
+  link.fromApp({ name: "host", userInfo: { id: "h2" } });
+  assert.equal(link.waiting, 1, "the next start is greeted again");
+});
+
 test("a command while down connects first, so its ack has somewhere to go", async () => {
   const { n, link, handled } = setup();
   link.connect();

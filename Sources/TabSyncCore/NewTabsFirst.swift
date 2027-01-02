@@ -12,8 +12,9 @@ import Foundation
 public enum NewTabsFirst {
     /// The address a browser gives the tab it opens for ⌘T, before anything
     /// loads. about:blank is none: Firefox gives it to a tab a link opens too.
+    /// Safari's is favorites://.
     public static func isNewTabPage(_ url: String) -> Bool {
-        if ["about:newtab", "about:privatebrowsing"].contains(url.lowercased()) { return true }
+        if ["about:newtab", "about:privatebrowsing", "favorites://"].contains(url.lowercased()) { return true }
         guard let u = URL(string: url.lowercased()), let scheme = u.scheme, let host = u.host() else { return false }
         let browsers: Set<String> = ["chrome", "brave", "edge", "arc", "dia", "vivaldi"]
         return browsers.contains(scheme) && (host == "newtab" || host == "new-tab-page")

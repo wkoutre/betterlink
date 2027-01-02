@@ -85,7 +85,21 @@ export function createLink({ sendNative, instance, hello, reconnectOptions }) {
   let bridge = null;
   const pictures = new Map(); // tabId -> the newest picture of it not sent yet
   let pictureOut = false;
+  const seen = new Set(); // ids of the app's last messages
   const reconnect = createReconnector(() => connect(), reconnectOptions);
+
+  // Safari can hand this page one message of the app's several times over:
+  // 7 times each after a few updates of betterlink, so one `open` made 7 tabs
+  // (Safari 27 on macOS 27.2.1, 2027-01-02; its page was one, and its events
+  // came once). So each id runs once. Asked before anything waits: the copies
+  // come within milliseconds.
+  function isRepeat(id) {
+    if (typeof id !== "string") return false;
+    if (seen.has(id)) return true;
+    seen.add(id);
+    if (seen.size > 500) seen.delete(seen.values().next().value);
+    return false;
+  }
 
   async function pump() {
     if (inFlight || queue.length === 0) return;
@@ -175,17 +189,17 @@ export function createLink({ sendNative, instance, hello, reconnectOptions }) {
     const name = message.name;
     const info = message.userInfo || {};
     if (name === "host") {
-      connect();
+      if (!isRepeat(info.id)) connect();
       return;
     }
     if (name !== "cmd") return;
-    const mine = await instance;
-    if (!mine || info.instance !== mine) return;
     let cmd = info.cmd;
     if (typeof cmd === "string") {
       try { cmd = JSON.parse(cmd); } catch { return; }
     }
-    if (!cmd || cmd.type !== "cmd") return;
+    if (!cmd || cmd.type !== "cmd" || isRepeat(cmd.id)) return;
+    const mine = await instance;
+    if (!mine || info.instance !== mine) return;
     // The app is there, so this copy is connected whatever it thought.
     if (!up) connect();
     if (bridge) bridge.handle(cmd);

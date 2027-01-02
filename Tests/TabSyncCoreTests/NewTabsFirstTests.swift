@@ -8,6 +8,7 @@ import Testing
         #expect(NewTabsFirst.isNewTabPage("brave://newtab"))
         // Firefox's, as it reports it (read from Firefox 162), and its private windows'.
         #expect(NewTabsFirst.isNewTabPage("about:newtab"))
+        #expect(NewTabsFirst.isNewTabPage("favorites://"))
         #expect(NewTabsFirst.isNewTabPage("about:privatebrowsing"))
         #expect(!NewTabsFirst.isNewTabPage("about:settings"))
         #expect(!NewTabsFirst.isNewTabPage(""))

@@ -84,6 +84,23 @@ struct SafariRelayTests {
         #expect(got.map { $0["kind"] as? String } == ["tabCreated", "tabUpdated"])
     }
 
+    /// The extension runs each command id once (link.js), and the system gives
+    /// a closed socket's number to the next one: an app that connects after
+    /// another left still gets its snapshot.
+    @Test func everyAppsSnapshotIsAskedUnderAnIdOfItsOwn() throws {
+        let p = Place(), c = Commands(), r = relay(p, c)
+        defer { r.stop() }
+        _ = r.receive(request("betterlink-instance-aaa", [["type": "event", "kind": "tabActivated", "seq": 1]]))
+        let path = try #require(r.hostSocketPath("betterlink-instance-aaa"))
+        for n in 1...3 {
+            let fd = connectUnix(path)
+            _ = c.wait(for: n)
+            close(fd)
+        }
+        let ids = c.wait(for: 3).filter { $0.1["op"] as? String == "snapshot" }.compactMap { $0.1["id"] as? String }
+        #expect(ids.count == 3 && Set(ids).count == 3, "\(ids)")
+    }
+
     /// A page picture for the tab switcher (`preview`, extension 0.9) comes
     /// in a request of its own, some 30 to 60 KB: it reaches the app whole,
     /// through the app extension's ask as through `receive`.

@@ -264,7 +264,9 @@ public final class SafariRelay: @unchecked Sendable {
     private func app(_ fd: Int32, joined h: Host, instance: String) {
         guard h.apps.add(fd) else { sysClose(fd); return }
         // A new app needs the whole picture, as from betterlink-tabhost.
-        let ask: [String: Any] = ["type": "cmd", "id": "host-\(fd)", "op": "snapshot", "t": nowMs()]
+        // An id of its own: the extension runs each id once (link.js), and a
+        // socket's number is used again.
+        let ask: [String: Any] = ["type": "cmd", "id": "host-\(UUID().uuidString)", "op": "snapshot", "t": nowMs()]
         if let cmd = try? JSONSerialization.data(withJSONObject: ask) { onCommand(instance, cmd) }
         Thread.detachNewThread { [weak self] in
             var dec = LineDecoder()
