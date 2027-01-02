@@ -126,6 +126,21 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
         set { theme = newValue }
     }
 
+    /// The most folders inside each other: far more than anyone makes, and
+    /// few enough that the file can always be read again.
+    public static let maxNesting = 100
+
+    /// How many folders are inside each other, at most.
+    var nesting: Int {
+        func depth(_ items: [SidebarItem]) -> Int {
+            items.reduce(0) { most, item in
+                guard case .folder(let f) = item else { return most }
+                return max(most, 1 + depth(f.items))
+            }
+        }
+        return depth(items)
+    }
+
     // MARK: - Editing
 
     /// Adds a folder at the end of `parent` (nil: the top level).
@@ -192,6 +207,17 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
     /// A saved link (a Favorite or one in a folder) by id.
     public func savedLink(_ id: UUID) -> SavedLink? {
         allLinks.first { $0.id == id }
+    }
+
+    /// A Favorite, folder or saved link by id.
+    public func row(_ id: UUID) -> SidebarItem? {
+        favorites.first { $0.id == id }.map { .link($0) } ?? Self.find(id, in: items)
+    }
+
+    /// Whether the Favorite `id` can't go to `url`, because another one is
+    /// there already. Never for a link that isn't a Favorite.
+    public func favoriteTaken(_ url: String, for id: UUID) -> Bool {
+        favorites.contains { $0.id == id } && favorites.contains { $0.id != id && SavedLink.same($0.url, url) }
     }
 
     /// Points a saved link at another page: "save the page this tab is on
