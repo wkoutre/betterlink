@@ -2529,9 +2529,10 @@ struct GuardCase: CustomStringConvertible {
         let rig = SidebarRig(displays: [screen], frame: start, side: .left, width: 280, behaviour: BrowserBehaviour(), hidden: false)
         var asked = 0
         rig.instance.askBrowser = { asked += 1 }
+        rig.instance.browserStalled = { rig.fake.behaviour.hangs }
         rig.fake.behaviour.hangs = true
         rig.follow()
-        #expect(asked > 0 && rig.instance.awaitsBrowser && !rig.instance.hidden, "asked \(asked), hidden \(rig.instance.hidden)")
+        #expect(asked == 1 && rig.instance.awaitsBrowser && !rig.instance.hidden, "asked \(asked), hidden \(rig.instance.hidden)")
         #expect(SidebarRig.notices.isEmpty, "notes \(SidebarRig.notices.map(\.0))")
         #expect(GuardFrames.same(rig.fake.frame, start), "window at \(rig.fake.frame)")
         rig.fake.behaviour.hangs = false
@@ -2539,7 +2540,7 @@ struct GuardCase: CustomStringConvertible {
         #expect(rig.open && !rig.instance.awaitsBrowser && abs(rig.fake.frame.width - (start.width - 280)) < 2, "window at \(rig.fake.frame)")
     }
 
-    /// A browser that misses every open is refused after the third, instead of
+    /// A browser that answers between opens and misses every one is refused after the third, instead of
     /// having its window narrowed and put back for ever.
     @Test func aBrowserThatNeverAnswersIsRefusedInTheEnd() {
         let screen = Display(frame: CGRect(x: 0, y: 0, width: 2056, height: 1290),

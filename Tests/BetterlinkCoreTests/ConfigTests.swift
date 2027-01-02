@@ -80,15 +80,26 @@ private func script(_ ts: String) throws -> ConfigScript {
     }
 
     /// Loops compiled to machine code, where the limit used to be missed in
-    /// the signed app, and a promise chain that never ends, which throws nothing.
+    /// the signed app.
     @Test(arguments: ["while (true) {}", "while (Date.now() > 0) {}",
-                      "const xs = [1, 2, 3]; let n = 0; for (let i = 0; i < xs.length; ) { n += xs[i]!; }",
-                      "const f = (): any => Promise.resolve().then(f); f();"])
+                      "const xs = [1, 2, 3]; let n = 0; for (let i = 0; i < xs.length; ) { n += xs[i]!; }"])
     func everyKindOfLoopIsStopped(_ body: String) throws {
         try #require(ConfigScript.hasTimeLimit)
         let s = try script("export default function route(link: Link): any { \(body) }")
         let start = Date()
         #expect(s.route(web("https://a.com"), opener: nil) == .error("took too long"))
+        #expect(Date().timeIntervalSince(start) < 2)
+    }
+
+    /// A promise chain that never ends runs after route() has returned and is
+    /// stopped too. Nothing is thrown: macOS 27 gives no value, macOS 26 the
+    /// one route() had returned, so either answer is right. Neither hangs.
+    @Test func aPromiseThatNeverEndsIsStopped() throws {
+        try #require(ConfigScript.hasTimeLimit)
+        let s = try script("export default function route(link: Link): any { const f = (): any => Promise.resolve().then(f); f(); }")
+        let start = Date()
+        let verdict = s.route(web("https://a.com"), opener: nil)
+        #expect(verdict == .error("took too long") || verdict == .noOpinion, "\(verdict)")
         #expect(Date().timeIntervalSince(start) < 2)
     }
 

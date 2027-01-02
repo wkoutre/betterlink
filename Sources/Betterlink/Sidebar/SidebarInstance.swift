@@ -100,14 +100,17 @@ final class SidebarInstance: ObservableObject {
     /// answering: nothing was refused, so the sidebar stays wanted, off the
     /// screen, until the browser answers and it is settled again.
     private(set) var awaitsBrowser = false
-    /// How many opens were given up that way: a browser that misses every one
+    /// How many opens in a row were given up that way: a browser that misses every one
     /// would have its window narrowed and put back over and over, so after
-    /// the third the open counts as refused.
+    /// the third the next counts as refused.
     private var postponed = 0
     private static let mostPostponed = 3
     /// Has the browser asked to say when it answers, and this window settled
     /// then (`BrowserWatcher.missed`). Tests set their own.
     var askBrowser: (() -> Void)?
+    /// Whether the browser has yet to answer that, in a test, which has no
+    /// `BrowserWatcher` to know it.
+    var browserStalled: (() -> Bool)?
     /// A refused open's window on its way back to the frame it had: a press
     /// meanwhile is held until it is there (the last press wins).
     private var restoring: CGRect?
@@ -1003,6 +1006,7 @@ final class SidebarInstance: ObservableObject {
         let w = min(Double(room), Double(SidebarGeometry.widths.upperBound))
         if w != width { width = w }
         o.answered = true
+        postponed = 0
         if abs(at.minX - real.minX) >= 0.5, !o.corrected {
             o.corrected = true
             opening = o
@@ -1362,7 +1366,7 @@ final class SidebarInstance: ObservableObject {
     /// False while the browser has stopped answering (BrowserWatcher): each
     /// call to its window would wait out a second, so the resize leaves it
     /// alone until it speaks again.
-    private var browserAnswers: Bool { window.watcher?.isStalled != true }
+    private var browserAnswers: Bool { browserStalled?() != true && window.watcher?.isStalled != true }
     /// Ends a single step whose window has not answered in time.
     private var stepEnd: DispatchWorkItem?
     /// Starts resizing. False when there is no window at rest to resize against.
