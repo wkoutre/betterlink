@@ -457,7 +457,7 @@ test("a tab put at an index during the reading has the snapshot read again, not 
   assert.deepEqual(out.map((m) => m.seq), [1, 2]);
 });
 
-test("tabs that keep moving under the snapshot stop the readings at three, and the moves follow it", async () => {
+test("tabs that keep moving under the snapshot stop the readings at three, the moves follow it, and another snapshot settles the order", async () => {
   const { chrome, out, b } = setup();
   const slow = slowGetAll(chrome);
   const pending = b.snapshot();
@@ -469,6 +469,56 @@ test("tabs that keep moving under the snapshot stop the readings at three, and t
   await pending;
   assert.deepEqual(out.map((m) => m.type + ":" + (m.kind || "")), ["snapshot:", "event:tabMoved"], "only the move during the last reading");
   assert.equal(out[1].toIndex, 2);
+  await slow.next();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(out.slice(2).map((m) => m.type), ["snapshot"]);
+  assert.equal(slow.reads.length, 0, "quiet again: no more readings");
+});
+
+// At a connect the copy takes a snapshot and the app, joining, asks for one.
+test("two snapshots asked for at once are one reading, and the tab that moved meanwhile is in it", async () => {
+  const { chrome, out, b } = setup();
+  const slow = slowGetAll(chrome);
+  const own = b.snapshot();
+  await slow.started();
+  const asked = b.handle({ type: "cmd", id: "s1", op: "snapshot" });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(slow.reads.length, 1, "the second waits for the same reading");
+  chrome.tabs.onCreated.fire({ id: 12, windowId: 1, index: 1, title: "", url: "https://c.test/" });
+  await slow.next();
+  await slow.next();
+  await Promise.all([own, asked]);
+  assert.deepEqual(out.map((m) => m.type), ["snapshot", "ack"]);
+  assert.equal(out[1].ok, true);
+});
+
+test("a snapshot asked for with icons gets them from a reading that began without", async () => {
+  const chrome = fakeChrome();
+  const out = [];
+  let icons = 0;
+  const b = createBridge(chrome, (m) => out.push(m), () => 1, async () => { icons++; return "data:image/png;base64,AA=="; });
+  await b.snapshot();
+  await new Promise((r) => setTimeout(r, 0));
+  icons = 0;
+  await Promise.all([b.snapshot({ icons: false }), b.snapshot()]);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(icons > 0);
+});
+
+test("a snapshot asked for after the browser went quiet asks it again, and the first answer is used", async () => {
+  const { out, b, answer, elapse, real } = stuckSetup("windows.getAll");
+  const first = b.snapshot();
+  await new Promise((r) => setImmediate(r));
+  const never = answer["windows.getAll"];
+  elapse(5000);
+  const second = b.snapshot();
+  await new Promise((r) => setImmediate(r));
+  assert.notEqual(answer["windows.getAll"], never, "asked again");
+  answer["windows.getAll"](await real.getAll());
+  await Promise.all([first, second]);
+  never(await real.getAll());
+  await new Promise((r) => setImmediate(r));
+  assert.equal(out.filter((m) => m.type === "snapshot").length, 1, "the late answer changes nothing");
 });
 
 test("an ack that comes while a snapshot is read waits behind it, so the app has the tab it names", async () => {
