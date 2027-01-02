@@ -28,7 +28,7 @@ extension AgentCommand {
         if command == "tabs.helper.list" { return AgentResponseJSON.success(["browsers": tabHelpers()]) }
         if command == "tabs.helper.set" { return setTabHelper(input) }
         if command == "sidebar.history" { return sidebarHistory() }
-        if command == "sidebar.undo" || command == "sidebar.redo" { return sidebarTurn(forward: command == "sidebar.redo") }
+        if command == "sidebar.undo" || command == "sidebar.redo" { return sidebarTurn(forward: command == "sidebar.redo", skip: input["skip"] as? Bool == true) }
         if command == "bar.show" { return barShow() }
         if command == "bar.search" { return barSearch(input) }
         if command == "bar.run" { return barRun(input) }
@@ -359,8 +359,17 @@ extension AgentCommand {
     /// `sidebar undo` and `sidebar redo`: what ⌘Z and ⇧⌘Z do in the sidebar.
     /// Saved rows change in sidebar.json (the app shows it at once); closed
     /// tabs open again, or close again, through their browser's Tabs extension.
-    static func sidebarTurn(forward: Bool) -> Data {
+    /// `skip` passes over closed tabs that can't be opened again.
+    static func sidebarTurn(forward: Bool, skip: Bool = false) -> Data {
         let store = SidebarStore(folder: SettingsFolder.resolve())
+        if skip {
+            let h = store.history()
+            guard let step = forward ? h.redo.last : h.undo.last, step.tabs != nil else {
+                return AgentResponseJSON.failure("Only closed tabs can be passed over, and the next step isn't that. Run it without --skip.")
+            }
+            do { try store.turned(step.id, forward: forward) } catch { return AgentResponseJSON.failure(error.localizedDescription) }
+            return AgentResponseJSON.success(["skipped": step.label])
+        }
         let access = ProLicense.current()
         do {
             switch try store.turn(forward: forward, allowed: { before, after in
@@ -395,7 +404,7 @@ extension AgentCommand {
         hub.start()
         // The browser profile: its extension's id, which stays the same across restarts (SidebarHoldsModel.key).
         guard let s = waitForSessions(hub).first(where: { ($0.instance.flatMap { $0.isEmpty ? nil : $0 } ?? $0.id) == closed.browser }) else {
-            throw TabError(message: "The browser those tabs were in isn't open with the Tabs extension. Open it, then run this again.")
+            throw TabError(message: "The browser those tabs were in isn't open with the Tabs extension. Open it, then run this again, or add --skip to pass over them.")
         }
         if forward {
             let ids = Set(closed.reopened ?? [])
@@ -408,16 +417,20 @@ extension AgentCommand {
             return nil
         }
         let window = closed.windowId.flatMap { s.store.entry($0) == nil ? nil : $0 }
-        var made: [Int] = []
+        var made: [Int] = [], silent = false
         for t in closed.tabs.sorted(by: { $0.index < $1.index }) {
             let cmd = Command.openInBackground(t.url, windowId: window)
             hub.send(cmd, to: s.socketPath)
-            guard acks.wait(cmd.id, seconds: 3)?.ok == true, let tab = acks.tab(cmd.id) else { continue }
+            guard let answer = acks.wait(cmd.id, seconds: 3) else { silent = true; continue }
+            guard answer.ok, let tab = acks.tab(cmd.id) else { continue }
             made.append(tab)
             if window != nil, s.can(.move) { hub.send(.move(tab, to: t.index), to: s.socketPath) }
         }
         guard !made.isEmpty else {
-            throw TabError(message: "The browser didn't open the tabs again. They are still the next to undo: run betterlink sidebar undo again.")
+            if silent { throw TabError(message: "The browser didn't answer. The tabs are still the next to undo: run betterlink sidebar undo again, or add --skip to pass over them.") }
+            // Refused, as it would be every time: not in the way of the steps before it.
+            try store.turned(step.id, forward: false)
+            throw TabError(message: "The browser refuses to open those pages again, so this step is passed over. The next betterlink sidebar undo undoes the one before it.")
         }
         try store.turned(step.id, forward: false)
         try store.reopened(made, in: step.id)

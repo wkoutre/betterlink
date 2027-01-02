@@ -100,6 +100,11 @@ final class SidebarInstance: ObservableObject {
     /// answering: nothing was refused, so the sidebar stays wanted, off the
     /// screen, until the browser answers and it is settled again.
     private(set) var awaitsBrowser = false
+    /// How many opens were given up that way: a browser that misses every one
+    /// would have its window narrowed and put back over and over, so after
+    /// the third the open counts as refused.
+    private var postponed = 0
+    private static let mostPostponed = 3
     /// Has the browser asked to say when it answers, and this window settled
     /// then (`BrowserWatcher.missed`). Tests set their own.
     var askBrowser: (() -> Void)?
@@ -981,7 +986,7 @@ final class SidebarInstance: ObservableObject {
         let real = onScreenFrame
         // Past the cap: a browser slower than that, or one that never took the size.
         if lastCapped {
-            if !o.pressed, o.unanswered, let ask = asksBrowser { return postpone(o, ask) }
+            if !o.pressed, o.unanswered, postponed < Self.mostPostponed, let ask = asksBrowser { return postpone(o, ask) }
             return refuse(o, real: real, .noSize)
         }
         // Took part and stopped: as far as it goes. (Not moved at all and taken as stopped, `stops` already says so.)
@@ -1056,6 +1061,7 @@ final class SidebarInstance: ObservableObject {
         DragTrace.log("open: window \(window.number) not answered within \(WindowSteps.cap) s: waits for its browser")
         opening = nil
         awaitsBrowser = true
+        postponed += 1
         sidebar.updatePickedKeys()
         closePanelNow()
         unpair()

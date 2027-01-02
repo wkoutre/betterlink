@@ -627,13 +627,13 @@ struct AgentSidebarTests {
         try store.update { $0 = SidebarLibrary(profiles: [SidebarProfile(name: "Primary", items: [nested(SidebarProfile.maxNesting)])]) }
         let deepest = try #require(try lib(f).profiles[0].allIDs.last)
         let r = call("sidebar.folders.add", ["name": "X", "to": deepest.uuidString], in: f)
-        #expect(!r.ok && r.error == "Folders go 100 deep at most. Put this higher up.")
+        #expect(!r.ok && r.error == "Folders go 32 deep at most. Put this higher up.")
         #expect(call("sidebar.folders.add", ["name": "Y"], in: f).ok)
-        try store.update { $0 = SidebarLibrary(profiles: [SidebarProfile(name: "Primary", items: [nested(120)])]) }
+        try store.update { $0 = SidebarLibrary(profiles: [SidebarProfile(name: "Primary", items: [nested(45)])]) }
         #expect(call("sidebar.folders.add", ["name": "Z"], in: f).ok)
         #expect(call("sidebar.items.remove", ["id": try lib(f).profiles[0].items[0].id.uuidString, "withContents": true], in: f).ok)
         _ = try store.turn(forward: false)
-        #expect(try lib(f).profiles[0].nesting == 120)
+        #expect(try lib(f).profiles[0].nesting == 45)
     }
 
     // MARK: Imports that leave something out

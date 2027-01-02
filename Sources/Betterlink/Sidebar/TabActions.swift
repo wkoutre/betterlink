@@ -83,11 +83,20 @@ extension TabsModel {
 
     /// Undo (or Redo, `forward`) of tabs the sidebar closed: opens each again
     /// where it was, behind the tab you are on, or closes again those Undo
-    /// opened. Says why when it can't, and then the step stays the next to undo.
+    /// opened. Says why when its browser isn't there: the step stays the next
+    /// to undo, and a second try passes over it.
     func turn(_ step: SidebarHistory.Step, forward: Bool, store: SidebarStore) -> String? {
         guard let closed = step.tabs else { return nil }
         guard let s = sessions.first(where: { SidebarHoldsModel.key($0) == closed.browser }) else {
-            return "The browser those tabs were in isn't open with the Tabs extension."
+            // Asked for twice: that browser may be gone for good, and would
+            // hold up every step before it.
+            guard awaitedStep == step.id else {
+                awaitedStep = step.id
+                return "The browser those tabs were in isn't open with the Tabs extension. \(forward ? "Redo" : "Undo") again to pass over this step."
+            }
+            awaitedStep = nil
+            try? store.turned(step.id, forward: forward)
+            return "Passed over \(step.label): its browser isn't open."
         }
         if forward {
             let ids = Set(closed.reopened ?? [])
@@ -101,7 +110,9 @@ extension TabsModel {
         // In their own window when it is still open, else the browser's front one.
         let window = closed.windowId.flatMap { s.store.entry($0) == nil ? nil : $0 }
         // Undone once the tabs are on their way, so a second ⌘Z doesn't open
-        // them twice; put back when none of them opens (`answered`).
+        // them twice. A page the browser refuses (Firefox opens no file: or
+        // about: page for an extension) would be refused every time, so the
+        // step isn't put back: the ones before it can still be undone.
         try? store.turned(step.id, forward: false)
         reopened[step.id] = []
         for t in closed.tabs.sorted(by: { $0.index < $1.index }) {

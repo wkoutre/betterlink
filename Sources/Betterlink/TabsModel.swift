@@ -370,10 +370,6 @@ final class TabsModel: ObservableObject {
             if ok, let tab {
                 reopened[r.step, default: []].append(tab)
                 try? r.store.reopened(reopened[r.step] ?? [], in: r.step)
-            } else if !ok, reopened[r.step]?.isEmpty ?? true, !reopening.values.contains(where: { $0.step == r.step }) {
-                // None of its tabs opened: it is the next to undo again.
-                try? r.store.turned(r.step, forward: true)
-                SidebarLibraryModel.shared.readHistory()
             }
         }
         if let top = toTop.removeValue(forKey: command) {
@@ -495,6 +491,8 @@ final class TabsModel: ObservableObject {
     private var reopening: [String: (step: UUID, store: SidebarStore)] = [:]
     /// Starts afresh each time Undo opens a step's tabs, so Redo closes only those.
     var reopened: [UUID: [Int]] = [:]
+    /// The step last not undone because its browser isn't open (`turn`).
+    var awaitedStep: UUID?
 
     /// Opens waiting for their tab, to move it where it belongs: the New Tab
     /// field's to the top (#39), an unsaved link's to where it was dropped.

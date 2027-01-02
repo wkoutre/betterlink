@@ -648,11 +648,13 @@ const sidebar = Cli.create('sidebar', {
   .command('undo', {
     description:
       "Undo the last thing done in the sidebar or by these commands (a move, a removal, a rename, tabs the sidebar closed), as ⌘Z in the sidebar does",
-    run: () => core('sidebar.undo', {}),
+    options: z.object({ skip: z.boolean().optional().describe('Pass over closed tabs whose browser is gone, without opening them') }),
+    run: (c) => core('sidebar.undo', c.options),
   })
   .command('redo', {
     description: 'Do again what undo took back, as ⇧⌘Z in the sidebar does',
-    run: () => core('sidebar.redo', {}),
+    options: z.object({ skip: z.boolean().optional().describe('Pass over closed tabs whose browser is gone, without closing them') }),
+    run: (c) => core('sidebar.redo', c.options),
   })
   .command('history', {
     description: 'What undo and redo would do, the next one first',

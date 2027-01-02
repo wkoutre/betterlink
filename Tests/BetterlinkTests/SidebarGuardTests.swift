@@ -2539,6 +2539,20 @@ struct GuardCase: CustomStringConvertible {
         #expect(rig.open && !rig.instance.awaitsBrowser && abs(rig.fake.frame.width - (start.width - 280)) < 2, "window at \(rig.fake.frame)")
     }
 
+    /// A browser that misses every open is refused after the third, instead of
+    /// having its window narrowed and put back for ever.
+    @Test func aBrowserThatNeverAnswersIsRefusedInTheEnd() {
+        let screen = Display(frame: CGRect(x: 0, y: 0, width: 2056, height: 1290),
+                             visibleFrame: CGRect(x: 0, y: 0, width: 2056, height: 1259), scale: 2)
+        let start = CGRect(x: 0, y: 0, width: 2056, height: 1259)
+        let rig = SidebarRig(displays: [screen], frame: start, side: .left, width: 280, behaviour: BrowserBehaviour(), hidden: false)
+        rig.instance.askBrowser = {}
+        rig.fake.behaviour.hangs = true
+        rig.follow()
+        for _ in 0..<6 where !rig.instance.hidden { rig.rest() }
+        #expect(rig.instance.hidden, "still opening")
+    }
+
     /// PR 83's accessibility steps of the edge (VoiceOver's increment, 10 pt
     /// each, about 55 ms apart, held past the limit), with the sidebar on the
     /// left of a browser that takes 30 to 100 ms per call: each step adds to

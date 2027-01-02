@@ -126,9 +126,10 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
         set { theme = newValue }
     }
 
-    /// The most folders inside each other: far more than anyone makes, and
-    /// few enough that the file can always be read again.
-    public static let maxNesting = 100
+    /// The most folders inside each other, as an import keeps. Reading and
+    /// saving go one call deeper per folder, and saves run on a queue whose
+    /// stack is 512 KB: a debug build ran out of it at 100 (PR 286).
+    public static let maxNesting = 32
 
     /// How many folders are inside each other, at most.
     var nesting: Int {
