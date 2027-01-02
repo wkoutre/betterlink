@@ -318,10 +318,10 @@
         },
         {
           "id": "sidebar-extension",
-          "revision": 6,
-          "changed": "The extension now pictures each page as it comes to the front, for the tab switcher, in memory only. Firefox asks to allow all websites when it updates.",
+          "revision": 7,
+          "changed": "The extension now comes from the Chrome Web Store, with no Developer mode. A copy loaded from a folder still works; the Sidebar page can switch it.",
           "title": "Add the Tabs extension",
-          "body": "The extension tells betterlink about tabs the moment they change, runs Command Bar actions and pictures pages for the tab switcher. Open Extensions Page opens chrome://extensions and the extension's folder in Finder. Turn on Developer mode and drag the folder onto the page, once per browser profile, and leave Developer mode on.",
+          "body": "The extension tells betterlink about tabs the moment they change, runs Command Bar actions and pictures pages for the tab switcher. The button opens its page in the Chrome Web Store, where you click Add, once per browser profile. Firefox and Zen ask to install it as an add-on instead.",
           "status": "tabsExtension",
           "control": "showExtension",
           "cli": "betterlink tabs extension --open \"Google Chrome\"",

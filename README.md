@@ -164,7 +164,7 @@ Turn on **General › Show the Log page** to see every link, where it went, and 
 
 ## Sidebar
 
-A sidebar beside every Chromium browser, Firefox, Zen and Safari window, Arc-style, with every open tab synced both ways the instant anything changes and no polling: a small browser extension pushes each tab event to betterlink over native messaging, and betterlink's open, switch and close commands go back the same way. Off until you open the Sidebar page, show the sidebar and connect a browser. The Sidebar page shows only **Show the sidebar** until that is on. The extension comes with the app: the browser's **Set Up…** on the Sidebar page walks you through it, opening chrome://extensions with the extension's folder beside it; turn on Developer mode, drag the folder onto the page, once per browser profile, and the guide turns green when it connects. After that it updates with betterlink. Safari's copy comes inside the app: turn on betterlink Tabs in Safari Settings, Extensions, set it to Always Allow on Every Website, and turn on the Safari row's Attach switch (a signed betterlink only). See [docs/tabs.md](docs/tabs.md).
+A sidebar beside every Chromium browser, Firefox, Zen and Safari window, Arc-style, with every open tab synced both ways the instant anything changes and no polling: a small browser extension pushes each tab event to betterlink over native messaging, and betterlink's open, switch and close commands go back the same way. Off until you open the Sidebar page, show the sidebar and connect a browser. The Sidebar page shows only **Show the sidebar** until that is on. The browser's **Set Up…** on the Sidebar page walks you through it: it opens [the extension in the Chrome Web Store](https://chromewebstore.google.com/detail/gjjllnebeeegbipppiclhlomdppbnljh), you click Add, once per browser profile, and the guide turns green when it connects. The browser keeps it up to date. Firefox and Zen install it as an add-on that comes with betterlink. A copy you loaded from a folder in an earlier version still works; **Switch to Store…** in the browser's row moves it over. Safari's copy comes inside the app: turn on betterlink Tabs in Safari Settings, Extensions, set it to Always Allow on Every Website, and turn on the Safari row's Attach switch (a signed betterlink only). See [docs/tabs.md](docs/tabs.md).
 
 With the extension connected, Sidebar page › Tabs › **Switch to a tab that has the link** (off by default, part of Pro) makes a link from another app whose page is already open in the profile it was routed to bring that tab forward instead of opening a second copy. Where the link goes is decided exactly as before.
 
@@ -221,7 +221,7 @@ betterlink sidebar settings set --side left --width 300
 betterlink tabs list
 betterlink tabs close-others --tab 1234
 betterlink tabs save 1234,1235 --folder "Read later"          # save open tabs in a new folder (or --to favorites, or a folder's id)
-betterlink tabs extension                                     # where the Tabs extension is, for Load unpacked
+betterlink tabs extension                                     # the Tabs extension: its Chrome Web Store page, and its folder
 betterlink tabs setup --browser "Google Chrome"               # set up a browser's tab helper, as the Sidebar page does
 betterlink tabs setup --browser Safari                         # open Safari Settings at the betterlink Tabs extension, which only you can turn on
 betterlink sync set --folder ~/Dropbox/betterlink             # sync through a folder your cloud drive keeps in sync

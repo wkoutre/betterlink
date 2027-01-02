@@ -32,6 +32,34 @@ struct ConnectionsTests {
         #expect(line.hasSuffix("Reload the Tabs extension in chrome://extensions for Personal (0.2.0), which runs an older copy than betterlink's, or load the folder Show in Finder opens."))
     }
 
+    /// The browser updates a store copy on its own, some time after
+    /// betterlink's update: nothing for the person to do, so nothing is said.
+    @Test func anOlderStoreCopyIsLeftToTheBrowser() {
+        let c = ExtensionConnections(running: true, sessions: [("Work", "0.9.1"), ("Personal", "0.9.1")], folderVersion: "0.9.2",
+                                     fromStore: [true, false])
+        #expect(c.profiles.map(\.name) == ["Personal", "Work"])
+        #expect(c.profiles.map(\.needsReload) == [true, false])
+        let store = ExtensionConnections(running: true, sessions: [("Work", "0.9.1")], folderVersion: "0.9.2", fromStore: [true])
+        #expect(store.state == .connected)
+        #expect(store.line(browser: "Google Chrome", helperSetUp: true) == "Connected: Work (0.9.1).")
+        #expect(store.moveToStoreLine == nil)
+    }
+
+    @Test func aCopyFromTheFolderIsToldHowToSwitch() {
+        func c(_ s: [(name: String?, version: String?)], _ store: [Bool?]) -> ExtensionConnections {
+            ExtensionConnections(running: true, sessions: s, folderVersion: "0.9.1", fromStore: store)
+        }
+        let one = c([("Work", "0.9.1"), ("Home", "0.9.1")], [false, true])
+        #expect(one.state == .connected, "it still works")
+        #expect(one.loadedFromFolder == ["Work"])
+        #expect(one.moveToStoreLine?.hasPrefix("Work runs a copy loaded from a folder, which still works. ") == true)
+        #expect(c([("C", "0.9.1"), ("A", "0.9.1"), ("B", "0.9.1")], [false, false, false]).moveToStoreLine?
+            .hasPrefix("A, B and C run copies loaded from a folder") == true)
+        // Not known yet (its profile isn't found), or Firefox: nothing to switch.
+        #expect(c([("Work", "0.9.1")], [nil]).moveToStoreLine == nil)
+        #expect(c([("Work", "0.9.1")], []).moveToStoreLine == nil)
+    }
+
     /// MAC-MINI-24, 2026-12-17: Dia's "Uniswap" copy said hello and never
     /// sent its tabs, and `tabs helpers` called it connected like the rest.
     @Test func aCopyThatSentNoTabsSaysWhatItWaitsFor() {

@@ -422,9 +422,9 @@ extension AgentCommand {
 
     /// Where browsers load the Tabs extension from on this Mac, after making
     /// sure this app's copy is there (the Sidebar page's Show in Finder).
-    /// With `open` (a browser), also opens its chrome://extensions and shows
-    /// the folder in Finder, or in Firefox and Zen opens the add-on to install:
-    /// the setup guide's Open Extensions Page (Install Add-on).
+    /// With `open` (a browser), also opens the extension's page in the Chrome
+    /// Web Store there, or in Firefox and Zen the add-on to install: the
+    /// setup guide's Open Chrome Web Store (Install Add-on).
     static func tabsExtension(_ input: [String: Any] = [:]) -> Data {
         var openIn: Browser?
         if let v = input["open"] {
@@ -450,7 +450,9 @@ extension AgentCommand {
             "path": folder.path,
             "version": version,
             "id": HostRegistration.extensionId,
-            "load": "Once per browser profile: open chrome://extensions, turn on Developer mode, click Load unpacked and choose this folder. Leave Developer mode on. The extension then updates with betterlink.",
+            "store": HostRegistration.storePage.absoluteString,
+            "install": "Once per browser profile: open the store page and click Add. The browser then updates it. To switch a profile that loaded it from the folder (tabs helpers: fromStore false), click Remove on that page, then Add.",
+            "load": "For development, or a browser that can't use the store: open chrome://extensions, turn on Developer mode, click Load unpacked and choose this folder. Leave Developer mode on. That copy updates with betterlink.",
         ]
         // Firefox and Zen install an add-on file instead (tabs extension --open Firefox).
         if let xpi = TabsModel.addOnFile {
@@ -460,7 +462,7 @@ extension AgentCommand {
             // The agent runs on the main thread; the open waits on its run loop.
             let problem: String?? = MainActor.assumeIsolated {
                 var answer: String??
-                TabsModel.openExtensionsPage(in: b) { answer = .some($0) }
+                TabsModel.openInstallPage(in: b) { answer = .some($0) }
                 let deadline = Date().addingTimeInterval(10)
                 while answer == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
                 return answer
@@ -506,7 +508,7 @@ extension AgentCommand {
             let c = ExtensionConnections(
                 running: !NSRunningApplication.runningApplications(withBundleIdentifier: b.bundleId).isEmpty,
                 sessions: mine.map { (name: profileName($0, b), version: $0.extensionVersion) },
-                folderVersion: folderVersion, waiting: mine.map(Self.waiting))
+                folderVersion: folderVersion, waiting: mine.map(Self.waiting), fromStore: mine.map { fromStore($0, b) })
             let helper = helperState(b)
             var row: [String: Any] = [
                 "browser": b.name, "bundleId": b.bundleId, "helper": helper,
@@ -514,6 +516,7 @@ extension AgentCommand {
                 "profiles": c.profiles.map { p -> [String: Any] in
                     var row: [String: Any] = ["profile": p.name ?? NSNull(), "version": p.version ?? NSNull(), "outdated": p.needsReload,
                                               "tabs": p.waiting == nil]
+                    if let store = p.fromStore { row["fromStore"] = store }
                     // Said hello and sent no tabs: what it waits on the browser for.
                     if case .browser(let call)? = p.waiting { row["waitingOn"] = ["step": call.step, "since": ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: call.since / 1000))] }
                     if case .noAnswer? = p.waiting { row["answers"] = false }
@@ -552,10 +555,22 @@ extension AgentCommand {
     /// The name of the browser profile a connection runs in, as the app finds
     /// it (TabsModel.lookUpProfiles), or nil.
     private static func profileName(_ s: BrowserSession, _ b: Browser) -> String? {
-        guard let instance = s.instance, let folder = b.hostFolder else { return nil }
-        let root = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support").appendingPathComponent(folder)
+        guard let instance = s.instance, let root = profilesRoot(b) else { return nil }
         return TabsModel.readProfile(instance: instance, browserPid: s.browserPid, b, root)?.1
+    }
+
+    /// Whether a session's copy came from the Chrome Web Store (`Profile.fromStore`).
+    private static func fromStore(_ s: BrowserSession, _ b: Browser) -> Bool? {
+        guard let instance = s.instance, let root = profilesRoot(b),
+              let ref = TabsModel.readProfile(instance: instance, browserPid: s.browserPid, b, root)?.0 else { return nil }
+        return TabsModel.isStoreCopy(s, in: ref, b, root)
+    }
+
+    private static func profilesRoot(_ b: Browser) -> URL? {
+        b.hostFolder.map {
+            FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support").appendingPathComponent($0)
+        }
     }
 
     /// Writes (or removes) the one file that lets a browser start betterlink's

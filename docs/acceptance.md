@@ -64,7 +64,7 @@ A feature of the Tabs extension ships to every supported browser whose API can r
 For a change to the extension, the helper, pairing or the sidebar's states, run the flows that have no automated check on MAC-MINI-16 (never on MAC-MINI-24, Nick's daily computer, beyond read-only commands):
 
 1. Build: `make build`, run the dev build with `BETTERLINK_HOME` set to a temporary folder.
-2. In Dia and in Chrome, make a new browser profile, load `betterlink tabs extension` with Load unpacked (flow A), then a second (flow B).
+2. In Dia and in Chrome, make a new browser profile, add the extension from the Chrome Web Store, or load `betterlink tabs extension`'s folder with Load unpacked when testing an unpublished one (flow A), then a second (flow B).
 3. Quit and start the dev build again (C, G). Switch Dia profiles in one window (H).
 4. After each step: `python3 scripts/acceptance-probe.py --cli <dev build's betterlink> --expect Dia:<profile>`. It exits 0 only when every connected copy has sent its tabs, and otherwise prints what each is waiting for. Take a screenshot of each window's sidebar for the PR.
 

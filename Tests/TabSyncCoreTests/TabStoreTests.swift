@@ -476,5 +476,13 @@ struct ProfileTests {
         #expect(ProfileLocator.directory(instance: "betterlink-instance-bbb", dataFolder: root) == "Profile 1")
         #expect(ProfileLocator.directory(instance: "betterlink-instance-aaa", dataFolder: root) == "Default")
         #expect(ProfileLocator.directory(instance: "betterlink-instance-zzz", dataFolder: root) == nil)
+        // Where a copy came from: the browser unpacks the store's under
+        // Extensions; one loaded from a folder leaves nothing there.
+        let store = root.appendingPathComponent("Profile 1/Extensions/\(HostRegistration.extensionId)/0.9.1_0")
+        try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
+        func fromStore(_ v: String, _ dir: String) -> Bool { ProfileLocator.isStoreCopy(version: v, directory: dir, dataFolder: root) }
+        #expect(fromStore("0.9.1", "Profile 1"))
+        #expect(!fromStore("0.9.1", "Default"))
+        #expect(!fromStore("0.9", "Profile 1") && !fromStore("0.9.10", "Profile 1"), "the whole version, not its start")
     }
 }

@@ -4,7 +4,7 @@ How the Tabs extension gets into the store, and every field to paste. The dashbo
 
 ## The id
 
-The item exists in the store as a draft: id `gjjllnebeeegbipppiclhlomdppbnljh`, <https://chromewebstore.google.com/detail/gjjllnebeeegbipppiclhlomdppbnljh> once it is published.
+The item's id is `gjjllnebeeegbipppiclhlomdppbnljh`, <https://chromewebstore.google.com/detail/gjjllnebeeegbipppiclhlomdppbnljh>.
 
 The store gives each item its own id and refuses an upload whose manifest has a `key`. So the item was created first, from a package without one, and its public key (Dashboard › Package › View public key) is now the `key` in `browser-extension/manifest.json`. An unpacked copy and the store copy therefore have the same id, which is `HostRegistration.extensionId`; a test checks the key gives that id.
 
@@ -16,7 +16,7 @@ A copy loaded before that change had another id. Reload it, then press Set Up Ag
 scripts/package-extension.sh        # writes dist/betterlink-tabs-<version>.zip
 ```
 
-The zip holds the manifest without its `key`, `background.js`, `bridge.js`, `reconnect.js` and `icons/`. The app bundle carries the same files with the `key` (docs/tabs.md, "The extension on a Mac without the repository"): that is how the extension reaches a Mac until the store item is published. The icons are betterlink's app icon (`swift scripts/make-icon.swift browser-extension/icons/128.png 128`, and 48, 32, 16).
+The zip holds the manifest without its `key`, `background.js`, `bridge.js`, `reconnect.js` and `icons/`. The app bundle carries the same files with the `key`, for copies loaded from its folder (docs/tabs.md, "The folder"). The icons are betterlink's app icon (`swift scripts/make-icon.swift browser-extension/icons/128.png 128`, and 48, 32, 16).
 
 ## When to submit
 

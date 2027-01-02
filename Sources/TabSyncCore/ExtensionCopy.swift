@@ -2,6 +2,10 @@ import Foundation
 
 /// The Tabs extension as files on this Mac.
 ///
+/// People add the extension from the Chrome Web Store
+/// (`HostRegistration.storePage`), and the browser updates it. This folder is
+/// for copies loaded from it before the store had one, and for development.
+///
 /// The extension ships inside betterlink.app (Contents/Resources/browser-extension).
 /// A browser loads an unpacked extension from a folder and remembers that
 /// folder's path, so the app keeps a copy in one fixed folder (`folder`) and

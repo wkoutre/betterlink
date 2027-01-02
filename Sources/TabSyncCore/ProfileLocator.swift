@@ -42,4 +42,16 @@ public enum ProfileLocator {
         }
         return nil
     }
+
+    /// Whether the copy running `version` in the profile folder `directory`
+    /// came from the Chrome Web Store. The browser unpacks a store copy into
+    /// `<profile folder>/Extensions/<extension id>/<version>_<n>`; a copy
+    /// loaded from a folder runs in that folder and has none.
+    public static func isStoreCopy(version: String, directory: String, dataFolder: URL,
+                                   extensionId: String = HostRegistration.extensionId) -> Bool {
+        let installed = dataFolder.appendingPathComponent(directory)
+            .appendingPathComponent("Extensions").appendingPathComponent(extensionId)
+        let versions = (try? FileManager.default.contentsOfDirectory(atPath: installed.path)) ?? []
+        return versions.contains { $0.hasPrefix(version + "_") }
+    }
 }
