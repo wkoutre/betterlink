@@ -521,6 +521,36 @@ test("a snapshot asked for after the browser went quiet asks it again, and the f
   assert.equal(out.filter((m) => m.type === "snapshot").length, 1, "the late answer changes nothing");
 });
 
+test("a highlight of no tab at all (Zen showing another workspace) sends the list again", async () => {
+  const chrome = fakeChrome();
+  chrome.tabs.onHighlighted = ev();
+  const out = [];
+  const b = createBridge(chrome, (m) => out.push(m), () => 1);
+  b.attach();
+  await b.snapshot();
+  chrome.tabs.onHighlighted.fire({ windowId: 1, tabIds: [10] });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(out.length, 1);
+  chrome.tabs.onHighlighted.fire({ windowId: 1, tabIds: [] });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(out.map((m) => m.type), ["snapshot", "snapshot"]);
+});
+
+test("a window Zen opens is followed by the list; another browser's isn't", async () => {
+  for (const [name, want] of [["Zen", ["event", "snapshot"]], ["Firefox", ["event"]]]) {
+    const chrome = fakeChrome();
+    chrome.runtime.getBrowserInfo = async () => ({ name });
+    const out = [];
+    const b = createBridge(chrome, (m) => out.push(m), () => 1);
+    b.attach();
+    await b.snapshot();
+    out.length = 0;
+    chrome.windows.onCreated.fire({ id: 2, type: "normal", focused: true });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(out.map((m) => m.type), want, name);
+  }
+});
+
 test("an ack that comes while a snapshot is read waits behind it, so the app has the tab it names", async () => {
   const { chrome, out, b } = setup();
   const slow = slowGetAll(chrome);

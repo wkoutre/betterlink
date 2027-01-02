@@ -334,6 +334,12 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
     for (const w of wins) for (const t of w.tabs || []) sendFavicon(t);
   }
 
+  // The list changed in a way no event tells.
+  const listAgain = () => { snapshot({ icons: false }).catch(() => {}); };
+  const isZen = (async () => {
+    try { return (await chrome.runtime.getBrowserInfo()).name === "Zen"; } catch { return false; }
+  })();
+
   // The window events take a filter of window types; the tab events take none.
   const windowFilter = { windowTypes: WINDOW_TYPES };
   const listeners = [
@@ -378,6 +384,9 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
       if (!WINDOW_TYPES.includes(w.type)) return; // where the filter couldn't be given (attach)
       told.add(w.id);
       emit("windowCreated", windowBody(w));
+      // Zen opens a window with every workspace's tabs announced, and lists
+      // only the front one's.
+      isZen.then((zen) => { if (zen) listAgain(); });
     }, windowFilter],
     // Every type: a window sent because a tab named it (DevTools) is reported
     // gone as well.
@@ -391,6 +400,15 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
       if (previews) previews.focused(windowId);
     }, windowFilter],
   ];
+  // Zen lists only the tabs of the workspace in front, and sends nothing when
+  // another comes to the front but the tab that shows then. Where that is the
+  // empty tab Zen keeps in each, the one word of it is a highlight of no tab
+  // at all, which no other browser sends (Zen 1.28, live).
+  if (chrome.tabs.onHighlighted) {
+    listeners.push([chrome.tabs.onHighlighted, (info) => {
+      if (Array.isArray(info.tabIds) && info.tabIds.length === 0) listAgain();
+    }]);
+  }
   // Tab groups: made, renamed, recolored, collapsed or gone. Which tabs are
   // in one comes with each tab (its groupId, on tabUpdated).
   if (chrome.tabGroups) {
