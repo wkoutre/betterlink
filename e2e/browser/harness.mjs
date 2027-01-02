@@ -112,6 +112,23 @@ export async function launchProfile(folder, sockets, name = "Chromium (test)") {
   return { context, worker, instance };
 }
 
+// What a test ends with. Each `later(step)` runs when the test is over, passed
+// or failed, the last one first, and every one runs even when another throws.
+// `t.after` runs them first to last and stops at one that throws: deleting the
+// folder the browser still had open threw, so the browser was never closed and
+// Node waited for it for ever.
+export function teardown(t) {
+  const steps = [];
+  t.after(async () => {
+    const problems = [];
+    for (const step of steps.reverse()) {
+      try { await step(); } catch (e) { problems.push(e); }
+    }
+    if (problems.length) throw problems[0];
+  });
+  return (step) => steps.push(step);
+}
+
 // Which profile folder under `dataFolder` the app finds `instance` in
 // (ProfileLocator), or "" while it finds none.
 export function locate(instance, dataFolder) {
