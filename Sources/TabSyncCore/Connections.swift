@@ -63,12 +63,15 @@ public struct ExtensionConnections: Equatable, Sendable {
     /// tabs (`Profile.waiting`).
     /// `fromStore`: for each session, where it was installed from
     /// (`Profile.fromStore`).
+    /// `storeServes`: a Chromium browser, whose copy can be the store's. Until
+    /// its origin is known, an older copy there isn't called outdated: it may
+    /// be the store's, which reloading doesn't update.
     public init(running: Bool, sessions: [(name: String?, version: String?)], folderVersion: String?, waiting: [Waiting?] = [],
-                fromStore: [Bool?] = []) {
+                fromStore: [Bool?] = [], storeServes: Bool = false) {
         profiles = sessions.enumerated().map { i, s in
             let older = s.version.flatMap { v in folderVersion.map { ExtensionCopy.compare(v, $0) == .orderedAscending } } ?? false
             let store = i < fromStore.count ? fromStore[i] : nil
-            return Profile(name: s.name, version: s.version, needsReload: older && store != true,
+            return Profile(name: s.name, version: s.version, needsReload: older && (storeServes ? store == false : store != true),
                            waiting: i < waiting.count ? waiting[i] : nil, fromStore: store)
         }
         .sorted { ($0.name ?? "\u{10FFFF}").localizedStandardCompare($1.name ?? "\u{10FFFF}") == .orderedAscending }
@@ -92,6 +95,7 @@ public struct ExtensionConnections: Equatable, Sendable {
         let which = names.count == 1 ? last : names.dropLast().joined(separator: ", ") + " and " + last
         return "\(which) \(names.count == 1 ? "runs a copy" : "run copies") loaded from a folder, which still works. "
             + "To switch, open the store's page in that profile, click Remove, then Add on the same page. "
+            + "Removing it forgets names you gave to open tabs and turns Allow in Incognito off. "
             + "Once every profile has switched, you can turn Developer mode off."
     }
 

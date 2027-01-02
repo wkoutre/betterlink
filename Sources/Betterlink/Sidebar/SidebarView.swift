@@ -2654,7 +2654,7 @@ struct SidebarView: View {
             .buttonStyle(.dsSecondary)
             .accessibilityIdentifier("sidebar.installExtension")
             VStack(alignment: .leading, spacing: DS.Space.space2) {
-                step(1, "Click Add on the Chrome Web Store page that opens, then confirm.")
+                step(1, "Click Add on the Chrome Web Store page that opens, then confirm. If it says Remove, a copy here is turned off: click Remove, then Add.")
                 step(2, "This sidebar fills in once the extension connects.")
             }
         }

@@ -94,14 +94,25 @@ struct TabsSetupSheet: View {
     private func addText(_ add: TabsModel.AddStep, _ connections: ExtensionConnections) -> String {
         switch add {
         case .store:
-            return connections.moveToStoreLine
-                ?? "Open Chrome Web Store opens the extension's page in \(browser.name). Click Add there, then confirm. Do this once in each profile. For Incognito windows, also turn on Allow in Incognito for it in chrome://extensions."
+            let add = "Open Chrome Web Store opens the extension's page in \(browser.name). \(otherStores)Click Add there, then confirm. Do this once in each profile. For Incognito windows, also turn on Allow in Incognito for it in chrome://extensions."
+            return add + (connections.moveToStoreLine.map { "\n\n" + $0 }
+                ?? " If the page says Remove instead, that profile has a copy that is turned off: click Remove, then Add.")
         case .installAddOn:
             return "Install Add-on opens betterlink's Tabs add-on in \(browser.name), which asks whether to add it. Click Add, then allow it in private windows if you use them. Do this once in each profile."
         case .loadTemporary:
             return "This betterlink's add-on isn't signed by Mozilla, so \(browser.name) keeps it only until it quits. Open about:debugging, click Load Temporary Add-on, and choose the file Show File points to."
         case .noAddOn:
             return "This build of betterlink has no add-on for \(browser.name)."
+        }
+    }
+
+    /// What Edge and Opera want before they add anything from Google's store.
+    private var otherStores: String {
+        switch browser.bundleId {
+        case "com.microsoft.edgemac": return "If Edge offers to allow extensions from other stores, allow it. "
+        case "com.operasoftware.Opera", "com.operasoftware.OperaGX":
+            return "If the page has no Add button, first get Install Chrome Extensions from Opera's add-ons site. "
+        default: return ""
         }
     }
 

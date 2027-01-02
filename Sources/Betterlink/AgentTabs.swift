@@ -233,7 +233,7 @@ extension AgentCommand {
         // What this browser's extension can't do is refused here, saying how
         // to get it, instead of the browser's own "unknown op".
         let version = place.session.extensionVersion ?? "old"
-        let update = "This browser's Tabs extension (\(version)) can't do that; betterlink updates it, or reload it on its extensions page (tabs extension)."
+        let update = "This browser's Tabs extension (\(version)) can't do that; \(updateAdvice(place.session))"
         if let need = CommandBarActions.requiredAct(id) {
             if !place.session.can(act: need) { return AgentResponseJSON.failure(update) }
         } else if !CommandBarActions.opensPage(id), !id.hasPrefix("do:"), !id.hasPrefix("group.to/"), id != "group.new",
@@ -439,21 +439,24 @@ extension AgentCommand {
             openIn = b
         }
         let folder = ExtensionCopy.folder
+        var folderProblem: String?
         if let bundled = ExtensionCopy.bundled() {
             do { try ExtensionCopy.refresh(from: bundled, to: folder) }
-            catch { return AgentResponseJSON.failure("Couldn't put the Tabs extension in its folder: \(error.localizedDescription)") }
+            catch { folderProblem = "Couldn't put the Tabs extension in its folder: \(error.localizedDescription)" }
         }
-        guard let version = ExtensionCopy.version(of: folder) else {
-            return AgentResponseJSON.failure("This build of betterlink has no Tabs extension in it. Load browser-extension from the source folder.")
+        let version = ExtensionCopy.version(of: folder)
+        if folderProblem == nil, version == nil {
+            folderProblem = "This build of betterlink has no Tabs extension in it. Load browser-extension from the source folder."
         }
+        // Opening the store's page or the add-on needs no folder.
+        if let folderProblem, openIn == nil { return AgentResponseJSON.failure(folderProblem) }
         var out: [String: Any] = [
-            "path": folder.path,
-            "version": version,
             "id": HostRegistration.extensionId,
             "store": HostRegistration.storePage.absoluteString,
-            "install": "Once per browser profile: open the store page and click Add. The browser then updates it. To switch a profile that loaded it from the folder (tabs helpers: fromStore false), click Remove on that page, then Add.",
+            "install": "Once per browser profile: open the store page and click Add. The browser then updates it. To switch a profile that loaded it from the folder (tabs helpers: fromStore false), click Remove on that page, then Add; names given to open tabs and Allow in Incognito are lost.",
             "load": "For development, or a browser that can't use the store: open chrome://extensions, turn on Developer mode, click Load unpacked and choose this folder. Leave Developer mode on. That copy updates with betterlink.",
         ]
+        if let folderProblem { out["folderProblem"] = folderProblem } else { out["path"] = folder.path; out["version"] = version }
         // Firefox and Zen install an add-on file instead (tabs extension --open Firefox).
         if let xpi = TabsModel.addOnFile {
             out["firefox"] = ["path": xpi.path, "id": HostRegistration.geckoId, "signed": TabsModel.isSigned(addOn: xpi)] as [String: Any]
@@ -508,7 +511,8 @@ extension AgentCommand {
             let c = ExtensionConnections(
                 running: !NSRunningApplication.runningApplications(withBundleIdentifier: b.bundleId).isEmpty,
                 sessions: mine.map { (name: profileName($0, b), version: $0.extensionVersion) },
-                folderVersion: folderVersion, waiting: mine.map(Self.waiting), fromStore: mine.map { fromStore($0, b) })
+                folderVersion: folderVersion, waiting: mine.map(Self.waiting), fromStore: mine.map { fromStore($0, b) },
+                storeServes: b.family == .chromium)
             let helper = helperState(b)
             var row: [String: Any] = [
                 "browser": b.name, "bundleId": b.bundleId, "helper": helper,
@@ -564,6 +568,15 @@ extension AgentCommand {
         guard let instance = s.instance, let root = profilesRoot(b),
               let ref = TabsModel.readProfile(instance: instance, browserPid: s.browserPid, b, root)?.0 else { return nil }
         return TabsModel.isStoreCopy(s, in: ref, b, root)
+    }
+
+    /// How a copy too old for a command gets newer, which only the browser can
+    /// do for the Chrome Web Store's.
+    private static func updateAdvice(_ s: BrowserSession) -> String {
+        if let b = Browser.known.first(where: { $0.name == s.browser }), b.family == .chromium, fromStore(s, b) == true {
+            return "it came from the Chrome Web Store, and the browser updates it once the store has the newer version."
+        }
+        return "betterlink updates it, or reload it on its extensions page (tabs extension)."
     }
 
     private static func profilesRoot(_ b: Browser) -> URL? {
@@ -773,7 +786,7 @@ extension AgentCommand {
 
     private static func need(_ s: BrowserSession, _ op: Command.Op) throws {
         guard s.can(op) else {
-            throw TabError(message: "This browser's Tabs extension (\(s.extensionVersion ?? "old")) can't \(op.rawValue); reload the extension to update it.")
+            throw TabError(message: "This browser's Tabs extension (\(s.extensionVersion ?? "old")) can't \(op.rawValue); \(updateAdvice(s))")
         }
     }
 

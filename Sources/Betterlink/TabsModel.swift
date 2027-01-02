@@ -154,7 +154,8 @@ final class TabsModel: ObservableObject {
                                     sessions: mine.map { (name: $0.instance.flatMap { profiles[$0]?.name }, version: $0.extensionVersion) },
                                     folderVersion: extensionVersion,
                                     waiting: mine.map { s in s.store.hasSnapshot ? nil : s.stall.map { .browser($0) } ?? .tabs },
-                                    fromStore: mine.map { s in s.instance.flatMap { storeCopies[$0] } })
+                                    fromStore: mine.map { s in s.instance.flatMap { storeCopies[$0] } },
+                                    storeServes: b.family == .chromium)
     }
 
     /// How often, at most, what tabs show goes on while it keeps changing

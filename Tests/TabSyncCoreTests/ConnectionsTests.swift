@@ -45,6 +45,18 @@ struct ConnectionsTests {
         #expect(store.moveToStoreLine == nil)
     }
 
+    /// Until the profile is found, an older copy may be the store's, which
+    /// reloading doesn't update. Firefox's origin is never known.
+    @Test func anOlderCopyOfUnknownOriginIsNotOutdatedWhereTheStoreServes() {
+        func c(_ storeServes: Bool, _ store: Bool?) -> ExtensionConnections.State {
+            ExtensionConnections(running: true, sessions: [("Work", "0.9.1")], folderVersion: "0.9.2", fromStore: [store], storeServes: storeServes).state
+        }
+        #expect(c(true, nil) == .connected)
+        #expect(c(true, true) == .connected)
+        #expect(c(true, false) == .outdated)
+        #expect(c(false, nil) == .outdated)
+    }
+
     @Test func aCopyFromTheFolderIsToldHowToSwitch() {
         func c(_ s: [(name: String?, version: String?)], _ store: [Bool?]) -> ExtensionConnections {
             ExtensionConnections(running: true, sessions: s, folderVersion: "0.9.1", fromStore: store)
