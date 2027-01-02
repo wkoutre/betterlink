@@ -17,6 +17,7 @@ enum ConfigSwap {
     /// The text at `url`, nil when there is no file. Throws when there is one
     /// that can't be read as text: that isn't the same as no file.
     static func read(_ url: URL) throws -> String? {
+        guard try SettingsFile.exists(url) else { return nil }
         let data: Data
         do { data = try Data(contentsOf: url.resolvingSymlinksInPath()) } catch CocoaError.fileReadNoSuchFile { return nil }
         guard let text = String(data: data, encoding: .utf8) else {

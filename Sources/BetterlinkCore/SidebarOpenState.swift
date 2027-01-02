@@ -108,7 +108,7 @@ extension SidebarStore {
             let before = FileSignature.of(file)
             var library = try load()
             try change(&library)
-            try SettingsFile.write(library, to: file, what: "sidebar.json")
+            try SettingsFile.write(library, to: file, what: "sidebar.json", versioned: true)
             return Saved(library: library, before: before, after: FileSignature.of(file), wrote: true, onlyOpenFolders: false)
         }
     }
@@ -123,7 +123,7 @@ extension SidebarStore {
             var library = was
             changes.apply(to: &library)
             guard library != was else { return Saved(library: library, before: before, after: before, wrote: false, onlyOpenFolders: true) }
-            try SettingsFile.write(library, to: file, what: "sidebar.json")
+            try SettingsFile.write(library, to: file, what: "sidebar.json", versioned: true)
             return Saved(library: library, before: before, after: FileSignature.of(file), wrote: true,
                          onlyOpenFolders: library.sameApartFromOpenFolders(as: was))
         }

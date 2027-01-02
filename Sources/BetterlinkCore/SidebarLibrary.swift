@@ -734,10 +734,8 @@ public struct SidebarStore: Sendable {
     /// The saved library, or the starter one when there is no file. Throws
     /// when the file exists but is unsafe or unreadable.
     public func load() throws -> SidebarLibrary {
-        guard FileManager.default.fileExists(atPath: file.path) else { return .starter }
-        if let problem = FileSafety.problem(with: file) { throw ConfigError.unsafeFile("Refused sidebar.json: \(problem).") }
-        let lib = try JSONDecoder().decode(SidebarLibrary.self, from: Data(contentsOf: file))
-        return lib.profiles.isEmpty ? .starter : lib
+        guard let lib = try SettingsFile.read(SidebarLibrary.self, from: file), !lib.profiles.isEmpty else { return .starter }
+        return lib
     }
 
     /// Changes the library starting from what is on disk now.
@@ -746,7 +744,7 @@ public struct SidebarStore: Sendable {
         try SettingsFile.withLock(beside: file, name: ".sidebar.lock", what: "sidebar.json") {
             var lib = try load()
             try change(&lib)
-            try SettingsFile.write(lib, to: file, what: "sidebar.json")
+            try SettingsFile.write(lib, to: file, what: "sidebar.json", versioned: true)
             return lib
         }
     }

@@ -36,9 +36,7 @@ public struct RuleStore: Sendable {
     /// file exists but is unsafe or unreadable, so a damaged file is reported
     /// instead of silently routing with no rules.
     public func load() throws -> Contents {
-        guard FileManager.default.fileExists(atPath: file.path) else { return Contents() }
-        if let problem = FileSafety.problem(with: file) { throw ConfigError.unsafeFile("Refused rules.json: \(problem).") }
-        return try JSONDecoder().decode(Contents.self, from: Data(contentsOf: file))
+        try SettingsFile.read(Contents.self, from: file) ?? Contents()
     }
 
     /// Changes part of the file, starting from what is on disk now, so a
@@ -61,7 +59,7 @@ public struct RuleStore: Sendable {
     }
 
     public func save(_ contents: Contents) throws {
-        try SettingsFile.write(contents, to: file, what: "rules.json")
+        try SettingsFile.write(contents, to: file, what: "rules.json", versioned: true)
     }
 }
 

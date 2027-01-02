@@ -86,7 +86,7 @@ public enum Agent {
             case "profiles.import": return try profilesImport(env)
             case "settings.get": return try settingsGet(env)
             case "settings.set": return try settingsSet(input, env)
-            case "config.path": return .success(["path": env.folder.configFile.path, "exists": FileManager.default.fileExists(atPath: env.folder.configFile.path)])
+            case "config.path": return .success(["path": env.folder.configFile.path, "exists": SettingsFile.isThere(env.folder.configFile)])
             case "config.init": return try configInit(env)
             case "config.check": return configCheck(env)
             case "test": return try test(input, env)
@@ -219,7 +219,7 @@ public enum Agent {
             "keyRules": (c.modifierRules ?? []).count,
             "profiles": (c.profiles ?? []).count,
             "fallback": try fallbackDescription(c, env),
-            "config": FileManager.default.fileExists(atPath: env.folder.configFile.path) ? "present" : "absent",
+            "config": SettingsFile.isThere(env.folder.configFile) ? "present" : "absent",
             "installedBrowsers": env.installed.map(\.name),
         ])
     }
@@ -654,7 +654,7 @@ public enum Agent {
 
     private static func configInit(_ env: AgentEnvironment) throws -> AgentResponse {
         let f = env.folder.configFile
-        if FileManager.default.fileExists(atPath: f.path) { throw fail("config.ts already exists at \(f.path); edit it instead.") }
+        if try SettingsFile.exists(f) { throw fail("config.ts already exists at \(f.path); edit it instead.") }
         try ConfigLoader.writeEditorSupport(paths: env.folder, catalog: try catalog(env))
         guard FileManager.default.createFile(atPath: f.path, contents: Data(ConfigLoader.starterConfig.utf8),
                                              attributes: [.posixPermissions: 0o600])

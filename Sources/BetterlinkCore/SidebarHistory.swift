@@ -342,7 +342,7 @@ extension SidebarStore {
             let before = try load()
             var lib = before
             try change(&lib)
-            try SettingsFile.write(lib, to: file, what: "sidebar.json")
+            try SettingsFile.write(lib, to: file, what: "sidebar.json", versioned: true)
             var h = history()
             let had = h
             h.record(from: before, to: lib, label: label)
@@ -358,7 +358,7 @@ extension SidebarStore {
             let before = try load()
             var lib = before
             try change(&lib)
-            try SettingsFile.write(lib, to: file, what: "sidebar.json")
+            try SettingsFile.write(lib, to: file, what: "sidebar.json", versioned: true)
             var h = history()
             let had = h
             h.record(from: before, to: lib, label: label)
@@ -410,7 +410,7 @@ extension SidebarStore {
                 throw c
             }
             try allowed(now, next)
-            try SettingsFile.write(next, to: file, what: "sidebar.json")
+            try SettingsFile.write(next, to: file, what: "sidebar.json", versioned: true)
             try writeHistory(h)
             return .library(step, next, Saved(library: next, before: was, after: FileSignature.of(file), wrote: true, onlyOpenFolders: false))
         }

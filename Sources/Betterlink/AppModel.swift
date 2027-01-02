@@ -425,6 +425,7 @@ final class AppModel: ObservableObject {
 
     private func apply(_ c: RuleStore.Contents) {
         lastContents = c
+        LastFallback.remember(c.fallback, in: MenuBarIcon.defaults())
         applyingFromDisk = true
         defer { applyingFromDisk = false }
         rules = c.rules
@@ -432,6 +433,12 @@ final class AppModel: ObservableObject {
         fallback = Agent.effectiveFallback(c.fallback, installed: browsers)
         showLog = c.showLog ?? false
         setCatalog(ProfileCatalog(profiles: c.profiles ?? []))
+    }
+
+    /// The fallback rules.json names, or named when it last loaded.
+    private var storedFallback: ProfileRef? {
+        if let lastContents { return lastContents.fallback }
+        return LastFallback.remembered(in: MenuBarIcon.defaults())
     }
 
     /// Reads rules.json again. Called at launch and whenever its folder
@@ -453,15 +460,13 @@ final class AppModel: ObservableObject {
         } catch {
             rules = []
             modifierRules = []
-            // No stored fallback while the file is broken, so a browser
-            // change re-picks this Mac's default rather than the old value.
             lastContents = nil
-            // rules.json holds the chosen fallback; without it, use the
-            // default for this Mac so links still open somewhere real.
+            // rules.json holds the chosen fallback; without it, use the one
+            // it named when it last loaded, so links open where they did.
             applyingFromDisk = true
-            fallback = Agent.effectiveFallback(nil, installed: browsers)
+            fallback = Agent.effectiveFallback(storedFallback, installed: browsers)
             applyingFromDisk = false
-            rulesError = "\(error). Fix or delete \(store.file.path); until then every link opens in the fallback profile and changes can't be saved."
+            rulesError = "\(error)\nUntil then every link opens in the fallback profile and changes can't be saved."
         }
     }
 
@@ -522,7 +527,7 @@ final class AppModel: ObservableObject {
             browsers = installed
             setCatalog(ProfileCatalog(profiles: catalog.profiles))
             applyingFromDisk = true
-            fallback = Agent.effectiveFallback(lastContents?.fallback, installed: browsers)
+            fallback = Agent.effectiveFallback(storedFallback, installed: browsers)
             applyingFromDisk = false
         }
         var merged = catalog.profiles.filter { !$0.directory.isEmpty }
@@ -701,7 +706,7 @@ final class AppModel: ObservableObject {
         }
         SyncController.shared.localChanged()
         configSeen = FileSignature.of(paths.configFile)
-        let step = ConfigLoadStep.next(configExists: FileManager.default.fileExists(atPath: paths.configFile.path),
+        let step = ConfigLoadStep.next(configExists: SettingsFile.isThere(paths.configFile),
                                        compilerReady: compiler != nil, compilerStarting: compilerStarting,
                                        compilerFailed: compilerFailed)
         switch step {
@@ -788,7 +793,7 @@ final class AppModel: ObservableObject {
     /// Opens config.ts in the user's editor, creating the starter file first.
     func editConfig() {
         let fm = FileManager.default
-        if !fm.fileExists(atPath: paths.configFile.path) {
+        if !SettingsFile.isThere(paths.configFile) {
             try? ConfigLoader.writeEditorSupport(paths: paths, catalog: catalog)
             fm.createFile(atPath: paths.configFile.path, contents: Data(ConfigLoader.starterConfig.utf8),
                           attributes: [.posixPermissions: 0o600])
