@@ -209,7 +209,10 @@ public struct BrowserProfile: Codable, Equatable, Hashable, Sendable, Identifiab
         let now = live.map { p -> BrowserProfile in
             guard let old = saved.first(where: { $0.ref == p.ref }) else { return p }
             // Once the browser says the same, it is the browser's again.
-            let ownName = old.ownName == true && old.name != p.name, ownColor = old.ownColor == true && old.color != p.color
+            // Dia finds a profile by its name there, so another name would
+            // send its links to the fallback.
+            let byName = Browser.known(bundleId: p.browser)?.switchesProfileByScript == true
+            let ownName = old.ownName == true && old.name != p.name && !byName, ownColor = old.ownColor == true && old.color != p.color
             return BrowserProfile(browser: p.browser, directory: p.directory, name: ownName ? old.name : p.name,
                                   color: ownColor ? old.color : p.color, ownName: ownName ? true : nil, ownColor: ownColor ? true : nil)
         }

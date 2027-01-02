@@ -195,7 +195,7 @@ const profiles = Cli.create('profiles', { description: 'Browser profiles that ru
     run: (c) => core('profiles.add', c.options),
   })
   .command('update', {
-    description: 'Rename or recolour a profile. The name and color stay when the browser is read again',
+    description: 'Rename or recolour a profile. The name and color stay when the browser is read again (not a Dia name: Dia finds a profile by it)',
     options: z.object({
       browser: z.string(),
       directory: z.string(),

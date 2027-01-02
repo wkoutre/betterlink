@@ -166,6 +166,15 @@ private let chrome = Browser.known(bundleId: "com.google.Chrome")!
         #expect(BrowserProfile.refresh(r.profiles, with: [p("Default", "Mine", 3)]).profiles.first?.ownName == nil)
     }
 
+    /// Dia's script looks a profile up by name: a name of our own would miss it.
+    @Test func aDiaNameFollowsDia() {
+        let dia = "company.thebrowser.dia"
+        let saved = BrowserProfile(browser: dia, directory: "Default", name: "Mine", color: 7, ownName: true, ownColor: true)
+        let r = BrowserProfile.refresh([saved], with: [BrowserProfile(browser: dia, directory: "Default", name: "Primary", color: nil)])
+        #expect(r.profiles == [BrowserProfile(browser: dia, directory: "Default", name: "Primary", color: 7, ownColor: true)])
+        #expect(Router.renameHint("Dia") == "rename one in Dia")
+    }
+
     @Test func aProfileInUseIsKeptAndReported() {
         var c = RuleStore.Contents(rules: [Rule(kind: .domain, pattern: "a.com", profile: "Profile 1")],
                                    profiles: [p("Default", "A"), p("Profile 1", "Old"), p("Profile 2", "Unused"),

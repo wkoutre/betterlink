@@ -166,8 +166,12 @@ public struct Router: Sendable {
         return ", passing over \(list), for \(numbers.count == 1 ? "a profile" : "profiles") this Mac doesn't have"
     }
 
-    /// Where to rename one of two same-named profiles.
-    static let renameHint = "rename one under Profiles › Edit Profiles…"
+    /// Where to rename one of two same-named profiles of `browser` (a name or
+    /// bundle id). Dia finds a profile by its own name for it, so there.
+    static func renameHint(_ browser: String) -> String {
+        let b = Browser.known.first { $0.name == browser || $0.bundleId == browser }
+        return b?.switchesProfileByScript == true ? "rename one in \(b?.name ?? browser)" : "rename one under Profiles › Edit Profiles…"
+    }
 
     private func decide(_ link: Link, opener: String?, modifiers: ModifierKeys, fallback fb: BrowserProfile) -> Decision {
         if let script {
@@ -193,11 +197,11 @@ public struct Router: Sendable {
                 let why: String
                 let owner = catalog.profiles.first { $0.name == name }.map { Browser.known(bundleId: $0.browser)?.name ?? $0.browser }
                 if let browser, catalog.isRepeated(name, in: browser) {
-                    why = "\"\(name)\", but two \(browser) profiles have that name (\(Self.renameHint))"
+                    why = "\"\(name)\", but two \(browser) profiles have that name (\(Self.renameHint(browser)))"
                 } else if browser == nil && catalog.ambiguousNames.contains(name) {
                     why = "a profile name more than one browser uses (return { browser, profile })"
                 } else if browser == nil, catalog.repeatedNames.contains(name), let owner {
-                    why = "\"\(name)\", but two \(owner) profiles have that name (\(Self.renameHint))"
+                    why = "\"\(name)\", but two \(owner) profiles have that name (\(Self.renameHint(owner)))"
                 } else {
                     why = "unknown profile \"\(name)\""
                 }
