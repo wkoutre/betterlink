@@ -20,67 +20,201 @@ The zip holds the manifest without its `key`, `background.js`, `bridge.js`, `rec
 
 ## When to submit
 
-The extension does nothing without a betterlink that has the Sidebar page, and a reviewer has to be able to run it. Save the item as a draft until a betterlink release with the sidebar is out (or about to be), then submit.
+The extension does nothing without a betterlink that has the Sidebar page, and a reviewer has to be able to run it: submit only what the newest betterlink release works with. The package must be the current one. 0.2.0 was submitted by mistake on 2027-01-02 and pulled back: it asks for 4 of today's 15 permissions, so everyone who installed it would have had the extension turned off by the next update until they accepted the rest.
+
+## Submitting, step by step
+
+1. Open the [developer dashboard](https://chrome.google.com/webstore/devconsole) and click **betterlink Tabs (preview)**.
+2. **Package** › **Upload new package** › `betterlink-tabs-<version>.zip`. The draft then shows the new version.
+3. **Store listing**: paste the [fields below](#store-listing-tab), then **Save draft**.
+4. **Privacy practices**: paste every [justification](#privacy-tab), set the two data boxes, tick the three certifications, then **Save draft**.
+5. **Test instructions**: paste [the steps for the reviewer](#test-instructions-tab), then **Save draft**.
+6. **Submit for review**. Leave "Publish automatically after it has passed review" ticked. The item's status becomes **Pending review**.
+
+If **Submit for review** is greyed out, **Why can't I submit?** beside it names the field that is missing. A submission that went out wrong can be taken back: Store listing › ⋮ › [Cancel review](https://developer.chrome.com/docs/webstore/cancel-review).
 
 ## Uploads
 
 | Upload | Where in the dashboard | File |
 |---|---|---|
-| Package | New item | `dist/betterlink-tabs-<version>.zip` |
+| Package | Package › Upload new package | `dist/betterlink-tabs-<version>.zip` |
 | Store icon, 128×128 | Store listing › Graphic assets › Store icon | `browser-extension/icons/128.png` |
-| Screenshot, 1280×800 (at least one) | Store listing › Screenshots | not made yet: the sidebar beside a Chrome window |
+| Screenshot, 1280×800 (at least one) | Store listing › Screenshots | the sidebar beside a Chrome window |
 
 ## Store listing tab
 
-- **Name:** from the manifest: betterlink Tabs (preview)
-- **Summary:** from the manifest's description.
-- **Description:**
+The name and the summary come from the manifest.
 
-  > betterlink Tabs connects this browser to betterlink, a free and open source Mac app that opens every link in the right browser and profile.
-  >
-  > With it, betterlink's sidebar shows this window's tabs beside the browser, the way Arc and Dia do, in any Chromium browser: Chrome, Brave, Edge, Vivaldi.
-  >
-  > WHAT YOU GET
-  > • Your tabs in a sidebar that follows the browser window. Click to switch, close, reorder, mute, duplicate or reload.
-  > • A grid of Favorites and nested folders of saved links above your tabs. A saved link keeps its tab, like a pinned tab.
-  > • One Sidebar Profile per browser profile, tinted with that profile's color.
-  > • Changes show as they happen. Nothing polls.
-  >
-  > THIS EXTENSION NEEDS THE BETTERLINK APP
-  > It does nothing by itself. Install betterlink for macOS from github.com/wkoutre/betterlink, open its Sidebar page and press Set Up next to this browser. Install the extension in each browser profile you want in the sidebar.
-  >
-  > PRIVATE
-  > The extension sends tab titles, addresses and icons only to the betterlink app on the same Mac, through the browser's native messaging. No servers, no account, no analytics, no network requests. It never reads what is on a page.
-  >
-  > FREE AND OPEN SOURCE
-  > MIT licensed. Read every line at github.com/wkoutre/betterlink. Found a bug? github.com/wkoutre/betterlink/issues.
+**Description**
 
-- **Category:** Productivity: Tools
+```text
+betterlink Tabs connects this browser to betterlink, an open source Mac app that opens every link in the right browser and profile.
+
+With it, betterlink's sidebar shows this window's tabs beside the browser, the way Arc and Dia do, in any Chromium browser: Chrome, Brave, Edge, Vivaldi.
+
+WHAT YOU GET
+• Your tabs in a sidebar that follows the browser window. Click to switch, close, reorder, mute, duplicate or reload.
+• Favorites and nested folders of saved links above your tabs. A saved link keeps its tab, like a pinned tab.
+• One Sidebar Profile per browser profile, tinted with that profile's color.
+• A Command Bar that searches your tabs, bookmarks, history and recently closed tabs, and runs browser actions you pick.
+• A tab switcher that shows each tab as a card with a small picture of its page.
+
+THIS EXTENSION NEEDS THE BETTERLINK APP
+It does nothing by itself. Install betterlink for macOS from github.com/wkoutre/betterlink, open its Sidebar page, turn on Show the sidebar and press Set Up next to this browser. Add the extension in each browser profile you want in the sidebar.
+
+PRIVATE
+Everything the extension reads goes only to the betterlink app on the same Mac, through the browser's native messaging: tab titles, addresses and icons, small pictures of the page in front for the tab switcher, and the bookmarks and history that match what you type in the Command Bar. No servers, no account, no analytics, no network requests. It never reads the text of a page or what you type on one.
+
+OPEN SOURCE
+MIT licensed. Read every line at github.com/wkoutre/betterlink. Found a bug? github.com/wkoutre/betterlink/issues.
+```
+
+- **Category:** Tools
 - **Language:** English
-- **Homepage URL:** https://github.com/wkoutre/betterlink
-- **Support URL:** https://github.com/wkoutre/betterlink/issues
+
+**Homepage URL**
+
+```text
+https://github.com/wkoutre/betterlink
+```
+
+**Support URL**
+
+```text
+https://github.com/wkoutre/betterlink/issues
+```
 
 ## Privacy tab
 
-- **Single purpose:** Connects the browser to the betterlink Mac app so betterlink's sidebar can show and control this browser's tabs.
-- **Permission justifications:**
-  - `tabs`: Read each tab's title and address to list the tabs in betterlink's sidebar, and switch to, close, move, mute, duplicate and reload tabs when the user asks in the sidebar.
-  - `nativeMessaging`: Talk to the betterlink app installed on the same Mac. This is the extension's only channel; it makes no network requests.
-  - `favicon`: Show each tab's icon in the sidebar, from the browser's local icon cache.
-  - `storage`: Keep one random id so betterlink can tell which browser profile this copy of the extension runs in.
-  - `tabGroups`: Show the window's tab groups in the sidebar, and make, rename or ungroup them when the user asks.
-  - `bookmarks`, `history`, `sessions`, `readingList`: Find the user's own bookmarks, visited pages, recently closed tabs and Reading List entries in betterlink's Command Bar while they search in it, and add a bookmark or Reading List entry or reopen a closed tab when they ask.
-  - `search`: Run a web search typed in the Command Bar with the browser's own search engine.
-  - `downloads`, `browsingData`, `management`, `privacy`, `contentSettings`: Command Bar actions the user runs and confirms: show or clear downloads, delete browsing data, turn another extension on or off, flip a privacy switch, change the current site's permissions.
-  - Host permission `<all_urls>`: Take a small picture of the page in front (`tabs.captureVisibleTab`, which needs it) for betterlink's tab switcher, which shows the window's tabs as cards while the user switches tabs. Pictures go only to the betterlink app on the same Mac and are kept in memory; no script is run on any page and no page text is read.
+**Single purpose**
+
+```text
+Connects the browser to the betterlink Mac app so betterlink's sidebar and its Command Bar can show and control this browser's tabs.
+```
+
+One box per permission:
+
+**`tabs`**
+
+```text
+Read each tab's title and address to list the tabs in betterlink's sidebar, and switch to, close, move, mute, duplicate and reload tabs when the user asks in the sidebar.
+```
+
+**`tabGroups`**
+
+```text
+Show the window's tab groups in the sidebar, and make, rename or ungroup them when the user asks.
+```
+
+**`nativeMessaging`**
+
+```text
+Talk to the betterlink app installed on the same Mac. This is the extension's only channel; it makes no network requests.
+```
+
+**`favicon`**
+
+```text
+Show each tab's icon in the sidebar, from the browser's local icon cache.
+```
+
+**`storage`**
+
+```text
+Keep one random id so betterlink can tell which browser profile this copy of the extension runs in, and remember the site permissions the user set from the Command Bar, because the browser can't list them back.
+```
+
+**`sessions`**
+
+```text
+List recently closed tabs in betterlink's Command Bar while the user searches in it, and reopen one when they pick it.
+```
+
+**`bookmarks`**
+
+```text
+Find the user's own bookmarks that match what they type in betterlink's Command Bar, and add a bookmark when they ask.
+```
+
+**`history`**
+
+```text
+Find pages in the user's own history that match what they type in betterlink's Command Bar. Nothing is read until they search.
+```
+
+**`readingList`**
+
+```text
+Find the user's Reading List entries in betterlink's Command Bar while they search in it, and add one when they ask.
+```
+
+**`search`**
+
+```text
+Run a web search typed in betterlink's Command Bar with the browser's own search engine.
+```
+
+**`downloads`**
+
+```text
+Show the newest download or clear the download list when the user runs that action in betterlink's Command Bar.
+```
+
+**`browsingData`**
+
+```text
+Delete browsing data when the user picks that action in betterlink's Command Bar and confirms it.
+```
+
+**`management`**
+
+```text
+List the user's other extensions in betterlink's Command Bar and turn one on or off when the user asks.
+```
+
+**`privacy`**
+
+```text
+Show the browser's privacy switches in betterlink's Command Bar and flip one when the user asks.
+```
+
+**`contentSettings`**
+
+```text
+Change a permission of the site in front, such as its camera or sound, when the user picks that in betterlink's Command Bar.
+```
+
+**Host permission**
+
+```text
+Take a small picture of the page in front (tabs.captureVisibleTab, which needs <all_urls>) for betterlink's tab switcher, which shows the window's tabs as cards while the user switches tabs. Pictures go only to the betterlink app on the same Mac and are kept in memory. No script is run on any page and no page text is read.
+```
+
 - **Remote code:** No, I am not using remote code.
-- **Data usage:** tick **Web history** (the addresses and titles of tabs, and of the history and bookmarks the Command Bar searches, are handed to the betterlink app on the same Mac). Nothing else. Certify all three disclosures. Ticking nothing is arguable, since the data never leaves the Mac, but the store asks what the extension handles, not only what it uploads, and under-declaring is a common reason for rejection.
-- **Privacy policy URL:** https://github.com/wkoutre/betterlink/blob/main/docs/tabs-privacy.md
+- **Data usage:** tick **Web history** (the addresses and titles of tabs, history and bookmarks) and **Website content** (the page pictures for the tab switcher). Nothing else. The data never leaves the Mac, but the store asks what the extension handles, not only what it uploads.
+- **Certifications:** tick all three.
+
+**Privacy policy URL**
+
+```text
+https://github.com/wkoutre/betterlink/blob/main/docs/tabs-privacy.md
+```
 
 ## Distribution tab
 
-- Public, all regions, free. Unlisted also works while the feature is a preview: the app links straight to the store page either way.
+Public, all regions, free.
 
 ## Test instructions tab
 
-> This extension is the browser half of betterlink, a macOS app. To test it: 1. Install betterlink from https://github.com/wkoutre/betterlink/releases (signed and notarized). 2. Open betterlink › Tabs and press Set Up next to Google Chrome. 3. Install this extension. 4. In betterlink › Tabs, turn on Show the sidebar and grant Accessibility when asked. A sidebar listing the window's tabs appears beside Chrome. No account is needed.
+No username or password.
+
+**Additional instructions** (at most 500 characters)
+
+```text
+Needs the betterlink Mac app. No account.
+1. Install it from https://github.com/wkoutre/betterlink/releases (notarized, Apple silicon) and open it.
+2. Click Sidebar on the left. Turn on Show the sidebar and allow Accessibility when macOS asks.
+3. Under Browsers, press Set Up next to Google Chrome.
+4. Add this extension in Chrome.
+A sidebar listing the window's tabs appears beside Chrome. Click a tab in it to switch.
+```
