@@ -118,6 +118,7 @@ public struct Router: Sendable {
         case .refused(let why):
             return Decision(action: .refuse, reason: "Not opened: \(why).")
         case .file(let s):
+            guard LaunchPlan.accepts(argument: s) else { return Self.unreadable }
             return Decision(action: .open(profile: fb, argument: s), reason: "Local file: opens in \(fb.name).")
         case .unroutable(let s, let why):
             // Only open what the browser will read as an http(s) link.
@@ -125,22 +126,26 @@ public struct Router: Sendable {
             guard lower.hasPrefix("http://") || lower.hasPrefix("https://") else {
                 return Decision(action: .refuse, reason: "Not opened: \(why), and it is not a plain http(s) link.")
             }
+            guard LaunchPlan.accepts(argument: s) else { return Self.unreadable }
             return Decision(action: .open(profile: fb, argument: s), reason: "Unclear host (\(why)): opens in \(fb.name).")
         case .web(let link):
             return decide(link, opener: opener, modifiers: modifiers, fallback: fb)
         }
     }
 
+    private static let unreadable = Decision(action: .refuse, reason: "Not opened: the link has control characters in it.")
+
     /// The argument the browser would get, or nil when the input is never
-    /// opened (refused, or an unclear host that isn't plain http(s)).
+    /// opened (refused, or an unclear host that isn't plain http(s), or one
+    /// the launch would refuse).
     static func openable(_ parsed: ParsedInput) -> String? {
         switch parsed {
         case .refused: return nil
-        case .file(let s): return s
+        case .file(let s): return LaunchPlan.accepts(argument: s) ? s : nil
         case .web(let link): return link.href
         case .unroutable(let s, _):
             let lower = s.lowercased()
-            return lower.hasPrefix("http://") || lower.hasPrefix("https://") ? s : nil
+            return (lower.hasPrefix("http://") || lower.hasPrefix("https://")) && LaunchPlan.accepts(argument: s) ? s : nil
         }
     }
 
@@ -161,10 +166,8 @@ public struct Router: Sendable {
         return ", passing over \(list), for \(numbers.count == 1 ? "a profile" : "profiles") this Mac doesn't have"
     }
 
-    /// Where to rename one of two same-named profiles. With browser data
-    /// access, names come from the browser, so a rename there reaches
-    /// betterlink; without it, only a rename in betterlink does.
-    static let renameHint = "rename one in the browser, or under Profiles › Edit Profiles… if betterlink can't read that browser's data"
+    /// Where to rename one of two same-named profiles.
+    static let renameHint = "rename one under Profiles › Edit Profiles…"
 
     private func decide(_ link: Link, opener: String?, modifiers: ModifierKeys, fallback fb: BrowserProfile) -> Decision {
         if let script {
@@ -180,6 +183,10 @@ public struct Router: Sendable {
                                 reason: "config.ts chose profiles this Mac doesn't have (\(names.isEmpty ? "an empty list" : names)): opens in \(fb.name).")
             case .profile(let name, let browser):
                 if let p = catalog.profile(named: name, browser: browser) {
+                    guard installed?.contains(p.browser) ?? true else {
+                        return Decision(action: .open(profile: fb, argument: link.href),
+                                        reason: "config.ts chose \(p.name), but \(Browser.known(bundleId: p.browser)?.name ?? p.browser) isn't installed on this Mac: opens in \(fb.name).")
+                    }
                     return Decision(action: .open(profile: p, argument: link.href), reason: "config.ts chose \(p.name).",
                                     chosenBy: .script)
                 }
@@ -211,7 +218,7 @@ public struct Router: Sendable {
             guard let ref = rule.opensIn(has), let p = catalog.profile(ref) else { skipped.append(i + 1); continue }
             let which = ref == rule.target ? "" : ", the first of its profiles this Mac has"
             return Decision(action: .open(profile: p, argument: link.href),
-                            reason: "Rule \(i + 1) (\(rule.kind.label) \(rule.pattern)) chose \(p.name)\(which)\(Self.skippedNote(skipped)).",
+                            reason: "Rule \(i + 1) (\(rule.kind.label) \(rule.covers)) chose \(p.name)\(which)\(Self.skippedNote(skipped)).",
                             chosenBy: .rule(i + 1))
         }
         return Decision(action: .open(profile: fb, argument: link.href),

@@ -83,6 +83,53 @@ public struct Rule: Codable, Equatable, Identifiable, Sendable {
         }
     }
 
+    /// Why this rule isn't accepted when someone writes it, or nil. Stricter
+    /// than `problem`: a saved rule like these keeps working as it does, but
+    /// does something other than it reads, so a new one is refused with what to write.
+    public var refusal: String? {
+        let p = pattern.trimmingCharacters(in: .whitespaces)
+        if kind != .contains, Self.isInternational(p) {
+            return "Links to a domain with letters outside a to z (or one starting with xn--) always open in the fallback profile, so a rule for one never applies."
+        }
+        if kind == .startsWith {
+            let lower = p.lowercased()
+            if !lower.hasPrefix("http://"), !lower.hasPrefix("https://"),
+               lower.hasPrefix("http:") || lower.hasPrefix("https:") || lower.range(of: "^[a-z][a-z0-9+.-]*://", options: .regularExpression) != nil {
+                return "Begin with http:// or https://, such as https://app.acme.com/swap, or with the domain."
+            }
+        }
+        if let problem { return problem }
+        if kind == .domain, let link = Self.domainLink(from: pattern),
+           link.port != nil || link.path != "/" || link.query != nil || link.fragment != nil {
+            return "A domain rule covers every page and port of \(link.host). Enter \(link.host), or make it a rule for URLs starting with \(p)."
+        }
+        return nil
+    }
+
+    /// What the rule covers, for the reason a link went where it did: the
+    /// domain a domain rule compares, which may be less than it was given.
+    var covers: String { kind == .domain ? Self.domain(from: pattern) ?? pattern : pattern }
+
+    /// Whether the pattern's host is one `LinkParser` leaves to the browser.
+    private static func isInternational(_ pattern: String) -> Bool {
+        var s = pattern[...]
+        if let r = s.range(of: "://") { s = s[r.upperBound...] }
+        let host = s.prefix { !"/\\?#".contains($0) }
+        return !host.allSatisfy(\.isASCII) || host.lowercased().split(separator: ".").contains { $0.hasPrefix("xn--") }
+    }
+
+    /// "%c3" and "%C3" are the same byte.
+    private static func uppercasingEscapes(_ s: String) -> String {
+        guard s.contains("%") else { return s }
+        var left = 0
+        return String(s.map { c -> Character in
+            if c == "%" { left = 2; return c }
+            guard left > 0 else { return c }
+            left -= 1
+            return c.isHexDigit ? Character(c.uppercased()) : c
+        })
+    }
+
     public func matches(_ link: Link) -> Bool {
         switch kind {
         case .contains:
@@ -103,14 +150,18 @@ public struct Rule: Codable, Equatable, Identifiable, Sendable {
             guard let p = Self.prefixLink(from: pattern) else { return false }
             if let scheme = p.scheme, scheme != link.scheme { return false }
             guard p.link.host == link.host, p.link.port == link.port else { return false }
-            let rest = link.path + (link.query.map { "?" + $0 } ?? "")
-            let want = p.link.path + (p.link.query.map { "?" + $0 } ?? "")
+            // A "#" with something after it is part of what the link starts
+            // with (app.acme.com/#/billing); a bare one names no place.
+            let place = p.link.fragment.flatMap { $0.isEmpty ? nil : "#" + $0 }
+            let rest = Self.uppercasingEscapes(link.path + (link.query.map { "?" + $0 } ?? "")
+                                               + (place == nil ? "" : link.fragment.map { "#" + $0 } ?? ""))
+            let want = Self.uppercasingEscapes(p.link.path + (p.link.query.map { "?" + $0 } ?? "") + (place ?? ""))
             // In the path, the prefix must end at a boundary: .../billing
             // matches /billing, /billing/x, /billing?x and /billing#x, not
-            // /billingx. A prefix that reaches into the query, or ends in
-            // "/", is a plain prefix.
+            // /billingx. A prefix that reaches into the query or past the
+            // "#", or ends in "/", is a plain prefix.
             guard rest.hasPrefix(want) else { return false }
-            if rest.count == want.count || want.hasSuffix("/") || p.link.query != nil { return true }
+            if rest.count == want.count || want.hasSuffix("/") || p.link.query != nil || place != nil { return true }
             let next = rest[rest.index(rest.startIndex, offsetBy: want.count)]
             return next == "/" || next == "?" || next == "#"
         }
@@ -143,13 +194,15 @@ public struct Rule: Codable, Equatable, Identifiable, Sendable {
     }
 
     /// "acme.com", "*.acme.com", "https://acme.com/x" -> "acme.com".
-    static func domain(from pattern: String) -> String? {
+    static func domain(from pattern: String) -> String? { domainLink(from: pattern)?.host }
+
+    private static func domainLink(from pattern: String) -> Link? {
         var p = pattern.trimmingCharacters(in: .whitespaces)
         if p.hasPrefix("*.") { p.removeFirst(2) } else if p.hasPrefix(".") { p.removeFirst() }
         guard !p.isEmpty else { return nil }
         if !p.contains("://") { p = "https://" + p }
         guard case .web(let link) = LinkParser.parse(p), !link.host.hasPrefix("[") else { return nil }
-        return link.host
+        return link
     }
 
     /// The parsed prefix. `scheme` is nil when the pattern did not name one,
