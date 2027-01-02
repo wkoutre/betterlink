@@ -190,8 +190,43 @@ struct CommandBarActionsTests {
         #expect(one.entries.map(\.title) == ["Turn off Ad blocker", "Open its options", "Open its details page", "Cancel"])
         #expect(await A.run(one.entries[0].id, at: p, f.driver) == .pop("Turned off"))
         #expect(f.sent.last?.args == ["id": "a", "enabled": false])
-        #expect(await A.extensionPage("ext.options/a", f.driver) == "chrome-extension://a/o.html")
-        #expect(await A.extensionPage("ext.details/z", f.driver) == "chrome://extensions/?id=z")
+        #expect(await A.extensionPage("ext.options/a", on: p.session, f.driver) == "chrome-extension://a/o.html")
+        #expect(await A.extensionPage("ext.details/z", on: p.session, f.driver) == "chrome://extensions/?id=z")
+    }
+
+    /// Live in Firefox 162: it refuses to turn an extension off and to open
+    /// its own extensions page, and deletes site data only all at once. Its
+    /// extension before 0.9.2 says it can.
+    @Test(arguments: ["Firefox", "Zen"]) func firefoxOffersOnlyWhatItDoes(name: String) async throws {
+        let f = Fake()
+        var p = Self.place(tabs: tabs, front: 2)
+        p.session.browser = name
+        f.answers["extensions"] = A.Ack(ok: true, result: ["extensions": [
+            ["id": "a", "name": "Ad blocker", "enabled": true, "mayDisable": true, "optionsUrl": "moz-extension://a/o.html"],
+            ["id": "z", "name": "Zed", "enabled": false, "mayDisable": true, "optionsUrl": ""],
+        ]])
+        let one = try await A.page("ext:a", at: p, f.driver)
+        #expect(one.entries.map(\.title) == ["Open its options", "Turn it off on \(name)'s Add-ons page (about:addons)"])
+        let off = try await A.page("ext:z", at: p, f.driver)
+        #expect(off.entries.map(\.id) == ["cancel"])
+        #expect(await A.run("do:ext.set/a/0", at: p, f.driver) == .failed("\(name) lets only you turn extensions on or off, on its Add-ons page (about:addons)"))
+        #expect(await A.extensionPage("ext.details/a", on: p.session, f.driver) == nil)
+        let cookies = try await A.page("data.clear/cookies", at: p, f.driver)
+        #expect(cookies.entries.map(\.title) == ["All time"])
+        #expect(try await A.page("data.clear/cache", at: p, f.driver).entries.count == 5)
+    }
+
+    /// `bar run` with an id the extension's own page lists.
+    @Test func anExtensionsOptionsAndDetailsOpen() async throws {
+        let f = Fake(), p = Self.place(tabs: tabs, front: 2)
+        f.answers["extensions"] = A.Ack(ok: true, result: ["extensions": [
+            ["id": "a", "name": "Ad blocker", "enabled": true, "mayDisable": true, "optionsUrl": "chrome-extension://a/o.html"],
+        ]])
+        #expect(await A.run("ext.options/a", at: p, f.driver) == .close)
+        #expect(f.sent.last?.op == "open" && f.sent.last?.url == "chrome-extension://a/o.html" && f.sent.last?.windowId == 1)
+        #expect(await A.run("ext.details/a", at: p, f.driver) == .close)
+        #expect(f.sent.last?.url == "chrome://extensions/?id=a")
+        #expect(await A.run("ext.options/gone", at: p, f.driver) == .failed("That extension has no options page, or is gone"))
     }
 
     @Test func privacySwitchesAskThenFlip() async throws {

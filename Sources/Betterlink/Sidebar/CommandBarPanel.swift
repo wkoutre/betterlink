@@ -452,7 +452,7 @@ final class CommandBarPanel {
         guard let p = place else { return NSSound.beep() }
         if id.hasPrefix("ext.options/") || id.hasPrefix("ext.details/") {
             Task { @MainActor in
-                guard let url = await CommandBarActions.extensionPage(id, self.driver(p.session)) else { return self.state.say("No such page") }
+                guard let url = await CommandBarActions.extensionPage(id, on: p.session, self.driver(p.session)) else { return self.state.say("No such page") }
                 self.close()
                 TabsModel.shared.open(url, in: p.session, windowId: p.windowId)
                 NSRunningApplication(processIdentifier: pid_t(p.session.browserPid))?.activate()
