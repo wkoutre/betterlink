@@ -47,6 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             source.setEventHandler {
                 MainActor.assumeIsolated {
                     DragTrace.log("quit: signal \(sig), quitting the way the menu does")
+                    // An open sheet or panel would refuse the quit, and the
+                    // signal would do nothing at all.
+                    NSApp.windows.forEach { $0.preventsApplicationTerminationWhenModal = false }
                     NSApp.terminate(nil)
                 }
             }
