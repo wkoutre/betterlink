@@ -247,7 +247,7 @@ final class SyncController: ObservableObject {
             return
         }
         let f = SyncFolder(folder)
-        try? FileManager.default.createDirectory(at: f.devices, withIntermediateDirectories: true)
+        try? f.makeDevices()
         let (device, renamed) = currentDevice(in: f)
         session = SyncSession(settings: settings, folder: f, device: device.id, name: deviceName, selection: selection,
                               identity: { [weak self] in self?.identity($0) ?? ProfileIdentity(name: nil, account: nil) },
@@ -345,6 +345,9 @@ final class SyncController: ObservableObject {
             if wasHeld != e.hold.ids { note(e.hold.reason) }
             let n = e.hold.ids.count
             status = "Paused: this Mac would delete \(n) synced item\(n == 1 ? "" : "s"). Choose below."
+        } catch is SyncFolder.Missing {
+            // It went away while betterlink ran: paused until it is back.
+            restart()
         } catch {
             status = "Couldn't sync: \(error.localizedDescription)"
         }

@@ -379,9 +379,9 @@ enum AgentCommand {
                 }
                 if let root = SyncDefaults.folder(in: d) {
                     let me = ProcessInfo.processInfo.environment["BETTERLINK_SYNC_DEVICE"] ?? d.string(forKey: "sync.device")
-                    let old = SyncFolder(root).readAll(except: me).files.filter { !($0.features ?? []).contains(SyncDeviceFile.mergeFeature) }
+                    let old = SyncDeviceFile.mergeWaitsFor(SyncFolder(root).readAll(except: me).files)
                     if !old.isEmpty {
-                        return AgentResponseJSON.failure("Merge needs the latest betterlink on \(old.map(\.name).sorted().joined(separator: ", ")) first.")
+                        return AgentResponseJSON.failure("Merge needs the latest betterlink on \(old.joined(separator: ", ")) first.")
                     }
                 }
                 let library = (try? SidebarStore(folder: folder).load()) ?? SidebarLibrary()
