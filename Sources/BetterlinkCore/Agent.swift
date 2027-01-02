@@ -733,7 +733,9 @@ public enum Agent {
         let cat = (try? catalog(env)) ?? ProfileCatalog(profiles: [])
         switch ConfigLoader.load(paths: env.folder, compiler: compiler, catalog: cat) {
         case .absent: return .success(["status": "absent", "errors": [String]()])
-        case .loaded: return .success(["status": "ok", "errors": [String]()])
+        case .loaded:
+            let warnings = ConfigLoader.warnings(paths: env.folder, compiler: compiler, catalog: cat)
+            return .success(["status": "ok", "errors": [String](), "warnings": warnings])
         case .failed(.compile(let errs)): return .success(["status": "errors", "errors": errs])
         case .failed(let e): return .success(["status": "errors", "errors": [e.description]])
         }

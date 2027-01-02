@@ -1,6 +1,17 @@
 import Foundation
 import JavaScriptCore
 
+/// JavaScriptCore stops a script at its time limit in one of two ways. By
+/// default it signals the running thread, and that signal never reaches
+/// compiled code in an app signed as betterlink is: `while (true) {}` ran for
+/// ever (measured on macOS 27.2, 2027-01-02). With polling, compiled loops
+/// check the limit themselves, which costs nothing measurable. JavaScriptCore
+/// reads this once, when it starts, so everything here that uses it touches
+/// `ready` first.
+private enum JavaScriptEngine {
+    static let ready: Void = { _ = setenv("JSC_usePollingTraps", "1", 1) }()
+}
+
 /// Type-checks and compiles config.ts with the TypeScript compiler bundled in
 /// the app (TypeScript 6.0.3, the last release written in JavaScript), run in
 /// JavaScriptCore. Nothing on the Mac needs to be installed, and no process is
@@ -21,6 +32,7 @@ public final class TypeScriptCompiler: @unchecked Sendable {
     ///   - typescriptJS: `typescript.js` from the TypeScript package.
     ///   - libDirectory: the package's `lib` folder with `lib.*.d.ts`.
     public init(typescriptJS: URL, libDirectory: URL) throws {
+        JavaScriptEngine.ready
         guard let ctx = JSContext() else { throw ConfigError.engine("could not start JavaScriptCore") }
         var thrown: String?
         ctx.exceptionHandler = { _, e in thrown = e?.toString() }
@@ -42,6 +54,17 @@ public final class TypeScriptCompiler: @unchecked Sendable {
         return Output(javascript: errors.isEmpty ? obj["js"] as? String : nil, errors: errors)
     }
 
+    /// What a route() without a return type returns that can never work, as
+    /// "config.ts:3:5 message". TypeScript accepts any return there, so this
+    /// checks the file once more as if the type were written. Only advice: a
+    /// name it can't be sure of may still be right.
+    public func returnWarnings(_ source: String, declarations: String) -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        let files = ["config.ts": source, "betterlink.d.ts": declarations]
+        return context.objectForKeyedSubscript("__betterlinkReturns").call(withArguments: [files, libs])?
+            .toArray() as? [String] ?? []
+    }
+
     /// lib.es2020.d.ts and every lib it references.
     private static func loadLibs(root: String, dir: URL) throws -> [String: String] {
         var libs: [String: String] = [:]
@@ -61,7 +84,7 @@ public final class TypeScriptCompiler: @unchecked Sendable {
     /// An in-memory compiler host: the compiler sees only config.ts,
     /// betterlink.d.ts and the standard library, never the file system.
     private static let harness = #"""
-    var __betterlinkCompile = function (files, libs) {
+    var __betterlinkCheck = function (files, libs, shift) {
       var options = { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, strict: true,
                       lib: ["lib.es2020.d.ts"], types: [], noEmit: true };
       var all = {};
@@ -77,12 +100,40 @@ public final class TypeScriptCompiler: @unchecked Sendable {
         useCaseSensitiveFileNames: function () { return true; }, getNewLine: function () { return "\n"; }
       };
       var program = ts.createProgram(["/config.ts", "/betterlink.d.ts"], options, host);
-      var errors = ts.getPreEmitDiagnostics(program).map(function (d) {
+      return ts.getPreEmitDiagnostics(program).map(function (d) {
         var msg = ts.flattenDiagnosticMessageText(d.messageText, "\n");
         if (!d.file) return msg;
         var p = d.file.getLineAndCharacterOfPosition(d.start);
+        // Columns as they are in the file, without what __betterlinkReturns put in.
+        if (shift && d.file.fileName === "/config.ts") {
+          var at = d.file.getLineAndCharacterOfPosition(shift.at);
+          if (p.line === at.line && p.character > at.character) p.character = Math.max(at.character, p.character - shift.length);
+        }
         return d.file.fileName.slice(1) + ":" + (p.line + 1) + ":" + (p.character + 1) + " " + msg;
       });
+    };
+    var __betterlinkReturns = function (files, libs) {
+      var source = files["config.ts"], file = ts.createSourceFile("/config.ts", source, ts.ScriptTarget.ES2020, true), at = -1, late = -1;
+      file.statements.forEach(function (s) {
+        var isDefault = ts.isFunctionDeclaration(s) && (s.modifiers || []).some(function (m) { return m.kind === ts.SyntaxKind.DefaultKeyword; });
+        var fn = isDefault ? s : ts.isExportAssignment(s) ? s.expression : null;
+        if (!fn || !fn.body) return;
+        if ((fn.modifiers || []).some(function (m) { return m.kind === ts.SyntaxKind.AsyncKeyword; })) late = fn.getStart(file);
+        if (fn.type) return;
+        if (ts.isFunctionDeclaration(fn) || ts.isFunctionExpression(fn)) at = fn.body.pos;
+        else if (ts.isArrowFunction(fn) && source[fn.equalsGreaterThanToken.pos - 1] === ")") at = fn.equalsGreaterThanToken.pos;
+      });
+      if (late >= 0) {
+        var p = file.getLineAndCharacterOfPosition(late);
+        return ["config.ts:" + (p.line + 1) + ":" + (p.character + 1) + " route() can't be async: betterlink needs its answer right away."];
+      }
+      if (at < 0) return [];
+      var type = ": Target | undefined | void";
+      return __betterlinkCheck({ "config.ts": source.slice(0, at) + type + source.slice(at), "betterlink.d.ts": files["betterlink.d.ts"] },
+                               libs, { at: at, length: type.length });
+    };
+    var __betterlinkCompile = function (files, libs) {
+      var errors = __betterlinkCheck(files, libs);
       var js = errors.length ? "" : ts.transpileModule(files["config.ts"], { compilerOptions:
         { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS } }).outputText;
       return JSON.stringify({ errors: errors, js: js });
@@ -118,6 +169,7 @@ public final class ConfigScript: LinkScript, @unchecked Sendable {
     private let lock = NSLock()
 
     public init(javascript: String, timeLimit: TimeInterval = 0.25, log: (@Sendable (String) -> Void)? = nil) throws {
+        JavaScriptEngine.ready
         let group = JSContextGroupCreate()
         defer { JSContextGroupRelease(group) }
         let global = JSGlobalContextCreateInGroup(group, nil)
@@ -135,6 +187,10 @@ public final class ConfigScript: LinkScript, @unchecked Sendable {
         ctx.setObject(consoleObj, forKeyedSubscript: "console" as NSString)
         let exports = ctx.evaluateScript("(function(){ var exports = {}; var module = { exports: exports };\n"
                                          + javascript + "\n; return module.exports; })()")
+        // No value at all, and nothing thrown: stopped in work it left for later (a promise).
+        if exports == nil || thrown.map(Self.isTimeLimit) == true {
+            throw ConfigError.compile(["config.ts took too long to load. Look for a loop outside route() that never ends."])
+        }
         if let thrown { throw ConfigError.compile(["config.ts threw while loading: \(thrown)"]) }
         guard let fn = exports?.objectForKeyedSubscript("default"), fn.isObject,
               ctx.evaluateScript("(function(f){ return typeof f === 'function'; })")?.call(withArguments: [fn])?.toBool() == true
@@ -155,14 +211,18 @@ public final class ConfigScript: LinkScript, @unchecked Sendable {
             "modifiers": modifiers.names,
         ]
         let result = route.call(withArguments: [arg])
-        if let thrown {
-            return .error(thrown.contains("JavaScript execution terminated") || thrown.contains("Execution timed out")
-                          ? "took too long" : thrown)
-        }
-        guard let result, !result.isUndefined, !result.isNull else { return .noOpinion }
+        if let thrown { return .error(Self.isTimeLimit(thrown) ? "took too long" : thrown) }
+        // `undefined` is a value. None at all means the limit stopped work
+        // route() left for later (a promise that never ends).
+        guard let result else { return .error("took too long") }
+        guard !result.isUndefined, !result.isNull else { return .noOpinion }
         // ["Work", { browser: "Brave", profile: "Work" }]: the first one this Mac has.
         if result.isArray {
-            let count = Int(result.objectForKeyedSubscript("length")?.toInt32() ?? 0)
+            let length = result.objectForKeyedSubscript("length")?.toDouble() ?? 0
+            guard length <= Double(Self.longestList) else {
+                return .error("the list route() returns is too long: give at most \(Self.longestList) profiles")
+            }
+            let count = Int(length)
             var list: [ScriptTarget] = []
             for i in 0..<count {
                 guard let item = result.objectAtIndexedSubscript(i), let t = Self.target(item) else {
@@ -174,6 +234,12 @@ public final class ConfigScript: LinkScript, @unchecked Sendable {
         }
         if let t = Self.target(result) { return .profile(t.name, browser: t.browser) }
         return .error("route() must return a profile name, { browser, profile }, a list of them, or undefined")
+    }
+
+    private static let longestList = 1000
+
+    private static func isTimeLimit(_ thrown: String) -> Bool {
+        thrown.contains("JavaScript execution terminated") || thrown.contains("Execution timed out")
     }
 
     /// "Work", or { browser: "Google Chrome", profile: "Work" }.

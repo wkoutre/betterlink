@@ -229,7 +229,7 @@ const config = Cli.create('config', { description: 'config.ts: optional TypeScri
   .command('path', { description: "Show config.ts's path", run: () => core('config.path') })
   .command('init', { description: 'Create a starter config.ts (never overwrites)', run: () => core('config.init') })
   .command('check', {
-    description: 'Type-check config.ts exactly as betterlink does and list the errors; exits with 1 when there are any',
+    description: 'Type-check config.ts exactly as betterlink does and list the errors; exits with 1 when there are any. Warnings name returns that may not be a profile on this Mac',
     run: () => {
       const found = core('config.check')
       if ((found as { errors?: unknown[] }).errors?.length) process.exitCode = 1

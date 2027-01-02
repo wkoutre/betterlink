@@ -25,25 +25,26 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { launchProfile, locate, missing, pages, poll, startApp, version } from "./harness.mjs";
+import { launchProfile, locate, missing, pages, poll, startApp, teardown, version } from "./harness.mjs";
 
 test("acceptance: first run, a second profile, a late start and a browser that never answers", { skip: missing, timeout: 180000 }, async (t) => {
+  const later = teardown(t);
   const work = mkdtempSync(join(tmpdir(), "bl-accept-"));
-  t.after(() => rmSync(work, { recursive: true, force: true }));
+  later(() => rmSync(work, { recursive: true, force: true }));
   const sockets = join(work, "sockets");
   mkdirSync(sockets);
   const { server, url } = await pages();
-  t.after(() => server.close());
+  later(() => server.close());
 
   const app = startApp(sockets);
-  t.after(() => app.app.kill());
+  later(() => app.app.kill());
   const withTabs = (s) => s.sessions.filter((x) => x.hasSnapshot && x.windows.length > 0);
   // Every state in which the app held a profile's tabs under no id.
   const untagged = (app) => app.states.flatMap((st) => st.sessions.filter((x) => x.hasSnapshot && !x.instance));
 
   // A: first run.
   const first = await launchProfile(join(work, "first"), sockets);
-  t.after(() => first.context.close());
+  later(() => first.context.close());
   let s = await app.until((s) => withTabs(s).length === 1, "A: the first profile's tabs", 30000);
   const a = await first.instance();
   assert.ok(a?.startsWith("betterlink-instance-"), "A: the copy keeps an id in its profile's storage");
@@ -54,7 +55,7 @@ test("acceptance: first run, a second profile, a late start and a browser that n
 
   // B: a second profile gets the extension while everything runs.
   const second = await launchProfile(join(work, "second"), sockets);
-  t.after(() => second.context.close());
+  later(() => second.context.close());
   await second.context.newPage().then((p) => p.goto(url("/second")));
   s = await app.until((s) => withTabs(s).length === 2, "B: the second profile's tabs", 30000);
   // Read once its tabs came: the copy writes its id before its hello.
@@ -124,7 +125,7 @@ test("acceptance: first run, a second profile, a late start and a browser that n
   // N: several apps connect at once while tabs open and close: each asks for
   // the list, and none of them misses a tab.
   const crowd = [1, 2, 3].map(() => startApp(sockets));
-  t.after(() => crowd.forEach((c) => c.app.kill()));
+  later(() => crowd.forEach((c) => c.app.kill()));
   await second.worker.evaluate(async () => {
     for (let i = 0; i < 12; i++) {
       const t = await chrome.tabs.create({ url: "about:blank?n" + i, active: i % 3 === 0, index: 0 });
@@ -139,7 +140,7 @@ test("acceptance: first run, a second profile, a late start and a browser that n
 
   // C: betterlink starts after the browser: every copy's hello and tabs.
   const late = startApp(sockets);
-  t.after(() => late.app.kill());
+  later(() => late.app.kill());
   s = await late.until((s) => withTabs(s).length === 2, "C: a late start sees both profiles' tabs", 15000);
   assert.deepEqual(untagged(late), [], "C: each copy's id came before its tabs");
 
@@ -148,7 +149,7 @@ test("acceptance: first run, a second profile, a late start and a browser that n
   // wait for the groups.
   await first.worker.evaluate(() => { chrome.tabGroups.query = () => new Promise(() => {}); });
   const noGroups = startApp(sockets);
-  t.after(() => noGroups.app.kill());
+  later(() => noGroups.app.kill());
   s = await noGroups.until((s) => s.sessions.some((x) => x.instance === a && x.hasSnapshot && x.windows.length > 0),
     "D2: tabs arrive although tabGroups.query never answers", 15000);
   noGroups.app.kill();
@@ -158,7 +159,7 @@ test("acceptance: first run, a second profile, a late start and a browser that n
   // answers a ping at once, while everything else waits behind the snapshot.
   await second.worker.evaluate(() => { chrome.windows.getAll = () => new Promise(() => {}); });
   const stuck = startApp(sockets);
-  t.after(() => stuck.app.kill());
+  later(() => stuck.app.kill());
   s = await stuck.until((s) => s.sessions.some((x) => x.instance === b && !x.hasSnapshot && x.waitingOn?.step === "windows.getAll"),
     "D: the stuck copy says the browser hasn't answered windows.getAll", 15000);
   assert.ok(s.sessions.some((x) => x.instance === a && x.hasSnapshot), "D: the other profile is unaffected");

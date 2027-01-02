@@ -118,6 +118,12 @@ public enum ConfigLoader {
         catch { return .failed(.engine("\(error)")) }
     }
 
+    /// Advice on a config.ts that loads (`config check`).
+    public static func warnings(paths: SettingsFolder, compiler: TypeScriptCompiler, catalog: ProfileCatalog) -> [String] {
+        guard let source = try? String(contentsOf: paths.configFile, encoding: .utf8) else { return [] }
+        return compiler.returnWarnings(source, declarations: configDeclarations(catalog: catalog))
+    }
+
     /// Writes betterlink.d.ts and tsconfig.json next to config.ts so an editor
     /// type-checks and autocompletes it the same way betterlink does.
     public static func writeEditorSupport(paths: SettingsFolder, catalog: ProfileCatalog) throws {
