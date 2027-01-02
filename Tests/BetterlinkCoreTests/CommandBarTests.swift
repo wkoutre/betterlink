@@ -113,6 +113,24 @@ struct CommandBarTests {
         #expect(r.count == 4 && r.last?.entry.kind == .search)
     }
 
+    /// `bar search --limit 1` gave only the web search, whatever matched.
+    @Test func aLimitOfOneGivesTheBestResult() {
+        let entries = [E(id: "t", kind: .tab, title: "Tab")]
+        #expect(CommandBar.rank("tab", entries, canSearch: true, limit: 1).map(\.entry.id) == ["t"])
+        #expect(CommandBar.rank("nothing like it", entries, canSearch: true, limit: 1).map(\.entry.kind) == [.search])
+    }
+
+    /// What the Tabs extension opens (OPENABLE, bridge.js), and no script.
+    @Test func whatTabsOpenTakes() {
+        for url in ["https://a.test/x", "http://localhost:3000", "file:///Users/me/a.pdf", "chrome://settings/", "about:blank",
+                    "chrome-extension://abc/options.html", "moz-extension://abc/options.html"] {
+            #expect(CommandBar.openable(" \(url) ") == url)
+        }
+        for url in ["javascript:alert(1)", "data:text/html,x", "about:", "chrome:", "https://", "file:", "a.test", ""] {
+            #expect(CommandBar.openable(url) == nil, "\(url)")
+        }
+    }
+
     /// Every action Traveler has, given a browser that runs everything.
     @Test func everyTravelerActionWhenTheBrowserCan() {
         var c = CommandBar.Context()
