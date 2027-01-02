@@ -35,7 +35,7 @@ extension Agent {
             return .success(lib.profiles.map(describeProfile))
         case "sidebar.profiles.add": return try profilesAddSidebar(input, env)
         case "sidebar.profiles.rename": return try edit(input, env) { lib, p in
-            guard let name = try nonEmpty(input, "name") else { throw fail("Give name: the new name.") }
+            guard let name = try name(input, "name") else { throw fail("Give name: the new name.") }
             if let problem = lib.nameProblem(name, except: p) { throw fail(problem) }
             lib.update(p) { $0.name = name }
         }
@@ -133,6 +133,14 @@ extension Agent {
         return s
     }
 
+    /// A name for something in the sidebar, without the spaces and line
+    /// breaks around it: one of only those would show as nothing.
+    static func name(_ input: [String: Any], _ key: String) throws -> String? {
+        guard let s = try nonEmpty(input, key)?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        guard !s.isEmpty else { throw fail("\(key) can't be empty.") }
+        return s
+    }
+
     /// The Sidebar Profile `input.profile` names: an id, a name (any case), or
     /// nothing when there is only one.
     static func sidebarProfile(_ input: [String: Any], _ lib: SidebarLibrary) throws -> SidebarProfile {
@@ -197,27 +205,37 @@ extension Agent {
     }
 
     /// Where `input` says to put something: `to` is "favorites", "top" or a
-    /// folder's id; `position` counts from 1 (left out: the end).
-    static func spot(_ input: [String: Any], in p: SidebarProfile, default fallback: String = "top") throws -> SidebarProfile.Spot {
+    /// folder's id; `position` counts from 1 (left out: the end), in the list
+    /// as it is afterwards. A `Spot` counts the list before `leaving` (what
+    /// moves, or goes into a new folder) leaves it, so those are counted in.
+    static func spot(_ input: [String: Any], in p: SidebarProfile, default fallback: String = "top",
+                     leaving: [UUID] = []) throws -> SidebarProfile.Spot {
         let to = try nonEmpty(input, "to") ?? fallback
-        let index = try position(input, "position").map { $0 - 1 } ?? .max
+        let position = try position(input, "position")
+        func index(in list: [UUID]) -> Int {
+            guard let position else { return .max }
+            let stays = list.indices.filter { !leaving.contains(list[$0]) }
+            if position <= stays.count { return stays[position - 1] }
+            return leaving.isEmpty ? position - 1 : list.count
+        }
         switch to.lowercased() {
-        case "favorites": return .favorites(index)
-        case "top": return .items(parent: nil, index: index)
+        case "favorites": return .favorites(index(in: p.favorites.map(\.id)))
+        case "top": return .items(parent: nil, index: index(in: p.items.map(\.id)))
         default:
             guard let folder = try itemID(["to": to], "to", in: p), isFolder(folder, in: p) else {
                 throw fail("to must be \"favorites\", \"top\" or a folder's id.")
             }
-            return .items(parent: folder, index: index)
+            return .items(parent: folder, index: index(in: p.children(of: folder).map(\.id)))
         }
     }
 
     /// Loads the library, applies `change` to the named Sidebar Profile and
-    /// answers with that profile as it is after.
-    static func edit(_ input: [String: Any], _ env: AgentEnvironment,
+    /// answers with that profile as it is after. `label` names the step for
+    /// Undo, asked for once the change is made; nil names it after what changed.
+    static func edit(_ input: [String: Any], _ env: AgentEnvironment, label: @autoclosure () -> String? = nil,
                      _ change: (inout SidebarLibrary, UUID) throws -> Void) throws -> AgentResponse {
         var id: UUID?
-        let lib = try SidebarStore(folder: env.folder).update(recording: nil) { lib in
+        let lib = try SidebarStore(folder: env.folder).update(recording: label()) { lib in
             let p = try sidebarProfile(input, lib)
             id = p.id
             let before = lib
@@ -256,7 +274,7 @@ extension Agent {
     // MARK: Sidebar Profiles
 
     static func profilesAddSidebar(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
-        guard let name = try nonEmpty(input, "name") else { throw fail("Give name: the new Sidebar Profile's name.") }
+        guard let name = try name(input, "name") else { throw fail("Give name: the new Sidebar Profile's name.") }
         var made: SidebarProfile?
         _ = try SidebarStore(folder: env.folder).update(recording: nil) { lib in
             if let problem = lib.nameProblem(name) { throw fail(problem) }
@@ -288,24 +306,23 @@ extension Agent {
             throw fail("Give color, opacity or blur to change, or reset: true for the standard theme.")
         }
         if reset, color != nil || opacity != nil || blur != nil { throw fail("Give reset alone, or what to change.") }
-        var raised: (asked: Double, got: Double)?
+        var raised: (from: Double, to: Double)?
         let response = try edit(input, env) { lib, pid in
             lib.update(pid) { p in
                 var t = reset ? SidebarTheme.standard : p.look
                 if let color { t.color = color }
                 if let blur { t.blur = blur }
-                if let opacity {
-                    t.opacity = (opacity * 100).rounded() / 100
-                    if case .custom(let c) = t.color {
-                        let lowest = SidebarPalette.lowestOpacity(profileColor: c, blurred: t.blur)
-                        if t.opacity < lowest { raised = (t.opacity, lowest); t.opacity = lowest }
-                    }
+                if let opacity { t.opacity = (opacity * 100).rounded() / 100 }
+                // Another color, or no blur, can need more than the last one did.
+                if case .custom(let c) = t.color {
+                    let lowest = SidebarPalette.lowestOpacity(profileColor: c, blurred: t.blur)
+                    if t.opacity < lowest { raised = (t.opacity, lowest); t.opacity = lowest }
                 }
                 p.look = t
             }
         }
         guard let raised, var dict = response.data as? [String: Any] else { return response }
-        dict["note"] = "Opacity \(Int((raised.asked * 100).rounded())) is too low for this color's text to stay readable over whatever is behind the sidebar; it is \(Int((raised.got * 100).rounded()))."
+        dict["note"] = "Opacity \(Int((raised.from * 100).rounded())) is too low for this color's text to stay readable over whatever is behind the sidebar; it is now \(Int((raised.to * 100).rounded()))."
         return .success(dict)
     }
 
@@ -315,6 +332,9 @@ extension Agent {
         _ = try SidebarStore(folder: env.folder).update(recording: nil) { lib in
             let p = try sidebarProfile(input, lib)
             guard lib.profiles.count > 1 else { throw fail("\"\(p.name)\" is the only Sidebar Profile; there must be one.") }
+            guard try bool(input, "withContents") == true || (p.favorites.isEmpty && p.items.isEmpty) else {
+                throw fail("\"\(p.name)\" isn't empty (\(p.allLinks.count) saved links). Give withContents: true to delete it and everything in it.")
+            }
             removed = p.name
             lib.removeProfile(p.id)
         }
@@ -346,7 +366,15 @@ extension Agent {
 
     static func assign(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
         let ref = try browserProfile(input, env)
-        return try edit(input, env) { lib, p in lib.link(ref, to: p) }
+        let response = try edit(input, env) { lib, p in lib.link(ref, to: p) }
+        // Assigned all the same: a profile made later, or one betterlink
+        // hasn't read yet, is no mistake. A mistyped one is, so say it.
+        let known = try catalog(env).profiles.filter { !$0.directory.isEmpty }
+        guard let browser = Browser.known(bundleId: ref.browser), browser.family != .plain, !known.isEmpty,
+              !known.contains(where: { $0.browser == ref.browser && $0.directory == ref.profileDirectory }),
+              var dict = response.data as? [String: Any] else { return response }
+        dict["note"] = "betterlink doesn't know a Browser Profile \"\(ref.profileDirectory)\" in \(browser.name) on this Mac. If that is a mistake, unassign it and assign the right one (betterlink profiles list)."
+        return .success(dict)
     }
 
     static func unassign(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
@@ -361,16 +389,16 @@ extension Agent {
     // MARK: Favorites, folders and saved links
 
     static func foldersAdd(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
-        guard let name = try nonEmpty(input, "name") else { throw fail("Give name: the folder's name.") }
+        guard let name = try name(input, "name") else { throw fail("Give name: the folder's name.") }
         var made: UUID?
         let r = try edit(input, env) { lib, pid in
             let p = lib.profiles.first { $0.id == pid }!
-            let target = try spot(input, in: p)
-            guard case .items(let parent, let index) = target else { throw fail("A folder can't go in Favorites.") }
             // `with`: what the new folder takes with it, as New Folder with
             // Selection does. With no `to` or `position`, the folder stands
             // where the first of them stood.
             let holding = p.roots(of: try itemIDs(input, list: "with", one: nil, in: p))
+            let target = try spot(input, in: p, leaving: holding)
+            guard case .items(let parent, let index) = target else { throw fail("A folder can't go in Favorites.") }
             if !holding.isEmpty, try nonEmpty(input, "to") == nil, input["position"] == nil {
                 lib.update(pid) { made = $0.addFolder(name, holding: holding) }
                 return
@@ -427,11 +455,9 @@ extension Agent {
     }
 
     static func linksAdd(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
-        guard let url = try nonEmpty(input, "url") else { throw fail("Give url: the page to save.") }
-        guard let parsed = URL(string: url), let scheme = parsed.scheme?.lowercased(), ["http", "https"].contains(scheme), parsed.host != nil else {
-            throw fail("url must be a full http or https address, such as https://example.com.")
-        }
-        let title = try nonEmpty(input, "title") ?? parsed.host!
+        guard let typed = try nonEmpty(input, "url") else { throw fail("Give url: the page to save.") }
+        let url = try address(typed)
+        let title = try name(input, "title") ?? URL(string: url)?.host ?? url
         let link = SavedLink(title: title, url: url)
         let r = try edit(input, env) { lib, pid in
             let p = lib.profiles.first { $0.id == pid }!
@@ -445,19 +471,25 @@ extension Agent {
         return .success(["id": link.id.uuidString, "profile": r.data ?? NSNull()])
     }
 
+    /// The addresses the link menu's Edit Address takes, also a bare "example.org".
+    private static func address(_ typed: String) throws -> String {
+        guard let url = SavedLink.address(typed: typed) else {
+            throw fail("url must be an http or https address, such as example.org or https://example.org/page.")
+        }
+        return url
+    }
+
     static func itemsUpdate(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
         try edit(input, env) { lib, pid in
             let p = lib.profiles.first { $0.id == pid }!
             guard let id = try itemID(input, "id", in: p) else { throw fail("Give id: the favorite, folder or saved link to change.") }
-            let name = try nonEmpty(input, "name") ?? nonEmpty(input, "title")
+            let name = try name(input, "name") ?? name(input, "title")
             let url = try nonEmpty(input, "url")
             guard name != nil || url != nil else { throw fail("Give name (or title) and/or url.") }
             if let url {
                 guard p.savedLink(id) != nil else { throw fail("Only a favorite or saved link has a url; this is a folder.") }
-                // The addresses the link menu's Edit Address takes, also a bare "example.org".
-                guard let address = SavedLink.address(typed: url) else {
-                    throw fail("url must be an http or https address, such as example.org or https://example.org/page.")
-                }
+                let address = try address(url)
+                guard !p.favoriteTaken(address, for: id) else { throw fail("A favorite in \"\(p.name)\" already has this address.") }
                 lib.update(pid) { $0.repoint(id, to: address, title: name) }
             } else if let name {
                 lib.update(pid) { $0.rename(id, to: name) }
@@ -466,7 +498,9 @@ extension Agent {
     }
 
     static func itemsMove(_ input: [String: Any], _ env: AgentEnvironment) throws -> AgentResponse {
-        try edit(input, env) { lib, pid in
+        // Of two neighbours that change places, the history can't tell which one moved.
+        var moved: [SidebarItem] = []
+        return try edit(input, env, label: SidebarHistory.named("Move", moved)) { lib, pid in
             let p = lib.profiles.first { $0.id == pid }!
             let ids = try itemIDs(input, in: p)
             guard let id = ids.first else { throw fail("Give id: what to move (or ids: several).") }
@@ -480,16 +514,17 @@ extension Agent {
                 }
                 let asked = p.roots(of: ids)
                 var after = p
-                let moved = after.place(asked, at: try spot(input, in: p))
-                guard moved.count == asked.count else {
-                    throw fail("\(asked.count - moved.count) of the \(asked.count) can't go there: a folder can't go in Favorites or inside itself, a favorite may already have one of the addresses, and Favorites hold \(SidebarProfile.maxFavorites) at most. Nothing was moved.")
+                let went = after.place(asked, at: try spot(input, in: p, leaving: asked))
+                guard went.count == asked.count else {
+                    throw fail("\(asked.count - went.count) of the \(asked.count) can't go there: a folder can't go in Favorites or inside itself, a favorite may already have one of the addresses, and Favorites hold \(SidebarProfile.maxFavorites) at most. Nothing was moved.")
                 }
                 lib.update(pid) { $0 = after }
+                moved = asked.compactMap { p.row($0) }
                 return
             }
             // Left out, `to` is where the item is now: a reorder.
             let here: String = p.favorites.contains(where: { $0.id == id }) ? "favorites" : (p.parent(of: id)?.uuidString ?? "top")
-            let target = try spot(input, in: p, default: here)
+            let target = try spot(input, in: p, default: here, leaving: [id])
             guard p.canPlace(id, at: target) else {
                 if case .favorites = target, isFolder(id, in: p) { throw fail("A folder can't go in Favorites.") }
                 if case .favorites = target, p.favoritesFull { throw fail(SidebarProfile.favoritesFullMessage) }
@@ -497,6 +532,7 @@ extension Agent {
                 throw fail("That move isn't possible: a folder can't go inside itself.")
             }
             lib.update(pid) { $0.place(id, at: target) }
+            moved = [p.row(id)].compactMap { $0 }
         }
     }
 
@@ -543,7 +579,7 @@ extension Agent {
     public static func saveTabs(_ links: [SavedLink], _ input: [String: Any], _ env: AgentEnvironment) -> AgentResponse {
         do {
             guard !links.isEmpty else { throw fail("Give tabs: the ids of the tabs to save (tabs list).") }
-            let name = try nonEmpty(input, "folder")
+            let name = try name(input, "folder")
             var saved: [UUID] = []
             var made: UUID?
             let r = try edit(input, env) { lib, pid in
@@ -619,7 +655,8 @@ extension Agent {
                 "replaced": replacing && !before.isEmpty,
                 "suggested": suggested.map { ["sidebarProfile": $0.profile.uuidString, "browser": $0.ref.browser, "browserProfile": $0.ref.directory] },
                 "linked": linking && !suggested.isEmpty,
-                "todayTabs": notes.today, "splitViews": notes.splitViews, "skipped": notes.skipped,
+                "todayTabs": notes.today, "splitViews": notes.splitViews, "skipped": notes.skipped, "overLimit": notes.overLimit,
+                "note": notes.pastLimit ?? NSNull(),
             ])
         }
         func bookmarks(_ data: Data, from url: URL, named name: String) throws -> AgentResponse {
@@ -629,7 +666,11 @@ extension Agent {
             else { throw fail("\(url.lastPathComponent) isn't a bookmarks file this can read.") }
             guard !imported.isEmpty else { throw fail("No bookmarks in \(url.lastPathComponent).") }
             let r = try edit(input, env) { lib, pid in lib.update(pid) { $0.add(imported, inFolder: name) } }
-            return .success(["links": imported.linkCount, "folder": name, "profile": r.data ?? NSNull()])
+            var out: [String: Any] = ["links": imported.linkCount, "folder": name, "profile": r.data ?? NSNull(),
+                                      "skipped": imported.notes.skipped, "overLimit": imported.notes.overLimit]
+            let left = [imported.notes.notWeb, imported.notes.pastLimit].compactMap { $0 }
+            if !left.isEmpty { out["note"] = left.joined(separator: " ") }
+            return .success(out)
         }
         switch try nonEmpty(input, "from")?.lowercased() {
         case "arc":

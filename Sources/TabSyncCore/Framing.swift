@@ -51,8 +51,25 @@ public struct LineDecoder {
 
 /// Where hosts put their sockets and the app looks for them.
 public enum SocketDirectory {
-    public static var path: String {
-        if let o = ProcessInfo.processInfo.environment["BETTERLINK_TABS_SOCKET_DIR"], !o.isEmpty { return o }
+    /// `BETTERLINK_TABS_SOCKET_DIR` moves it; under `BETTERLINK_HOME` (tests
+    /// and development) it is one of that folder's own, so such a run never
+    /// reaches the browsers the installed betterlink is connected to. The
+    /// browser starts the host, so a browser under test is started with the
+    /// same variables as the app.
+    public static var path: String { path(environment: ProcessInfo.processInfo.environment) }
+
+    static func path(environment: [String: String]) -> String {
+        if let o = environment["BETTERLINK_TABS_SOCKET_DIR"], !o.isEmpty { return o }
+        if let home = environment["BETTERLINK_HOME"], !home.isEmpty {
+            let folder = URL(fileURLWithPath: (home as NSString).expandingTildeInPath, isDirectory: true).standardizedFileURL.path
+            let inside = folder + "/tabs-sockets"
+            // Room for a few letters of the browser's name and any process
+            // id. Else a short folder named after this one, the same in
+            // every process (TMPDIR, or a seeded hash, would not be).
+            if hostSocket(in: inside, browser: "browser", pid: 9_999_999)?.contains("/brow") == true { return inside }
+            let hash = folder.utf8.reduce(0xcbf2_9ce4_8422_2325 as UInt64) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
+            return "/tmp/betterlink-\(getuid())-\(String(hash, radix: 16))"
+        }
         #if os(macOS)
         return NSHomeDirectory() + "/Library/Application Support/betterlink-tabs/sockets"
         #else

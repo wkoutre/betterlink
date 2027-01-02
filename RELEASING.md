@@ -113,7 +113,7 @@ It makes an SSH key on your Mac, adds the public half to the tap as a deploy key
 
 ## Cutting a release
 
-Merge a pull request. That's it. On every push to `main` that changes more than docs, tests or CI (`**/*.md`, `LICENSE`, `.github/**`, `Tests/**`, `cli/test/**` and the setup scripts `scripts/set-release-secrets.sh`, `scripts/set-version.sh` and `scripts/release-version.sh` don't count), the `release` workflow:
+Merge a pull request. That's it. On every push to `main` that changes more than docs, tests or CI (`**/*.md`, `LICENSE`, `.github/**`, `Tests/**`, `cli/test/**`, `e2e/**`, `browser-extension/tests/**` and the setup scripts `scripts/set-release-secrets.sh`, `scripts/set-version.sh` and `scripts/release-version.sh` don't count), the `release` workflow:
 
 1. **pick**: takes `main`'s tip and the version it ships as. Nothing is committed: the version lives in the tags.
    - `main`'s tip already has a `vX.Y.Z` tag: that version again (a rerun, or a queued run an earlier release already covered; if it's published, the run stops here).

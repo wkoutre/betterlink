@@ -28,7 +28,7 @@ extension AgentCommand {
         if command == "tabs.helper.list" { return AgentResponseJSON.success(["browsers": tabHelpers()]) }
         if command == "tabs.helper.set" { return setTabHelper(input) }
         if command == "sidebar.history" { return sidebarHistory() }
-        if command == "sidebar.undo" || command == "sidebar.redo" { return sidebarTurn(forward: command == "sidebar.redo") }
+        if command == "sidebar.undo" || command == "sidebar.redo" { return sidebarTurn(forward: command == "sidebar.redo", skip: input["skip"] as? Bool == true) }
         if command == "bar.show" { return barShow() }
         if command == "bar.search" { return barSearch(input) }
         if command == "bar.run" { return barRun(input) }
@@ -41,10 +41,7 @@ extension AgentCommand {
             return AgentResponseJSON.failure("No browser with the betterlink Tabs extension is connected. Open Chrome (or another attached browser) with the extension on.")
         }
         do {
-            let out = try tabCommand(command, input, hub, sessions, acks)
-            // Give the host a moment to take the command before this process exits.
-            if !["tabs.list", "tabs.find", "tabs.copy-link", "tabs.save", "tabs.group-save", "tabs.group"].contains(command) { Thread.sleep(forTimeInterval: 0.3) }
-            return AgentResponseJSON.success(out)
+            return AgentResponseJSON.success(try tabCommand(command, input, hub, sessions, acks))
         } catch let e as TabError {
             return AgentResponseJSON.failure(e.message)
         } catch {
@@ -53,6 +50,34 @@ extension AgentCommand {
     }
 
     struct TabError: Error { let message: String }
+
+    /// Whether `browser` (a name or bundle id, as given) is this session's;
+    /// every one is when none was given.
+    static func isBrowser(_ s: BrowserSession, _ browser: String?) -> Bool {
+        guard let wanted = browser?.lowercased() else { return true }
+        return s.browser.lowercased() == wanted || Browser.known.first(where: { $0.name == s.browser })?.bundleId.lowercased() == wanted
+    }
+
+    /// `sessions`, the browser profile you used last first (`FrontFirst`).
+    static func frontFirst(_ sessions: [BrowserSession]) -> [BrowserSession] {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        let onScreen = list.compactMap { info -> FrontFirst.OnScreen? in
+            guard info[kCGWindowLayer as String] as? Int == 0, let pid = info[kCGWindowOwnerPID as String] as? Int,
+                  let b = (info[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }),
+                  b.width >= 100, b.height >= 100 else { return nil }
+            return .init(pid: pid, bounds: WindowBounds(left: b.minX, top: b.minY, width: b.width, height: b.height))
+        }
+        return FrontFirst.order(sessions, frontPid: NSWorkspace.shared.frontmostApplication.map { Int($0.processIdentifier) }, onScreen: onScreen)
+    }
+
+    /// The browser profile a command that names no window or tab acts in: the
+    /// one you used last, of `browser` when given.
+    private static func session(_ sessions: [BrowserSession], browser: String?) throws -> BrowserSession {
+        if let s = frontFirst(sessions.filter { isBrowser($0, browser) }).first { return s }
+        var seen = Set<String>()
+        let names = sessions.map(\.browser).filter { seen.insert($0).inserted }.joined(separator: ", ")
+        throw TabError(message: "No connected browser is \(browser ?? "open"). Connected now: \(names) (tabs helpers).")
+    }
 
     // MARK: The Command Bar (`CommandBar`)
 
@@ -147,12 +172,12 @@ extension AgentCommand {
             if let s = CommandBar.shortcut(for: e, keys, favorites: favorites) { out["shortcut"] = s.display }
             switch e.kind {
             case .tab: out["cli"] = tabCLI[e.id] ?? NSNull()
-            case .saved: out["url"] = links[e.id] ?? ""; out["cli"] = "betterlink tabs open " + shellQuoted(links[e.id] ?? "")
+            case .saved: out["url"] = links[e.id] ?? ""; out["cli"] = openLine(links[e.id] ?? "")
             case .browserPage, .open, .search:
                 let url = e.id == "page:settings-search" ? e.detail : TabsModel.normalize(e.detail)
-                out["cli"] = "betterlink tabs open " + shellQuoted(url)
+                out["cli"] = openLine(url)
             case .closed, .bookmark, .reading, .history:
-                out["url"] = e.url; out["cli"] = "betterlink tabs open " + shellQuoted(e.url)
+                out["url"] = e.url; out["cli"] = openLine(e.url)
             case .setting: out["page"] = String(e.id.dropFirst("setting:".count)); out["cli"] = NSNull()
             case .action:
                 out["id"] = e.id
@@ -160,6 +185,12 @@ extension AgentCommand {
             }
             return out
         }])
+    }
+
+    /// The `tabs open` line for an address, or null for one it refuses (a
+    /// bookmarked script).
+    static func openLine(_ url: String) -> Any {
+        CommandBar.openable(url).map { "betterlink tabs open " + shellQuoted($0) } ?? NSNull()
     }
 
     /// Actions only the app's own Command Bar runs (they need the sidebar or its window).
@@ -179,11 +210,8 @@ extension AgentCommand {
 
     /// The browser window in front (of `browser` when given) and its tab in front.
     static func barFront(_ sessions: [BrowserSession], browser: String?) -> CommandBarActions.Place? {
-        let pool = sessions.filter { s in
-            browser == nil || s.browser.lowercased() == browser!.lowercased()
-                || Browser.known.first(where: { $0.name == s.browser })?.bundleId.lowercased() == browser!.lowercased()
-        }
-        return CommandBarActions.front(pool, frontPid: NSWorkspace.shared.frontmostApplication.map { Int($0.processIdentifier) })
+        let pool = sessions.filter { isBrowser($0, browser) }
+        return CommandBarActions.front(frontFirst(pool), frontPid: NSWorkspace.shared.frontmostApplication.map { Int($0.processIdentifier) })
     }
 
     /// `bar run`: what picking a Command Bar action does, on the tab given or
@@ -331,8 +359,17 @@ extension AgentCommand {
     /// `sidebar undo` and `sidebar redo`: what ⌘Z and ⇧⌘Z do in the sidebar.
     /// Saved rows change in sidebar.json (the app shows it at once); closed
     /// tabs open again, or close again, through their browser's Tabs extension.
-    static func sidebarTurn(forward: Bool) -> Data {
+    /// `skip` passes over closed tabs that can't be opened again.
+    static func sidebarTurn(forward: Bool, skip: Bool = false) -> Data {
         let store = SidebarStore(folder: SettingsFolder.resolve())
+        if skip {
+            let h = store.history()
+            guard let step = forward ? h.redo.last : h.undo.last, step.tabs != nil else {
+                return AgentResponseJSON.failure("Only closed tabs can be passed over, and the next step isn't that. Run it without --skip.")
+            }
+            do { try store.turned(step.id, forward: forward) } catch { return AgentResponseJSON.failure(error.localizedDescription) }
+            return AgentResponseJSON.success(["skipped": step.label])
+        }
         let access = ProLicense.current()
         do {
             switch try store.turn(forward: forward, allowed: { before, after in
@@ -343,8 +380,10 @@ extension AgentCommand {
             case .library(let step, _, _):
                 return AgentResponseJSON.success([forward ? "redone" : "undone": step.label])
             case .tabs(let step):
-                try turnTabs(step, forward: forward, store: store)
-                return AgentResponseJSON.success([forward ? "redone" : "undone": step.label])
+                let note = try turnTabs(step, forward: forward, store: store)
+                var out: [String: Any] = [forward ? "redone" : "undone": step.label]
+                if let note { out["note"] = note }
+                return AgentResponseJSON.success(out)
             }
         } catch let e as TabError {
             return AgentResponseJSON.failure(e.message)
@@ -354,36 +393,49 @@ extension AgentCommand {
     }
 
     /// Opens again (or closes again) the tabs of a step, as the app's
-    /// `TabsModel.turn` does, over the extension's socket.
-    private static func turnTabs(_ step: SidebarHistory.Step, forward: Bool, store: SidebarStore) throws {
-        guard let closed = step.tabs else { return }
+    /// `TabsModel.turn` does, over the extension's socket. The step counts as
+    /// undone once a tab is open again: until then `sidebar undo` can be run
+    /// again. Returns what to add when some didn't open.
+    private static func turnTabs(_ step: SidebarHistory.Step, forward: Bool, store: SidebarStore) throws -> String? {
+        guard let closed = step.tabs else { return nil }
         let acks = Acks()
         let hub = SyncHub(onLine: { _, m in if m.type == "ack", let id = m.id { acks.record(id, ok: m.ok == true, error: m.error, tab: m.tabId) } },
                           onChange: { _ in })
         hub.start()
         // The browser profile: its extension's id, which stays the same across restarts (SidebarHoldsModel.key).
         guard let s = waitForSessions(hub).first(where: { ($0.instance.flatMap { $0.isEmpty ? nil : $0 } ?? $0.id) == closed.browser }) else {
-            throw TabError(message: "The browser those tabs were in isn't open with the Tabs extension.")
+            throw TabError(message: "The browser those tabs were in isn't open with the Tabs extension. Open it, then run this again, or add --skip to pass over them.")
         }
         if forward {
             let ids = Set(closed.reopened ?? [])
             let open = s.store.orderedWindows.flatMap(\.tabs).map(\.id).filter { ids.contains($0) }
+            // Nothing left to close: done all the same, or it would block the redo after it.
+            try store.turned(step.id, forward: true)
             guard !open.isEmpty else { throw TabError(message: "The tabs Undo opened are closed already.") }
             if s.can(.closeMany) { hub.send(.close(open), to: s.socketPath) } else { for id in open { hub.send(.close(id), to: s.socketPath) } }
             Thread.sleep(forTimeInterval: 0.3)
-            return
+            return nil
         }
         let window = closed.windowId.flatMap { s.store.entry($0) == nil ? nil : $0 }
-        var made: [Int] = []
+        var made: [Int] = [], silent = false
         for t in closed.tabs.sorted(by: { $0.index < $1.index }) {
             let cmd = Command.openInBackground(t.url, windowId: window)
             hub.send(cmd, to: s.socketPath)
-            guard acks.wait(cmd.id, seconds: 3)?.ok == true, let tab = acks.tab(cmd.id) else { continue }
+            guard let answer = acks.wait(cmd.id, seconds: 3) else { silent = true; continue }
+            guard answer.ok, let tab = acks.tab(cmd.id) else { continue }
             made.append(tab)
             if window != nil, s.can(.move) { hub.send(.move(tab, to: t.index), to: s.socketPath) }
         }
-        try? store.reopened(made, in: step.id)
+        guard !made.isEmpty else {
+            if silent { throw TabError(message: "The browser didn't answer. The tabs are still the next to undo: run betterlink sidebar undo again, or add --skip to pass over them.") }
+            // Refused, as it would be every time: not in the way of the steps before it.
+            try store.turned(step.id, forward: false)
+            throw TabError(message: "The browser refuses to open those pages again, so this step is passed over. The next betterlink sidebar undo undoes the one before it.")
+        }
+        try store.turned(step.id, forward: false)
+        try store.reopened(made, in: step.id)
         Thread.sleep(forTimeInterval: 0.3)
+        return made.count < closed.tabs.count ? "\(closed.tabs.count - made.count) of the \(closed.tabs.count) tabs didn't open again." : nil
     }
 
     /// The browsers' answers to this run's commands, by command id.
@@ -731,16 +783,12 @@ extension AgentCommand {
         return s
     }
 
-    /// tabs open: a web address, or one of the browser's own pages
-    /// (chrome://settings, about:blank), as the Command Bar opens them.
+    /// tabs open: what the Command Bar opens (`CommandBar.openable`).
     private static func openableURL(_ input: [String: Any]) throws -> String {
-        if let s = (input["url"] as? String)?.trimmingCharacters(in: .whitespaces), let u = URL(string: s),
-           let scheme = u.scheme?.lowercased(), (scheme == "chrome" && u.host != nil) || scheme == "about" {
-            return s
+        guard let s = (input["url"] as? String).flatMap(CommandBar.openable) else {
+            throw TabError(message: "Give url: a full http or https address, a file:// address, or a browser page such as chrome://settings.")
         }
-        do { return try webURL(input) } catch {
-            throw TabError(message: "Give url: a full http or https address, or a browser page such as chrome://settings.")
-        }
+        return s
     }
 
     /// The session and window holding tab `id`. Two browsers can each have a
@@ -748,7 +796,7 @@ extension AgentCommand {
     private static func find(_ id: Int, in sessions: [BrowserSession], browser: String? = nil) throws -> (BrowserSession, Int) {
         var hits: [(BrowserSession, Int)] = []
         for s in sessions {
-            if let browser, s.browser.lowercased() != browser.lowercased(), Browser.known.first(where: { $0.name == s.browser })?.bundleId.lowercased() != browser.lowercased() { continue }
+            guard isBrowser(s, browser) else { continue }
             for w in s.store.orderedWindows where w.tabs.contains(where: { $0.id == id }) { hits.append((s, w.window.id)) }
         }
         if hits.count == 1 { return hits[0] }
@@ -807,11 +855,7 @@ extension AgentCommand {
         // A tab group, by id (tabs list), with the tabs in it in tab-strip order.
         func group(_ id: Int) throws -> (BrowserSession, [BrowserTab]) {
             let browser = input["browser"] as? String
-            let hits = sessions.filter { s in
-                s.store.groups[id] != nil
-                    && (browser == nil || s.browser.lowercased() == browser!.lowercased()
-                        || Browser.known.first(where: { $0.name == s.browser })?.bundleId.lowercased() == browser!.lowercased())
-            }
+            let hits = sessions.filter { $0.store.groups[id] != nil && isBrowser($0, browser) }
             if hits.count > 1 { throw TabError(message: "Group \(id) is open in more than one browser; give browser.") }
             guard let s = hits.first else { throw TabError(message: "No tab group \(id) (tabs list).") }
             return (s, s.store.orderedWindows.flatMap(\.tabs).filter { $0.groupId == id })
@@ -820,6 +864,28 @@ extension AgentCommand {
             guard let c = input["color"] as? String else { return nil }
             guard TabGroup.colors.contains(c) else { throw TabError(message: "color must be one of \(TabGroup.colors.joined(separator: ", ")).") }
             return c
+        }
+        // Sends these and waits for the browsers: what is reported as done is
+        // what they said they did.
+        func ask(_ steps: [CommandAnswers.Step]) throws {
+            if let problem = CommandAnswers.run(steps, send: { hub.send($0, to: $1) }, wait: { acks.wait($0, seconds: $1) }) {
+                throw TabError(message: problem)
+            }
+        }
+        func closing(_ ids: [Int], in s: BrowserSession) -> [CommandAnswers.Step] {
+            guard !ids.isEmpty else { return [] }
+            if s.can(.closeMany) {
+                return [.init(.close(ids), s, ids.count == 1 ? "close tab \(ids[0])" : "close tabs \(ids.map(String.init).joined(separator: ", "))")]
+            }
+            return ids.map { .init(.close($0), s, "close tab \($0)") }
+        }
+        func bySession(_ tabs: [(Int, BrowserSession)]) -> [(BrowserSession, [Int])] {
+            var order: [BrowserSession] = [], ids: [String: [Int]] = [:]
+            for (id, s) in tabs {
+                if ids[s.id] == nil { order.append(s) }
+                ids[s.id, default: []].append(id)
+            }
+            return order.map { ($0, ids[$0.id] ?? []) }
         }
         switch command {
         case "tabs.list":
@@ -830,25 +896,17 @@ extension AgentCommand {
             let windowId = try int(input, "window")
             let browser = input["browser"] as? String
             let s = try windowId.map { w in
-                let hits = sessions.filter { s in
-                    s.store.orderedWindows.contains { $0.window.id == w }
-                        && (browser == nil || s.browser.lowercased() == browser!.lowercased()
-                            || Browser.known.first(where: { $0.name == s.browser })?.bundleId.lowercased() == browser!.lowercased())
-                }
+                let hits = sessions.filter { $0.store.windows[w] != nil && isBrowser($0, browser) }
                 if hits.count > 1 { throw TabError(message: "Window \(w) is open in more than one browser; give browser.") }
                 guard let s = hits.first else { throw TabError(message: "No open window \(w) (tabs list).") }
                 return s
-            } ?? sessions.first(where: { $0.store.orderedWindows.contains { $0.window.focused } }) ?? sessions[0]
+            } ?? session(sessions, browser: browser)
             let background = input["background"] as? Bool ?? false
-            hub.send(background ? .openInBackground(url, windowId: windowId) : .open(url, windowId: windowId), to: s.socketPath)
+            try ask([.init(background ? .openInBackground(url, windowId: windowId) : .open(url, windowId: windowId), s, "open \(url)")])
             return ["opened": url, "browser": s.browser]
         case "tabs.close":
             let ids = try tabIDs()
-            var bySession: [String: (BrowserSession, [Int])] = [:]
-            for (id, s) in try several() { bySession[s.socketPath, default: (s, [])].1.append(id) }
-            for (s, list) in bySession.values {
-                if s.can(.closeMany) { hub.send(.close(list), to: s.socketPath) } else { for id in list { hub.send(.close(id), to: s.socketPath) } }
-            }
+            try ask(bySession(several()).flatMap { closing($0.1, in: $0.0) })
             return ["closed": ids]
         case "tabs.copy-link":
             // The tab given, or the one in front in the focused window: its
@@ -878,31 +936,34 @@ extension AgentCommand {
             return ["url": clean.url, "removed": clean.removed, "copied": !printOnly]
         case "tabs.activate":
             let (id, s, _) = try tab()
-            hub.send(.activate(id), to: s.socketPath)
+            try ask([.init(.activate(id), s, "switch to tab \(id)")])
             return ["activated": id]
         case "tabs.move":
             let (id, s, from) = try tab()
             try need(s, .move)
             guard let pos = try int(input, "position"), pos >= 1 else { throw TabError(message: "Give position: where in the window, from 1.") }
             let windowId = try int(input, "window")
-            hub.send(.move(id, to: pos - 1, windowId: windowId == from ? nil : windowId), to: s.socketPath)
+            if let windowId, s.store.windows[windowId] == nil {
+                throw TabError(message: "No open window \(windowId) in \(s.browser) (tabs list). A tab moves only within its browser profile; tabs send opens it in another.")
+            }
+            try ask([.init(.move(id, to: pos - 1, windowId: windowId == from ? nil : windowId), s, "move tab \(id)")])
             return ["moved": id, "position": pos]
         case "tabs.mute":
             let tabs = try several()
             for (_, s) in tabs { try need(s, .mute) }
             guard let n = input["muted"] as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { throw TabError(message: "Give muted: true or false.") }
-            for (id, s) in tabs { hub.send(.mute(id, n.boolValue), to: s.socketPath) }
+            try ask(tabs.map { .init(.mute($0.0, n.boolValue), $0.1, "\(n.boolValue ? "mute" : "unmute") tab \($0.0)") })
             if tabs.count == 1 { return ["tab": tabs[0].0, "muted": n.boolValue] }
             return ["tabs": tabs.map(\.0), "muted": n.boolValue]
         case "tabs.duplicate":
             let (id, s, _) = try tab()
             try need(s, .duplicate)
-            hub.send(.duplicate(id), to: s.socketPath)
+            try ask([.init(.duplicate(id), s, "duplicate tab \(id)")])
             return ["duplicated": id]
         case "tabs.reload":
             let tabs = try several()
             for (_, s) in tabs { try need(s, .reload) }
-            for (id, s) in tabs { hub.send(.reload(id), to: s.socketPath) }
+            try ask(tabs.map { .init(.reload($0.0), $0.1, "reload tab \($0.0)") })
             if tabs.count == 1 { return ["reloaded": tabs[0].0] }
             return ["reloaded": tabs.map(\.0)]
         case "tabs.save":
@@ -939,12 +1000,12 @@ extension AgentCommand {
             let (id, s, _) = try tab()
             try need(s, .navigate)
             let url = try webURL(input)
-            hub.send(.navigate(id, to: url), to: s.socketPath)
+            try ask([.init(.navigate(id, to: url), s, "open \(url) in tab \(id)")])
             return ["tab": id, "url": url]
         case "tabs.new-window":
             let (id, s, _) = try tab()
             try need(s, .newWindow)
-            hub.send(.newWindow(with: id), to: s.socketPath)
+            try ask([.init(.newWindow(with: id), s, "move tab \(id) to a new window")])
             return ["movedToNewWindow": id]
         case "tabs.find":
             // The Find Tab panel: every open tab in every connected browser and
@@ -1000,32 +1061,31 @@ extension AgentCommand {
             guard answer.ok else {
                 throw TabError(message: "\(label) couldn't open the page (\(answer.error ?? "no reason given")), so tab \(id) stays open here.")
             }
-            hub.send(.close(id), to: s.socketPath)
             NSRunningApplication(processIdentifier: pid_t(target.browserPid))?.activate()
+            if let problem = CommandAnswers.run([.init(.close(id), s, "close tab \(id)")], send: { hub.send($0, to: $1) }, wait: { acks.wait($0, seconds: $1) }) {
+                throw TabError(message: "\(label) opened the page, but the tab here may still be open. \(problem)")
+            }
             return ["sent": id, "url": page.url, "to": label]
         case "sidebar.folders.open":
             // The folder menu's Open All (#41): each link not already open in
             // the browser gets a tab, in the focused window.
             let (links, problem) = Agent.folderLinks(input, folder: SettingsFolder.resolve())
             if let problem { throw TabError(message: problem) }
-            let s = sessions.first(where: { $0.store.orderedWindows.contains { $0.window.focused } }) ?? sessions[0]
+            let s = try session(sessions, browser: nil)
             let open = s.store.orderedWindows.flatMap(\.tabs)
             let closed = links.filter { l in !open.contains { SavedLink.same($0.url, l.url) } }
-            for l in closed { hub.send(.open(l.url), to: s.socketPath) }
+            try ask(closed.map { .init(.open($0.url), s, "open \($0.url)") })
             return ["opened": closed.map(\.url), "alreadyOpen": links.count - closed.count, "browser": s.browser]
         case "sidebar.folders.close-tabs":
             // The folder menu's Close All Tabs (#41): the tabs at the folder's
             // links' addresses close; the links stay saved.
             let (links, problem) = Agent.folderLinks(input, folder: SettingsFolder.resolve())
             if let problem { throw TabError(message: problem) }
-            var closed: [Int] = []
-            for s in sessions {
-                let ids = s.store.orderedWindows.flatMap(\.tabs).filter { t in links.contains { SavedLink.same(t.url, $0.url) } }.map(\.id)
-                guard !ids.isEmpty else { continue }
-                if s.can(.closeMany) { hub.send(.close(ids), to: s.socketPath) } else { for id in ids { hub.send(.close(id), to: s.socketPath) } }
-                closed += ids
+            let found = sessions.map { s in
+                (s, s.store.orderedWindows.flatMap(\.tabs).filter { t in links.contains { SavedLink.same(t.url, $0.url) } }.map(\.id))
             }
-            return ["closed": closed]
+            try ask(found.flatMap { closing($0.1, in: $0.0) })
+            return ["closed": found.flatMap(\.1)]
         case "tabs.group":
             // The tab menu's Add to Group: into `group`, or a new group
             // (named `title`, in `color`, when given).
@@ -1040,18 +1100,14 @@ extension AgentCommand {
             let color = try groupColor()
             if into != nil, title != nil || color != nil { throw TabError(message: "title and color name a new group; use tabs group-set to change one.") }
             let cmd = Command.group(tabs.map(\.0), into: into, title: title, color: color)
-            hub.send(cmd, to: s.socketPath)
-            guard let answer = acks.wait(cmd.id, seconds: 5) else { throw TabError(message: "The browser didn't answer.") }
-            guard answer.ok else { throw TabError(message: "The browser couldn't group them: \(answer.error ?? "no reason given").") }
+            try ask([.init(cmd, s, "group them")])
             var out: [String: Any] = ["grouped": tabs.map(\.0)]
             if let into { out["group"] = into }
             return out
         case "tabs.ungroup":
             let tabs = try several()
             for (_, s) in tabs { try need(s, .ungroup) }
-            var bySession: [String: (BrowserSession, [Int])] = [:]
-            for (id, s) in tabs { bySession[s.socketPath, default: (s, [])].1.append(id) }
-            for (s, list) in bySession.values { hub.send(.ungroup(list), to: s.socketPath) }
+            try ask(bySession(tabs).map { .init(.ungroup($0.1), $0.0, "take them out of their group") })
             return ["ungrouped": tabs.map(\.0)]
         case "tabs.group-set":
             // The group header's Rename Group, Color and Collapse/Expand Group.
@@ -1063,7 +1119,7 @@ extension AgentCommand {
             var collapsed: Bool?
             if let n = input["collapsed"] as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() { collapsed = n.boolValue }
             guard title != nil || color != nil || collapsed != nil else { throw TabError(message: "Give title, color or collapsed.") }
-            hub.send(.updateGroup(id, title: title?.trimmingCharacters(in: .whitespacesAndNewlines), color: color, collapsed: collapsed), to: s.socketPath)
+            try ask([.init(.updateGroup(id, title: title?.trimmingCharacters(in: .whitespacesAndNewlines), color: color, collapsed: collapsed), s, "change group \(id)")])
             var out: [String: Any] = ["group": id]
             if let title { out["title"] = title }
             if let color { out["color"] = color }
@@ -1073,7 +1129,7 @@ extension AgentCommand {
             guard let id = try int(input, "group") else { throw TabError(message: "Give group: a group id (tabs list).") }
             let (s, tabs) = try group(id)
             let ids = tabs.map(\.id)
-            if s.can(.closeMany) { hub.send(.close(ids), to: s.socketPath) } else { for t in ids { hub.send(.close(t), to: s.socketPath) } }
+            try ask(closing(ids, in: s))
             return ["closed": ids]
         case "tabs.group-save":
             // The group header's Save Group as Folder: tabs save, with the
@@ -1096,9 +1152,7 @@ extension AgentCommand {
             let index = tabs.firstIndex { $0.id == id } ?? 0
             let candidates = command == "tabs.close-below" ? Array(tabs.dropFirst(index + 1)) : tabs.filter { $0.id != id }
             let close = candidates.map(\.id).filter { !held.contains($0) }
-            if !close.isEmpty {
-                if s.can(.closeMany) { hub.send(.close(close), to: s.socketPath) } else { for c in close { hub.send(.close(c), to: s.socketPath) } }
-            }
+            try ask(closing(close, in: s))
             return ["closed": close, "keptHeldBySavedLinks": candidates.map(\.id).filter { held.contains($0) }]
         case "tabs.rename":
             // A name the sidebar shows in place of the page's title until the
@@ -1116,9 +1170,7 @@ extension AgentCommand {
             let (_, s, w) = try tab()
             guard let window = s.store.orderedWindows.first(where: { $0.window.id == w }) else { return ["closed": []] }
             let close = TabClear.closing(window.tabs, claimed: try spared(window.tabs)).map(\.id)
-            if !close.isEmpty {
-                if s.can(.closeMany) { hub.send(.close(close), to: s.socketPath) } else { for c in close { hub.send(.close(c), to: s.socketPath) } }
-            }
+            try ask(closing(close, in: s))
             return ["closed": close]
         default:
             throw TabError(message: "Unknown command \(command).")

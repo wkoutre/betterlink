@@ -47,3 +47,19 @@ test("every icon the manifest names is a PNG of that size", () => {
     assert.equal(png.readUInt32BE(20), Number(size), `${path} height`);
   }
 });
+
+// Mozilla signs each version once and the release reuses that file by its
+// version (scripts/firefox-signed.sh), and ExtensionCopy replaces a browser's
+// copy only with a newer one. So code changed under a released version would
+// reach nobody.
+test("what the extension ships changes only with its version", (t) => {
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+  let tag = "";
+  try { tag = git("tag", "--merged", "HEAD", "-l", "v*", "--sort=-v:refname").split("\n")[0]; } catch { /* no git here */ }
+  if (!tag) return t.skip("no release tags in this clone");
+  const released = JSON.parse(git("show", `${tag}:browser-extension/manifest.json`)).version;
+  if (released !== source.version) return;
+  const changed = git("diff", "--name-only", tag, "--", "browser-extension", ":!browser-extension/tests", ":!browser-extension/safari",
+    ":!browser-extension/package.json", ":!browser-extension/parity.json", ":!browser-extension/*.md");
+  assert.equal(changed, "", `${tag} shipped the extension as ${released}: raise the version in its three manifests`);
+});

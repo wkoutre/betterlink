@@ -122,6 +122,17 @@ public enum CommandBarActions {
         ("Last hour", 3600), ("Last 24 hours", 86400), ("Last 7 days", 7 * 86400), ("Last 4 weeks", 28 * 86400), ("All time", nil),
     ]
 
+    /// The ranges `key` can be deleted for in this browser. Firefox deletes a
+    /// site's storage only all at once.
+    static func ranges(for key: String, in s: BrowserSession) -> [(title: String, seconds: Int?)] {
+        key == "cookies" && isFirefox(s) ? ranges.filter { $0.seconds == nil } : ranges
+    }
+
+    /// Firefox or a browser built on it (Zen).
+    static func isFirefox(_ s: BrowserSession) -> Bool {
+        Browser.known.first { $0.name == s.browser }?.family == .firefox
+    }
+
     /// Privacy switch titles (browser-extension/acts.js PRIVACY_SETTINGS), by key.
     public static let privacyTitles: [String: String] = [
         "doNotTrackEnabled": "Send \u{201C}Do Not Track\u{201D} requests",
@@ -278,7 +289,7 @@ public enum CommandBarActions {
         }
         let parts = id.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         if parts[0] == "data.clear", parts.count == 2, let t = dataTypes.first(where: { $0.key == parts[1] }) {
-            return Page(title: t.title, entries: ranges.map { action("data.clear/\(t.key)/\($0.seconds ?? 0)", $0.title, opens: true) })
+            return Page(title: t.title, entries: ranges(for: t.key, in: p.session).map { action("data.clear/\(t.key)/\($0.seconds ?? 0)", $0.title, opens: true) })
         }
         if parts[0] == "data.clear", parts.count == 3, let t = dataTypes.first(where: { $0.key == parts[1] }),
            let r = ranges.first(where: { ($0.seconds ?? 0) == Int(parts[2]) }) {
@@ -292,10 +303,15 @@ public enum CommandBarActions {
             }
             let on = e["enabled"]?.bool == true
             var rows: [CommandBar.Entry] = []
-            if e["mayDisable"]?.bool != false {
+            // Firefox lets no extension turn another off or open the page that can.
+            let firefox = isFirefox(p.session)
+            if !firefox, e["mayDisable"]?.bool != false {
                 rows.append(action("do:ext.set/\(eid)/\(on ? 0 : 1)", on ? "Turn off \(name)" : "Turn on \(name)", danger: on))
             }
             if on, let o = e["optionsUrl"]?.string, !o.isEmpty { rows.append(action("ext.options/" + eid, "Open its options")) }
+            if firefox {
+                return Page(title: name, entries: rows + [action("cancel", "Turn it \(on ? "off" : "on") on \(p.session.browser)'s Add-ons page (about:addons)")])
+            }
             rows.append(action("ext.details/" + eid, "Open its details page"))
             return Page(title: name, entries: rows + [cancel])
         }
@@ -423,6 +439,12 @@ public enum CommandBarActions {
         default: break
         }
         if id.hasPrefix("group.to/"), let gid = Int(id.dropFirst("group.to/".count)) { return await send(.group([tab!.id], into: gid)) }
+        if id.hasPrefix("ext.options/") || id.hasPrefix("ext.details/") {
+            guard let url = await extensionPage(id, on: p.session, d) else {
+                return .failed(id.hasPrefix("ext.options/") ? "That extension has no options page, or is gone" : "\(p.session.browser) has no page for one extension")
+            }
+            return await send(.open(url, windowId: p.windowId))
+        }
         guard id.hasPrefix("do:") else { return .notHere }
         let what = String(id.dropFirst(3))
         let parts = what.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
@@ -446,6 +468,7 @@ public enum CommandBarActions {
             return await act("deleteData", ["types": [.string(t.key)], "since": .number(since.rounded())], .reset("Deleted \(t.title.lowercased())"))
         case "ext.set":
             guard parts.count == 3 else { break }
+            if isFirefox(p.session) { return .failed("\(p.session.browser) lets only you turn extensions on or off, on its Add-ons page (about:addons)") }
             let on = parts[2] == "1"
             return await act("setExtension", ["id": .string(parts[1]), "enabled": .bool(on)], .pop(on ? "Turned on" : "Turned off"))
         case "privacy.flip":
@@ -470,11 +493,11 @@ public enum CommandBarActions {
     }
 
     /// The address an "ext.options/<id>" or "ext.details/<id>" row opens, read from the browser.
-    public static func extensionPage(_ id: String, _ d: Driver) async -> String? {
-        if id.hasPrefix("ext.details/") { return "chrome://extensions/?id=" + id.dropFirst("ext.details/".count) }
+    public static func extensionPage(_ id: String, on s: BrowserSession, _ d: Driver) async -> String? {
+        if id.hasPrefix("ext.details/") { return isFirefox(s) ? nil : "chrome://extensions/?id=" + id.dropFirst("ext.details/".count) }
         guard id.hasPrefix("ext.options/") else { return nil }
         let eid = String(id.dropFirst("ext.options/".count))
         let r = try? await read(d, "extensions")
-        return r?["extensions"]?.array.first { $0["id"]?.string == eid }?["optionsUrl"]?.string
+        return r?["extensions"]?.array.first { $0["id"]?.string == eid }?["optionsUrl"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
 }

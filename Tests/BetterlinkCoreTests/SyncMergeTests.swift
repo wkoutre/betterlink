@@ -299,4 +299,22 @@ struct SyncMergeTests {
         #expect(Agent.run("sidebar.profiles.add", input: ["name": "Work"], env: env).ok)
         #expect(!Agent.run("sidebar.profiles.rename", input: ["profile": "Work", "name": "Primary"], env: env).ok)
     }
+
+    /// A Mac nobody uses any more never updates: after a month quiet, a Merge goes ahead.
+    @Test func aMergeDoesntWaitForARetiredMac() throws {
+        let sync = tempDir()
+        let a = try mac("A", sync: sync, [SidebarProfile(id: pa, name: "Primary", favorites: [link("a1")])], synced: [pa])
+        let b = try mac("B", sync: sync, [SidebarProfile(id: pb, name: "Primary", favorites: [link("b1")])], synced: [pb])
+        try a.pull(now: t(1)); try b.pull(now: t(2))
+        var old = SyncDeviceFile(device: "OLD", name: "Old MacBook", written: t(0), state: a.state)
+        old.features = nil
+        try SyncFolder(sync).write(old)
+        try SyncLocalStore(folder: b.settings).update { $0.merging = [[pa, pb]] }
+        try b.pull(now: t(29 * 86_400))
+        #expect(b.mergeWaitsFor == ["Old MacBook"])
+        #expect(try lib(b).profiles.map(\.id) == [pb])
+        try b.pull(now: t(31 * 86_400))
+        #expect(b.mergeWaitsFor.isEmpty)
+        #expect(try lib(b).profiles.first { $0.id == pa }?.favorites.map(\.title).sorted() == ["a1", "b1"])
+    }
 }

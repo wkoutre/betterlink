@@ -62,7 +62,7 @@ struct RulesEditor: View {
                         .listRowBackground(DS.Palette.panel)
                 }
                 ForEach($rules) { $rule in
-                    RuleRow(rule: $rule) { rules.removeAll { $0.id == rule.id } }
+                    RuleRow(rule: $rule, problem: problem(rule)) { rules.removeAll { $0.id == rule.id } }
                         .listRowSeparatorTint(DS.Palette.borderSubtle)
                         .listRowBackground(DS.Palette.panel)
                 }
@@ -87,7 +87,7 @@ struct RulesEditor: View {
                 Button { save() } label: { HStack { Text("Done"); Image(systemName: "return") } }
                     .buttonStyle(.dsPrimaryLarge)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(rules.contains { $0.problem != nil })
+                    .disabled(rules.contains { problem($0) != nil })
             }
         }
         .padding(DS.Space.space8)
@@ -95,6 +95,13 @@ struct RulesEditor: View {
         .background(DS.Palette.canvas)
         .toggleStyle(.ds)
         .font(DS.TextStyle.body)
+    }
+
+    /// What stops Done. A rule left as it was saved only has to work; one
+    /// written here also has to do what it reads (`Rule.refusal`).
+    private func problem(_ rule: Rule) -> String? {
+        let untouched = initial.contains { $0.id == rule.id && $0.kind == rule.kind && $0.pattern == rule.pattern }
+        return untouched ? rule.problem : rule.refusal
     }
 
     private func addRule() {
@@ -117,6 +124,7 @@ struct RulesEditor: View {
 private struct RuleRow: View {
     @EnvironmentObject var model: AppModel
     @Binding var rule: Rule
+    let problem: String?
     let remove: () -> Void
     /// Where the pattern field starts in the row, so the lines under it
     /// start there too, at every text size.
@@ -131,7 +139,7 @@ private struct RuleRow: View {
                 DSPicker(accessibility: "Match type", selection: $rule.kind, options: Rule.Kind.allCases) { $0.label }
                     .frame(width: DS.scaled(164))
                 DSTextField(label: "Pattern", text: $rule.pattern, prompt: placeholder,
-                            invalid: !rule.pattern.isEmpty && rule.problem != nil)
+                            invalid: !rule.pattern.isEmpty && problem != nil)
                     .frame(minWidth: DS.scaled(150))
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.row)).minX } action: { fieldLeading = $0 }
                 Text("in").font(DS.TextStyle.body).foregroundStyle(DS.Palette.textSecondary)
@@ -162,8 +170,9 @@ private struct RuleRow: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.trailing, DS.scaled(22) + DS.Space.space2)
             }
-            if !rule.pattern.isEmpty, let problem = rule.problem {
-                Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger).padding(.leading, fieldLeading)
+            if !rule.pattern.isEmpty, let problem {
+                Text(problem).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.danger)
+                    .fixedSize(horizontal: false, vertical: true).padding(.leading, fieldLeading)
             }
             UnresolvedRuleNote(rule: rule, applies: model.ruleApplies(rule), leading: fieldLeading)
         }

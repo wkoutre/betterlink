@@ -14,7 +14,7 @@ All three show the same steps, drawn by the same views, so a new feature's step 
 
 A step fills the window: a tile, a title, two or three sentences saying what the thing is for, one control that does it (the same control its page has, with its live status), and the `betterlink` command that does the same.
 
-The first run shows the essential steps one after another, at most six: what betterlink is, making it the default browser, profiles, the fallback, and a first Link Rule. Then it offers the other topics as cards (modifier keys, the sidebar, Sync, the command, and so on) to open or leave. **Skip Tour** is on every step, and Esc does the same. So does closing the window: the tour is over, and the window opens on its pages the next time.
+The first run shows the essential steps one after another, at most six: what betterlink is, making it the default browser, profiles, the fallback, and a first Link Rule. Then it offers the other topics as cards (modifier keys, the sidebar, Sync, the command, and so on) to open or leave. **Skip Tour** is on every step; Esc doesn't skip, since one stray press would end the tour for good (it closes What's New, the replay and a topic). Closing the window skips too: the tour is over, and the window opens on its pages the next time.
 
 What's New never opens by itself. When a step is new to this Mac, the window shows one line above its page ("New in betterlink: …" with **Show Me** and a dismiss button), and the menu bar item reads **What's New…**. Showing it, dismissing it, finishing the tour and skipping the tour all count as caught up.
 

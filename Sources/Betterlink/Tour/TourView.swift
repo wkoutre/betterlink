@@ -117,7 +117,7 @@ struct TourView: View {
                 // every step stays under About.
                 Button(session.plan.mode == .welcome ? "Skip Tour" : "Close") { tour.finish() }
                     .buttonStyle(.dsGhost)
-                    .keyboardShortcut(.cancelAction)
+                    .keyboardShortcut(session.plan.mode.closesOnEscape ? KeyboardShortcut.cancelAction : nil)
                     .help("Every step stays under About, to open again.")
             }
             .padding(.horizontal, DS.Space.space4)

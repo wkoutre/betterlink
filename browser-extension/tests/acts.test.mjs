@@ -182,6 +182,23 @@ test("windows, downloads and browsing data", async () => {
   assert.deepEqual(await acts.run("downloads", { what: "showLatest" }), { none: true });
 });
 
+// Firefox 162, live: cacheStorage isn't a type it knows, its sites' storage
+// goes only all at once, and setEnabled is for themes.
+test("Firefox is asked only for what it can delete, and turns no extension off", async () => {
+  const api = fullApi();
+  api.runtime.getBrowserInfo = async () => ({ name: "Firefox" });
+  const acts = createActs(api);
+  await acts.run("deleteData", { types: ["cache"], since: 5 });
+  await acts.run("deleteData", { types: ["cookies"], since: 0 });
+  await assert.rejects(acts.run("deleteData", { types: ["cookies"], since: 5 }), /all at once; choose all time/);
+  assert.deepEqual(api.calls, [
+    ["browsingData.remove", { since: 5 }, { cache: true }],
+    ["browsingData.remove", { since: 0 }, { cookies: true, localStorage: true, indexedDB: true, serviceWorkers: true }],
+  ]);
+  assert.ok(!actsFor(api).includes("setExtension"));
+  assert.ok(actsFor(fullApi()).includes("setExtension"));
+});
+
 test("a private window the browser opens as a plain one is closed again, and the bar told", async () => {
   const api = fullApi();
   api.windows.create = async (o) => { api.calls.push(["windows.create", o]); return { id: 61, incognito: false }; };

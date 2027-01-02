@@ -44,8 +44,11 @@ function connect() {
     return reconnect.failed();
   }
   port = p;
+  let greeted = false;
   p.onMessage.addListener((msg) => {
     reconnect.succeeded();
+    // Not before the host answers, as in background.js.
+    if (!greeted) { greeted = true; bridge.snapshot(); }
     bridge.handle(msg);
   });
   p.onDisconnect.addListener(() => {
@@ -64,7 +67,6 @@ function connect() {
     brands: [],
     instance,
   });
-  bridge.snapshot();
 }
 
 connect();

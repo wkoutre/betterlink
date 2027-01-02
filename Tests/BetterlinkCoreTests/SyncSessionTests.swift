@@ -216,11 +216,105 @@ struct SyncSessionTests {
         #expect(try RuleStore(folder: a.settings).load().showLog == true)
         #expect(try RuleStore(folder: b.settings).load().showLog == true)
     }
+
+    // MARK: A sync folder that isn't all here
+
+    /// A Mac with settings of its own that syncs before the other Macs' files
+    /// have arrived takes what they share once they do.
+    @Test(arguments: [false, true])
+    func aMacThatSyncsBeforeTheOthersFilesArriveDoesntOverrideThem(halfThere: Bool) throws {
+        let cloud = tempDir(), here = tempDir()
+        let a = try mac("A", sync: cloud)
+        let work = ProfileRef(browser: "b", directory: "Work"), own = ProfileRef(browser: "b", directory: "Own")
+        _ = try RuleStore(folder: a.settings).update {
+            $0.fallback = work
+            $0.rules.append(Rule(kind: .domain, pattern: "a.com", browser: "b", profile: "P"))
+        }
+        try "export default 'shared'".write(to: a.settings.configFile, atomically: true, encoding: .utf8)
+        try a.pull(now: t(1))
+
+        // B's folder is empty, or holds a file that hasn't all come down. Its settings are newer.
+        let file = SyncFolder(here).file(for: "A")
+        if halfThere {
+            try FileManager.default.createDirectory(at: SyncFolder(here).devices, withIntermediateDirectories: true)
+            try Data("{\"format\": 1".utf8).write(to: file)
+        }
+        let b = try mac("B", sync: here)
+        _ = try RuleStore(folder: b.settings).update {
+            $0.fallback = own
+            $0.rules.append(Rule(kind: .domain, pattern: "b.com", browser: "b", profile: "P"))
+        }
+        try "export default 'own'".write(to: b.settings.configFile, atomically: true, encoding: .utf8)
+        try b.pull(now: t(5_000))
+
+        // Then the two folders are the same one.
+        try FileManager.default.createDirectory(at: SyncFolder(here).devices, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: file)
+        try FileManager.default.copyItem(at: SyncFolder(cloud).file(for: "A"), to: file)
+        try FileManager.default.copyItem(at: SyncFolder(here).file(for: "B"), to: SyncFolder(cloud).file(for: "B"))
+        let r = try b.pull(now: t(5_001))
+        try a.pull(now: t(5_002))
+        for m in [a, b] {
+            let rules = try RuleStore(folder: m.settings).load()
+            #expect(rules.fallback == work)
+            #expect(Set(rules.rules.map(\.pattern)) == ["a.com", "b.com"], "nothing of either is lost")
+            #expect(try String(contentsOf: m.settings.configFile, encoding: .utf8) == "export default 'shared'")
+        }
+        let kept = try #require(r.configReplaced)
+        #expect(try String(contentsOf: kept, encoding: .utf8) == "export default 'own'")
+        #expect(r.recorded.contains { $0.entity == SyncModel.globalID }, "and what it had can be put back")
+        // An edit B makes now is an edit like any other.
+        _ = try RuleStore(folder: b.settings).update { $0.fallback = own }
+        try b.pull(now: t(5_003))
+        try FileManager.default.removeItem(at: SyncFolder(cloud).file(for: "B"))
+        try FileManager.default.copyItem(at: SyncFolder(here).file(for: "B"), to: SyncFolder(cloud).file(for: "B"))
+        try a.pull(now: t(5_004))
+        #expect(try RuleStore(folder: a.settings).load().fallback == own)
+    }
+
+    /// Two Macs that both thought they were first: one's fallback wins whole.
+    @Test func twoMacsThatWereBothFirstAgree() throws {
+        let one = tempDir(), two = tempDir()
+        let a = try mac("A", sync: one), b = try mac("B", sync: two)
+        _ = try RuleStore(folder: a.settings).update { $0.fallback = ProfileRef(browser: "x", directory: "A") }
+        _ = try RuleStore(folder: b.settings).update { $0.fallback = ProfileRef(browser: "y", directory: "B") }
+        func saved(_ m: SyncSession, _ s: Double) throws {
+            try FileManager.default.setAttributes([.modificationDate: t(s)], ofItemAtPath: m.settings.rulesFile.path)
+        }
+        try saved(a, -50); try saved(b, -10)
+        try a.pull(now: t(1)); try b.pull(now: t(1))
+        try FileManager.default.copyItem(at: SyncFolder(one).file(for: "A"), to: SyncFolder(two).file(for: "A"))
+        try FileManager.default.copyItem(at: SyncFolder(two).file(for: "B"), to: SyncFolder(one).file(for: "B"))
+        try a.pull(now: t(2)); try b.pull(now: t(2))
+        for m in [a, b] { #expect(try RuleStore(folder: m.settings).load().fallback == ProfileRef(browser: "y", directory: "B"), "the later save") }
+    }
+
+    /// A sync folder that goes away is not made again as a plain folder, and
+    /// what changed meanwhile goes out when it is back.
+    @Test func aSyncFolderThatGoesAwayIsNotRecreated() throws {
+        let sync = tempDir()
+        let a = try mac("A", sync: sync), b = try mac("B", sync: sync)
+        try a.pull(now: t(1)); try b.pull(now: t(2))
+        let away = sync.deletingLastPathComponent().appendingPathComponent("away-\(UUID().uuidString)")
+        try FileManager.default.moveItem(at: sync, to: away)
+        _ = try RuleStore(folder: a.settings).update { $0.rules.append(Rule(kind: .domain, pattern: "a.com", browser: "b", profile: "P")) }
+        #expect(throws: SyncFolder.Missing.self) { try a.pull(now: t(3)) }
+        #expect(throws: SyncFolder.Missing.self) { try a.push(now: t(90_000)) }
+        #expect(!FileManager.default.fileExists(atPath: sync.path))
+        #expect(throws: SyncFolder.Missing.self) { try SyncFolder(sync).write(SyncDeviceFile(device: "A", name: "A", written: t(1), state: SyncState())) }
+        #expect(!FileManager.default.fileExists(atPath: sync.path))
+        #expect(try RuleStore(folder: a.settings).load().rules.count == 1)
+        try FileManager.default.moveItem(at: away, to: sync)
+        try a.pull(now: t(4)); try b.pull(now: t(5))
+        #expect(try RuleStore(folder: b.settings).load().rules.map(\.pattern) == ["a.com"])
+    }
 }
+
 
 @Suite struct SyncFolderReadTests {
     @Test func aRescanLeavesThisMacsOwnFileAlone() throws {
         let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: d) }
         let f = SyncFolder(d)
         for device in ["A", "B"] {
@@ -234,6 +328,7 @@ struct SyncSessionTests {
     /// is still told, though it doesn't read its own file.
     @Test func thisMacsOwnFileIsStillCheckedForSafety() throws {
         let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: d) }
         let f = SyncFolder(d)
         try f.write(SyncDeviceFile(device: "A", name: "A", written: Date(), state: SyncState(), applied: [:]))

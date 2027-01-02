@@ -28,6 +28,11 @@ import Glibc
 /// for a snapshot for it, and hands the app's commands on. So the hubs see
 /// Safari as one more browser and nothing in them knows the difference.
 ///
+/// Safari never says that a copy stopped running (the extension was turned
+/// off and on, or set up again under a new id), so when a copy it hasn't
+/// heard from before sends its first message, the relay asks the others
+/// whether they are there (`ping`) and lets go of those that stay silent.
+///
 /// Nothing here polls: every socket is read by a thread blocked in accept or
 /// read.
 public final class SafariRelay: @unchecked Sendable {
@@ -77,6 +82,11 @@ public final class SafariRelay: @unchecked Sendable {
     /// The group socket file this relay made, to remove only that one.
     private var groupIno: ino_t = 0
     private var hosts: [String: Host] = [:]
+    /// How long a copy has to answer that it is there.
+    private let silence: Double
+    /// The last hello of each copy let go: a copy that was only slow says no
+    /// new one with its next message.
+    private var hellos: [String: Data] = [:]
     /// Set by `stop()`: a `start()` that runs after it (the app starts the
     /// relay off the main thread, so a quit can come first) listens no more.
     private var stopped = false
@@ -84,11 +94,12 @@ public final class SafariRelay: @unchecked Sendable {
     /// `onCommand` gets every command an app sends one copy of the extension,
     /// as its JSON line, on the relay's queue. `safariPid` is Safari's process,
     /// for the host's hello (`BrowserSession.browserPid`).
-    public init(groupSocketPath: String, hostDirectory: String = SocketDirectory.path,
+    public init(groupSocketPath: String, hostDirectory: String = SocketDirectory.path, silence: Double = 10,
                 safariPid: @escaping @Sendable () -> Int,
                 onCommand: @escaping @Sendable (_ instance: String, _ command: Data) -> Void) {
         self.groupPath = groupSocketPath
         self.hostDir = hostDirectory
+        self.silence = silence
         self.safariPid = safariPid
         self.onCommand = onCommand
     }
@@ -154,6 +165,7 @@ public final class SafariRelay: @unchecked Sendable {
         }
         return q.sync {
             guard let host = host(for: instance) else { return ["ok": false, "error": "betterlink couldn't open a socket for Safari"] }
+            host.heard += 1
             for m in messages {
                 guard let m = m as? [String: Any], JSONSerialization.isValidJSONObject(m),
                       let line = try? JSONSerialization.data(withJSONObject: m) else { continue }
@@ -226,15 +238,35 @@ public final class SafariRelay: @unchecked Sendable {
             guard let self, let h else { sysClose(client); return }
             self.app(client, joined: h, instance: instance)
         }
+        if let hello = hellos.removeValue(forKey: instance) { h.apps.fromBrowser(hello, isHello: true) }
+        askTheOthers()
         hosts[instance] = h
         return h
+    }
+
+    /// Asks every copy there is whether it still runs, and lets go of those
+    /// that say nothing at all within `silence` seconds.
+    private func askTheOthers() {
+        guard !hosts.isEmpty, let ping = try? JSONEncoder().encode(Command.ping()) else { return }
+        let asked = hosts.mapValues { (host: $0, heard: $0.heard) }
+        for instance in asked.keys { onCommand(instance, ping) }
+        q.asyncAfter(deadline: .now() + silence) { [weak self] in
+            guard let self else { return }
+            for (instance, a) in asked where a.host.heard == a.heard && self.hosts[instance] === a.host {
+                self.hellos[instance] = a.host.apps.lastHello
+                self.hosts[instance] = nil
+                a.host.close()
+            }
+        }
     }
 
     /// An app connected to `instance`'s host socket (on the queue).
     private func app(_ fd: Int32, joined h: Host, instance: String) {
         guard h.apps.add(fd) else { sysClose(fd); return }
         // A new app needs the whole picture, as from betterlink-tabhost.
-        let ask: [String: Any] = ["type": "cmd", "id": "host-\(fd)", "op": "snapshot", "t": nowMs()]
+        // An id of its own: the extension runs each id once (link.js), and a
+        // socket's number is used again.
+        let ask: [String: Any] = ["type": "cmd", "id": "host-\(UUID().uuidString)", "op": "snapshot", "t": nowMs()]
         if let cmd = try? JSONSerialization.data(withJSONObject: ask) { onCommand(instance, cmd) }
         Thread.detachNewThread { [weak self] in
             var dec = LineDecoder()
@@ -264,6 +296,8 @@ public final class SafariRelay: @unchecked Sendable {
         let path: String
         let apps: HostFanout
         var source: DispatchSourceRead?
+        /// How many requests its copy sent.
+        var heard = 0
 
         init(path: String, hostHello: Data) {
             self.path = path

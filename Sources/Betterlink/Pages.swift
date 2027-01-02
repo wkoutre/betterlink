@@ -283,7 +283,7 @@ struct RulesPage: View {
             if keys.isEmpty {
                 VStack(alignment: .leading, spacing: DS.Space.space1) {
                     Text("No modifier keys").font(DS.TextStyle.bodyStrong)
-                    Text("Hold keys such as ⌃⌘ while you click a link to open it in a chosen profile, whatever the rules above say.")
+                    Text("Hold keys such as ⌥⌘ while you click a link to open it in a chosen profile, whatever the rules above say.")
                         .foregroundStyle(DS.Palette.textSecondary)
                 }
                 .padding(.vertical, DS.Space.space1)

@@ -133,6 +133,11 @@ public struct TourPlan: Equatable, Sendable {
         case replay
         /// One topic's steps.
         case topic
+
+        /// Whether Esc closes it. Not the first run: one stray Esc there
+        /// would count every step as seen, and it never comes back by itself.
+        /// Skip Tour is the way out.
+        public var closesOnEscape: Bool { self != .welcome }
     }
 
     /// Why a step is in What's New.
@@ -401,12 +406,14 @@ public enum TourAgent {
             let step = input["step"] as? String, topic = input["topic"] as? String
             if step != nil && topic != nil { return .failure(Refusal(message: "Give step or topic, not both.")) }
             if let step {
+                guard !step.isEmpty else { return .failure(Refusal(message: "step is empty. Steps: \(stepIds).")) }
                 guard let s = topics.flatMap(\.steps).first(where: { $0.id == step }) else {
                     return .failure(Refusal(message: "No step \(step). Steps: \(stepIds)."))
                 }
                 return .success([s])
             }
             if let topic {
+                guard !topic.isEmpty else { return .failure(Refusal(message: "topic is empty. Topics: \(topicIds).")) }
                 guard let t = topics.first(where: { $0.id == topic }) else {
                     return .failure(Refusal(message: "No topic \(topic). Topics: \(topicIds)."))
                 }

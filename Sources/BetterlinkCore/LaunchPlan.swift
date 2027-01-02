@@ -45,6 +45,14 @@ public struct LaunchPlan: Equatable, Sendable {
         case unsafeArgument
     }
 
+    /// Whether a link may go on a browser's command line. The router asks
+    /// too, so the link tester never says "opens" for a link refused here.
+    static func accepts(argument: String) -> Bool {
+        let lower = argument.lowercased()
+        return (lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("file://"))
+            && !argument.unicodeScalars.contains(where: { $0.value < 0x20 })
+    }
+
     /// - Parameter fallback: the fallback profile. It is allowed even when no
     ///   profiles are stored, so links still open somewhere.
     public static func make(profile: BrowserProfile, argument: String, catalog: ProfileCatalog,
@@ -56,10 +64,7 @@ public struct LaunchPlan: Equatable, Sendable {
         guard BrowserProfile.isValid(directory: profile.directory, family: browser.family),
               catalog.profile(profile.ref) != nil || profile.ref == fallback
         else { return .failure(.unknownProfile(profile.directory)) }
-        let lower = argument.lowercased()
-        guard lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("file://"),
-              !argument.unicodeScalars.contains(where: { $0.value < 0x20 })
-        else { return .failure(.unsafeArgument) }
+        guard accepts(argument: argument) else { return .failure(.unsafeArgument) }
         if browser.switchesProfileByScript {
             // The script finds the space by its name, which travels as an
             // osascript argument (never in the script's source), so any name

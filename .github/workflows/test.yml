@@ -9,6 +9,8 @@ on:
     paths:
       - "Tests/**"
       - "cli/test/**"
+      - "e2e/**"
+      - "browser-extension/tests/**"
       - ".github/workflows/test.yml"
   pull_request:
 permissions: {}
@@ -19,7 +21,9 @@ concurrency:
 jobs:
   # macOS minutes cost ten times Linux ones, so a PR that changes nothing
   # swift-test exercises (docs, other workflows, setup helpers) skips its
-  # parts, and the required swift-test check passes without them. Anything
+  # parts, and the required swift-test check passes without them. The pages a
+  # test reads (the skill, docs/analytics.md, DESIGN.md's tokens) aren't docs
+  # here: make test fails when one no longer matches the app. Anything
   # not on the list below runs the tests, so a new kind of file is tested by
   # default.
   changes:
@@ -43,7 +47,9 @@ jobs:
             exit 0
           fi
           files=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files?per_page=100" --jq '.[].filename')
-          tested=$(grep -vE '\.md$|^LICENSE$|^docs/|^\.github/(CODEOWNERS|dependabot\.yml|workflows/(release|tour|acceptance|zizmor)\.yml)$|^scripts/set-(release-secrets|version)\.sh$' <<< "$files" || true)
+          read_by_tests='^skills/|^docs/analytics\.md$|^DESIGN\.md$'
+          tested=$(grep -E "$read_by_tests" <<< "$files" || true)
+          tested+=$(grep -vE '\.md$|^LICENSE$|^docs/|^\.github/(CODEOWNERS|dependabot\.yml|workflows/(release|tour|acceptance|zizmor)\.yml)$|^scripts/set-(release-secrets|version)\.sh$' <<< "$files" || true)
           if [ -n "$tested" ]; then
             echo "swift=true" >> "$GITHUB_OUTPUT"
           else

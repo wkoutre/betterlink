@@ -49,6 +49,24 @@ public struct ModifierKeys: OptionSet, Hashable, Sendable {
     }
 }
 
+extension ModifierKeys {
+    /// Keys as commands take them: "control,command", "ctrl+cmd", "⌃⌘", or a
+    /// list of those. Nil when any name is unknown.
+    public init?(parsing value: Any) {
+        let parts: [String]
+        switch value {
+        case let list as [String]: parts = list
+        case let s as String: parts = [s]
+        default: return nil
+        }
+        // Names split on , + - and spaces; symbols may also run together ("⌃⌘").
+        let symbols: Set<Character> = ["⌃", "⌥", "⇧", "⌘"]
+        self.init(names: parts.flatMap { $0.split(whereSeparator: { ",+- ".contains($0) }) }.flatMap { part -> [String] in
+            part.allSatisfy { symbols.contains($0) } ? part.map { String($0) } : [String(part)]
+        })
+    }
+}
+
 extension ModifierKeys: Codable {
     public init(from decoder: Decoder) throws {
         let names = try decoder.singleValueContainer().decode([String].self)
@@ -86,6 +104,27 @@ public struct ModifierRule: Codable, Equatable, Identifiable, Sendable {
         keys.isEmpty ? "Choose at least one key." : nil
     }
 
+    /// What Add Keys offers, in order: each could open a link in every app,
+    /// so none has Control (`note`), and the first is the one betterlink's
+    /// words teach. Two keys at least, since one alone is held for other
+    /// reasons when a link is clicked.
+    public static let starters: [ModifierKeys] = [
+        [.option, .command], [.shift, .command], [.option, .shift], [.option, .shift, .command],
+    ]
+
+    /// The keys a new row starts with: the first starter neither another
+    /// rule nor Ask Where has, or none.
+    public static func starter(used: Set<ModifierKeys>, ask: ModifierKeys) -> ModifierKeys {
+        starters.first { !used.contains($0) && $0 != ask } ?? []
+    }
+
+    /// What to know about keys that are allowed but may not do anything:
+    /// Control, which Ask Where refuses for the same reason. A rule that has
+    /// it is kept, for it still works where an app hands the link on.
+    public var note: String? {
+        keys.contains(.control) ? "In most apps a Control-click opens a menu instead of the link. Keys without ⌃ work everywhere." : nil
+    }
+
     /// Exactly these keys, no more and no fewer: ⌃⌘ doesn't match ⌃⌥⌘, so
     /// each combination can have its own profile, and a plain ⌘-click (how
     /// Terminal opens links) never matches a ⌃⌘ rule.
@@ -110,5 +149,14 @@ public struct ModifierRule: Codable, Equatable, Identifiable, Sendable {
             }
         }
         return out
+    }
+
+    /// Why the rule at `i`, just written, can't be: its own problem, or
+    /// another rule anywhere in the list with its keys, which the message names.
+    public static func problem(at i: Int, in rules: [ModifierRule], applies: (ModifierRule) -> Bool) -> String? {
+        let r = rules[i]
+        if let p = r.problem { return p }
+        guard applies(r), let j = rules.indices.first(where: { $0 != i && rules[$0].keys == r.keys && applies(rules[$0]) }) else { return nil }
+        return "\(r.keys.symbols) is already used by rule \(j + 1)."
     }
 }

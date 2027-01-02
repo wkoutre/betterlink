@@ -126,6 +126,22 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
         set { theme = newValue }
     }
 
+    /// The most folders inside each other, as an import keeps. Reading and
+    /// saving go one call deeper per folder, and saves run on a queue whose
+    /// stack is 512 KB: a debug build ran out of it at 100 (PR 286).
+    public static let maxNesting = 32
+
+    /// How many folders are inside each other, at most.
+    var nesting: Int {
+        func depth(_ items: [SidebarItem]) -> Int {
+            items.reduce(0) { most, item in
+                guard case .folder(let f) = item else { return most }
+                return max(most, 1 + depth(f.items))
+            }
+        }
+        return depth(items)
+    }
+
     // MARK: - Editing
 
     /// Adds a folder at the end of `parent` (nil: the top level).
@@ -192,6 +208,17 @@ public struct SidebarProfile: Codable, Equatable, Identifiable, Sendable {
     /// A saved link (a Favorite or one in a folder) by id.
     public func savedLink(_ id: UUID) -> SavedLink? {
         allLinks.first { $0.id == id }
+    }
+
+    /// A Favorite, folder or saved link by id.
+    public func row(_ id: UUID) -> SidebarItem? {
+        favorites.first { $0.id == id }.map { .link($0) } ?? Self.find(id, in: items)
+    }
+
+    /// Whether the Favorite `id` can't go to `url`, because another one is
+    /// there already. Never for a link that isn't a Favorite.
+    public func favoriteTaken(_ url: String, for id: UUID) -> Bool {
+        favorites.contains { $0.id == id } && favorites.contains { $0.id != id && SavedLink.same($0.url, url) }
     }
 
     /// Points a saved link at another page: "save the page this tab is on
@@ -734,10 +761,8 @@ public struct SidebarStore: Sendable {
     /// The saved library, or the starter one when there is no file. Throws
     /// when the file exists but is unsafe or unreadable.
     public func load() throws -> SidebarLibrary {
-        guard FileManager.default.fileExists(atPath: file.path) else { return .starter }
-        if let problem = FileSafety.problem(with: file) { throw ConfigError.unsafeFile("Refused sidebar.json: \(problem).") }
-        let lib = try JSONDecoder().decode(SidebarLibrary.self, from: Data(contentsOf: file))
-        return lib.profiles.isEmpty ? .starter : lib
+        guard let lib = try SettingsFile.read(SidebarLibrary.self, from: file), !lib.profiles.isEmpty else { return .starter }
+        return lib
     }
 
     /// Changes the library starting from what is on disk now.
@@ -746,7 +771,7 @@ public struct SidebarStore: Sendable {
         try SettingsFile.withLock(beside: file, name: ".sidebar.lock", what: "sidebar.json") {
             var lib = try load()
             try change(&lib)
-            try SettingsFile.write(lib, to: file, what: "sidebar.json")
+            try SettingsFile.write(lib, to: file, what: "sidebar.json", versioned: true)
             return lib
         }
     }

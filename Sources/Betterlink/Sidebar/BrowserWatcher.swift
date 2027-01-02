@@ -106,7 +106,6 @@ final class BrowserWatcher {
     private let element: AXUIElement
     private unowned let tracker: WindowTracker
     private var observer: AXObserver?
-    private var triesLeft = 5
 
     private(set) var windows: [TrackedWindow] = []
     /// What each of the browser's standard windows has been seen to be, by
@@ -146,14 +145,89 @@ final class BrowserWatcher {
         AXWindow.limitWaiting(on: element)
     }
 
+    private var reach = BrowserReach()
     /// The browser did not answer in time. Until it is heard from again (any
-    /// event), it is not asked on Space and display changes: each call would
-    /// wait out its time on the main thread.
-    private(set) var isStalled = false
+    /// event, or its answer to the ask left with it), it is not asked on Space
+    /// and display changes: each call would wait out its time on the main
+    /// thread.
+    var isStalled: Bool { reach.isStalled }
+    /// Its events are listened for.
+    var isWatching: Bool { observer != nil }
+
+    /// A call got no answer in time: one ask is left with the browser, off
+    /// the main thread, and its answer says when to look again. An idle
+    /// browser behind another app sends no event that would (issue 202).
+    func missed() {
+        guard reach.missed() else { return }
+        DragTrace.log("reach: \(bundleId) did not answer in time, waiting for it")
+        ask()
+    }
+
+    private func ask() {
+        let pid = pid
+        Self.askQueue.async { [weak self] in
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, Float(BrowserReach.patience))
+            var windows: CFTypeRef?
+            let began = CACurrentMediaTime()
+            let answer = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windows)
+            let waited = CACurrentMediaTime() - began
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.answered(answer != .cannotComplete, after: waited) }
+            }
+        }
+    }
+
+    /// Where the asks wait: each may wait as long as its browser takes.
+    private static let askQueue = DispatchQueue(label: "betterlink.browser-asks", qos: .utility, attributes: .concurrent)
+
+    private func answered(_ answered: Bool, after seconds: Double) {
+        guard !stopped else { return }
+        let next = reach.answered(answered, after: seconds)
+        DragTrace.log(String(format: "reach: %@ %@ after %.0f ms: %@", bundleId, answered ? "answered" : "did not answer", seconds * 1000, "\(next)"))
+        switch next {
+        case .look:
+            guard observer != nil else { return start() }
+            scan()
+            // Each read again, and a sidebar that waited for the browser opens.
+            windows.forEach(tracker.scheduleSettle)
+        case .ask(let wait):
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.stopped else { return }
+                    self.ask()
+                }
+            }
+        case .rest: break
+        }
+    }
+
+    /// Something other than Accessibility says the browser is there now (it
+    /// finished launching, its extension connected): if it isn't watched, or
+    /// stopped answering, it is asked again.
+    private func isThere() {
+        guard !stopped, observer == nil || isStalled else { return }
+        reach.renew()
+        missed()
+    }
+
+    /// Until a browser still launching has finished, when it couldn't be
+    /// watched yet.
+    private var launching: NSKeyValueObservation?
+
+    private func couldNotStart() {
+        if launching == nil, !app.isFinishedLaunching {
+            launching = app.observe(\.isFinishedLaunching) { [weak self] _, _ in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.isThere() } }
+            }
+        }
+        missed()
+    }
 
     /// Starts watching, again when an earlier try failed: a browser that has
-    /// only just launched may not answer yet, so a failed try is repeated a few
-    /// times (and when the browser next comes to the front).
+    /// only just launched may not answer yet. It is tried again when it
+    /// answers, has finished launching, its extension connects, or it comes
+    /// to the front.
     func start() {
         guard observer == nil else { return }
         var obs: AXObserver?
@@ -163,22 +237,22 @@ final class BrowserWatcher {
             let name = notification as String
             MainActor.assumeIsolated { watcher.event(name, element) }
         }
-        guard AXObserverCreate(pid, callback, &obs) == .success, let obs else { return }
+        guard AXObserverCreate(pid, callback, &obs) == .success, let obs else { return couldNotStart() }
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         // Dia: also what took the focus, on which Dia is asked what each
         // window shows (`DiaSpaceReader`).
         for n in Self.isDia(bundleId) ? Self.notifications + [kAXFocusedUIElementChangedNotification] : Self.notifications {
             let answer = AXObserverAddNotification(obs, element, n as CFString, refcon)
             guard answer == .cannotComplete else { continue }
-            if triesLeft > 0 {
-                triesLeft -= 1
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.startIfWatched() }
-            }
-            return
+            return couldNotStart()
         }
+        launching = nil
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         observer = obs
         scan()
+        // A window announced just before this may not have its title bar's
+        // buttons yet, and is not announced again (`event`).
+        if windows.isEmpty { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.scan() } }
         if Self.isDia(bundleId) { DiaSpaceReader.shared.register(self) }
     }
 
@@ -201,10 +275,10 @@ final class BrowserWatcher {
     }
 
     private var stopped = false
-    private func startIfWatched() { if !stopped { start() } }
 
     func stop() {
         stopped = true
+        launching = nil
         DiaSpaceReader.shared.unregister(self)
         if let obs = observer {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
@@ -227,11 +301,11 @@ final class BrowserWatcher {
     func scan() {
         guard observer != nil else { return }
         guard let all: [AXUIElement] = AXWindow.copy(element, kAXWindowsAttribute) else {
-            if AXWindow.timedOut { isStalled = true }
+            if AXWindow.timedOut { missed() }
             return
         }
         consider(all, changed: false)
-        updateFocus()
+        if !isStalled { updateFocus() }
     }
 
     /// Lets go of windows the window server no longer has.
@@ -277,6 +351,7 @@ final class BrowserWatcher {
     /// word can come. Acted on after the pairing that says it is done.
     func said(_ words: [CGWindowID: WindowKinds.Word], listening: Bool) {
         let was = kinds
+        if listening, !was.listening { isThere() }
         kinds.listening = listening
         kinds.said(words)
         guard kinds != was else { return }
@@ -340,7 +415,7 @@ final class BrowserWatcher {
     func refresh(_ w: TrackedWindow) {
         let old = w.target
         guard w.read() else {
-            if AXWindow.timedOut { isStalled = true }
+            if AXWindow.timedOut { missed() }
             return
         }
         if w.target != old { tracker.onChange?(w.target) }
@@ -365,7 +440,12 @@ final class BrowserWatcher {
             // One with a look to come is left to it.
             guard let n = AXWindow.number(of: win), looks[n] == nil, !found.contains(where: { $0.number == n }) else { continue }
             let look = changed || kinds.needsLook(n)
-            guard look || kinds.kind(of: n) == .browser, AXWindow.isMain(win) else { continue }
+            guard look || kinds.kind(of: n) == .browser else { continue }
+            guard AXWindow.isMain(win) else {
+                // No answer is not a no: looked at again once it answers.
+                if AXWindow.timedOut { missed() }
+                continue
+            }
             if kinds.isNew(n) { DragTrace.log("kinds: \(bundleId) window \(n) appeared") }
             if changed { kinds.startOver(n) }
             found.append((win, n))
@@ -389,7 +469,7 @@ final class BrowserWatcher {
     private func reading(_ win: AXUIElement, _ n: CGWindowID) -> WindowKinds.Reading? {
         guard !isStalled else { return nil }
         let r = AXWindow.tabs(in: win)
-        if r == nil, AXWindow.timedOut { isStalled = true }
+        if r == nil, AXWindow.timedOut { missed() }
         let cost = AXWindow.lastWalk
         DragTrace.log(String(format: "kinds: %@ window %u walked: %d calls, %.1f ms%@", bundleId, n, cost.calls, cost.ms, r == nil ? ", not read" : ""))
         return r
@@ -436,7 +516,7 @@ final class BrowserWatcher {
                 self.looks[n] = nil
                 guard let r = self.reading(win, n) else {
                     // Closed meanwhile. (A browser that isn't answering is
-                    // looked at again when it next sends an event.)
+                    // looked at again once it does.)
                     if !self.isStalled, self.tracked(win) == nil { self.kinds.forget(n) }
                     return
                 }
@@ -458,7 +538,10 @@ final class BrowserWatcher {
     private func follow(_ win: AXUIElement, number: CGWindowID, awaitingWord: Bool) {
         guard tracked(win) == nil else { return }
         let w = TrackedWindow(element: win, number: number, watcher: self)
-        guard w.read() else { return }
+        guard w.read() else {
+            if AXWindow.timedOut { missed() }
+            return
+        }
         w.awaitsWord = awaitingWord
         // A new Dia window: what Dia last said it shows, and ask again.
         if Self.isDia(bundleId) {
@@ -600,7 +683,7 @@ final class BrowserWatcher {
 
     private func event(_ name: String, _ el: AXUIElement) {
         // It speaks again: look for what was missed meanwhile.
-        if isStalled { isStalled = false; scan() }
+        if reach.heard() { scan() }
         switch name {
         case kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification:
             // Closing a window moves the focus off it: the browser says so

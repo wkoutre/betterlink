@@ -30,18 +30,25 @@ public enum LinkParser {
               scheme.unicodeScalars.allSatisfy({ isAlpha($0) || isDigit($0) || "+-.".unicodeScalars.contains($0) })
         else { return .refused(reason: "no scheme") }
 
-        if scheme == "file" { return .file(cleaned) }
+        if scheme == "file" {
+            // "file:/etc/hosts" is the same file as "file:///etc/hosts".
+            let rest = text(u[(colon + 1)...])
+            if rest.hasPrefix("//") { return .file(cleaned) }
+            guard rest.hasPrefix("/") else { return .refused(reason: "a link to a file starts with file:///") }
+            return .file("file://" + rest)
+        }
         guard scheme == "http" || scheme == "https" else { return .refused(reason: "scheme \(scheme) is not opened in a browser") }
-
-        // Rebuilt from parts below; `cleaned` is what the browser will see if
-        // the link is unroutable and still opens in the fallback profile.
-        func unroutable(_ why: String) -> ParsedInput { .unroutable(cleaned, reason: why) }
 
         // For http(s), WHATWG skips any run of "/" and "\" after the scheme,
         // so "https:evil.com", "https:/evil.com" and "https:\\evil.com" all
         // have the host evil.com.
         var start = colon + 1
         while start < u.count, u[start] == "/" || u[start] == "\\" { start += 1 }
+
+        // What the browser gets if the link is unroutable and still opens in
+        // the fallback profile: the same link, its slashes written as "//".
+        let plain = start < u.count ? scheme + "://" + text(u[start...]) : cleaned
+        func unroutable(_ why: String) -> ParsedInput { .unroutable(plain, reason: why) }
 
         // The authority ends at the first "/", "\", "?" or "#".
         let authEnd = u[start...].firstIndex(where: { $0 == "/" || $0 == "\\" || $0 == "?" || $0 == "#" }) ?? u.count
@@ -122,7 +129,7 @@ public enum LinkParser {
             guard decoded.hasSuffix("]"), decoded.count > 2 else { return nil }
             let inner = decoded.dropFirst().dropLast()
             guard inner.unicodeScalars.allSatisfy({ isHex($0) || $0 == ":" || $0 == "." }), inner.contains(":") else { return nil }
-            return "[" + inner.lowercased() + "]"
+            return ipv6(String(inner)).map { "[" + $0 + "]" }
         }
         var host = decoded.lowercased()
         // Anything outside this set (non-ASCII, which a browser converts with
@@ -141,6 +148,24 @@ public enum LinkParser {
             }) else { return nil }
         }
         return host
+    }
+
+    /// An IPv6 address the way WHATWG writes it: lowercase, no leading zeros,
+    /// the first longest run of two or more zero groups as "::". nil when it isn't one.
+    private static func ipv6(_ s: String) -> String? {
+        var address = in6_addr()
+        guard inet_pton(AF_INET6, s, &address) == 1 else { return nil }
+        let bytes = withUnsafeBytes(of: &address) { Array($0) }
+        let groups = (0..<8).map { Int(bytes[$0 * 2]) << 8 | Int(bytes[$0 * 2 + 1]) }
+        var best = 0..<0, i = 0
+        while i < 8 {
+            var end = i
+            while end < 8, groups[end] == 0 { end += 1 }
+            if end - i > max(best.count, 1) { best = i..<end }
+            i = max(end, i + 1)
+        }
+        func hex(_ g: ArraySlice<Int>) -> String { g.map { String($0, radix: 16) }.joined(separator: ":") }
+        return best.isEmpty ? hex(groups[...]) : hex(groups[..<best.lowerBound]) + "::" + hex(groups[best.upperBound...])
     }
 
     private static func isAlpha(_ u: Unicode.Scalar) -> Bool { (u >= "a" && u <= "z") || (u >= "A" && u <= "Z") }

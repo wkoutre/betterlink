@@ -21,6 +21,10 @@ public struct SyncPeer: Equatable, Sendable, Identifiable {
     /// A Mac quiet this long is flagged.
     public static let staleDays = 7
 
+    /// A Mac quiet this long is taken for retired: a Merge doesn't wait for
+    /// it to update.
+    public static let retiredDays = 30
+
     /// Whole days since it last synced.
     public func days(now: Date) -> Int { max(0, Int(now.timeIntervalSince(synced) / 86_400)) }
 

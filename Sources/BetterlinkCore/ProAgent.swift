@@ -14,12 +14,14 @@ public enum ProAgent {
         public var model: String
         public var activate: (String, String) -> Result<ProLicenseRecord, PolarLicense.Failure>
         public var deactivate: (ProLicenseRecord) -> Bool
+        public var validate: (ProLicenseRecord) -> Result<ProLicenseRecord, PolarLicense.Failure>
 
         public init(defaults: UserDefaults, edition: ProEdition, now: Date = Date(), model: String,
                     activate: @escaping (String, String) -> Result<ProLicenseRecord, PolarLicense.Failure> = { PolarLicense.activate(key: $0, model: $1) },
-                    deactivate: @escaping (ProLicenseRecord) -> Bool = { PolarLicense.deactivate($0) }) {
+                    deactivate: @escaping (ProLicenseRecord) -> Bool = { PolarLicense.deactivate($0) },
+                    validate: @escaping (ProLicenseRecord) -> Result<ProLicenseRecord, PolarLicense.Failure> = { PolarLicense.validate($0) }) {
             self.defaults = defaults; self.edition = edition; self.now = now; self.model = model
-            self.activate = activate; self.deactivate = deactivate
+            self.activate = activate; self.deactivate = deactivate; self.validate = validate
         }
     }
 
@@ -41,7 +43,7 @@ public enum ProAgent {
             guard let raw = input["key"] as? String, let key = PolarLicense.cleanKey(raw) else {
                 return .failure(Refusal(message: "Give key: the license key from your purchase email."))
             }
-            switch c.activate(key, c.model) {
+            switch PolarLicense.activation(of: key, current: state.license, validate: c.validate, activate: { c.activate($0, c.model) }) {
             case .success(let record):
                 // A key moved from another one frees the old activation first.
                 if let old = state.license, old.key != record.key { _ = c.deactivate(old) }

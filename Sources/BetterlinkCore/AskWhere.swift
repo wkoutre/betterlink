@@ -32,6 +32,39 @@ public enum AskWhere {
     /// Whether a link that arrived with `held` keys asks where to go.
     public static func asks(held: ModifierKeys, keys: ModifierKeys) -> Bool { !keys.isEmpty && held == keys }
 
+    /// Where a link clicked with `held` keys goes, for the link testers: with
+    /// Ask Where's keys nothing opens until someone picks, so the reason says
+    /// so and the decision is the panel's first choice. Like the panel, that
+    /// is where the link goes without the keys, and only for http(s) links.
+    public static func decide(_ raw: String, held: ModifierKeys, keys: ModifierKeys, router: Router) -> (decision: Decision, asks: Bool) {
+        if asks(held: held, keys: keys) {
+            let routed = router.decide(raw)
+            if offers(routed) {
+                return (Decision(action: routed.action, reason: "Holding \(held.symbols) asks where this link goes. Open, the first choice: \(routed.reason)",
+                                 chosenBy: routed.chosenBy), true)
+            }
+        }
+        return (router.decide(raw, modifiers: held), false)
+    }
+
+    /// Whether the panel shows for a link routed this way: only web links have a choice.
+    public static func offers(_ routed: Decision) -> Bool {
+        guard case .open(_, let argument) = routed.action else { return false }
+        return ["http://", "https://"].contains(where: argument.lowercased().hasPrefix)
+    }
+
+    /// Modifier key rules `rules` gives these `keys` that it didn't have in
+    /// `before`: Ask Where is checked first, so they would never open a link.
+    /// Indexed like the list. Rules saved that way already are left alone.
+    public static func clashes(in rules: [ModifierRule], since before: [ModifierRule] = [], keys: ModifierKeys) -> [Int: String] {
+        guard !keys.isEmpty else { return [:] }
+        var out: [Int: String] = [:]
+        for (i, r) in rules.enumerated() where r.keys == keys && !before.contains(where: { $0.id == r.id && $0.keys == keys }) {
+            out[i] = "Holding \(keys.symbols) already asks where a link goes (Ask Where). Choose other keys here, or for Ask Where."
+        }
+        return out
+    }
+
     /// Why `keys` can't ask, or nil when they can. A single key is refused:
     /// Shift or Command alone is held for other reasons when a link is
     /// clicked (Command-click opens in the background in many apps).

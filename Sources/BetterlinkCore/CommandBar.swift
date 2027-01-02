@@ -197,7 +197,8 @@ public enum CommandBar {
         if scope == .all, let url = address(text) {
             out.insert(Result(entry: Entry(id: "open", kind: .open, title: "Open \(TabSearch.shown(url))", detail: url, url: url), positions: []), at: 0)
         } else if canSearch, scope == .all {
-            out = Array(out.prefix(limit - 1))
+            // The search has the last row, but never the only one from a result.
+            out = Array(out.prefix(max(1, limit - 1)))
             out.append(Result(entry: Entry(id: "search", kind: .search, title: "Search for \u{201C}\(text)\u{201D}", detail: text), positions: []))
         }
         return Array(out.prefix(limit))
@@ -242,6 +243,20 @@ public enum CommandBar {
         let ipv4 = parts.count == 4 && parts.allSatisfy { $0.allSatisfy(\.isNumber) }
         guard ipv4 || (last.count >= 2 && last.allSatisfy(\.isLetter)) else { return nil }
         return "https://" + s
+    }
+
+    /// `url` when a browser opens it from betterlink (the Tabs extension's
+    /// OPENABLE, bridge.js): a web page, a file, or a browser's or an
+    /// extension's own page. Never a javascript: or data: address.
+    public static func openable(_ url: String) -> String? {
+        let s = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let u = URL(string: s), let scheme = u.scheme?.lowercased() else { return nil }
+        switch scheme {
+        case "http", "https", "chrome", "chrome-extension", "moz-extension": return u.host?.isEmpty == false ? s : nil
+        case "file": return u.path.isEmpty ? nil : s
+        case "about": return s.count > "about:".count ? s : nil
+        default: return nil
+        }
     }
 
     // MARK: - Actions

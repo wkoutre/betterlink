@@ -70,3 +70,26 @@ test("the hello, with the copy's id, is the first message on a port, even when t
   assert.equal(port.sent[0].instance, "betterlink-instance-abc");
   assert.ok(port.sent.some((m) => m.type === "snapshot"), "and its tabs");
 });
+
+// Flow R in docs/acceptance.md (no helper to connect to): each try to connect
+// read every window and icon first, for a host that wasn't there.
+test("the windows are read once the host answers, not for a host that isn't there", async () => {
+  const port = fakePort();
+  let reads = 0;
+  await load({
+    "storage.local.get": async () => ({ betterlinkInstance: "betterlink-instance-abc" }),
+    "runtime.connectNative": () => port,
+    "runtime.getManifest": () => ({ version: "9.9.9" }),
+    "runtime.getURL": (p) => "chrome-extension://x/" + p,
+    "windows.getAll": async () => { reads++; return [{ id: 1, focused: true, incognito: false, type: "normal", tabs: [] }]; },
+  });
+  for (let i = 0; i < 20; i++) await tick();
+  assert.deepEqual(port.sent.map((m) => m.type), ["hello"]);
+  assert.equal(reads, 0, "no one is there to read them for");
+  port.deliver({ type: "host", browser: "Google Chrome" });
+  for (let i = 0; i < 20; i++) await tick();
+  assert.deepEqual(port.sent.map((m) => m.type), ["hello", "snapshot"]);
+  port.deliver({ type: "cmd", id: "x", op: "nothing", t: 0 });
+  for (let i = 0; i < 20; i++) await tick();
+  assert.equal(port.sent.filter((m) => m.type === "snapshot").length, 1, "only its first message asks");
+});

@@ -84,6 +84,15 @@ public enum PolarLicense {
         return ""
     }
 
+    /// Whether a 404 is Polar saying it has no such key or activation: its own
+    /// errors name themselves (`{"error": "ResourceNotFound", "detail": …}`).
+    /// A 404 from anything between, or from an address Polar moved, says
+    /// nothing about the key.
+    static func isNotFound(_ status: Int, _ data: Data) -> Bool {
+        guard status == 404, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return o["error"] is String && o["detail"] is String
+    }
+
     /// An activate answer: the new record, or why not.
     public static func parseActivate(status: Int, data: Data, key: String, now: Date) -> Result<ProLicenseRecord, Failure> {
         switch status {
@@ -97,7 +106,7 @@ public enum PolarLicense {
         case 403:
             let d = detail(data)
             return d.lowercased().contains("limit") ? .failure(.limitReached("")) : .failure(.invalidKey(d))
-        case 404, 422:
+        case 404 where isNotFound(status, data), 422:
             return .failure(.invalidKey(""))
         default:
             return .failure(.unreachable("Polar answered \(status)."))
@@ -117,7 +126,7 @@ public enum PolarLicense {
             r.validatedAt = now
             if let email = (o["customer"] as? [String: Any])?["email"] as? String { r.email = email }
             return .success(r)
-        case 404:
+        case 404 where isNotFound(status, data):
             return .failure(.invalidKey(""))
         default:
             return .failure(.unreachable("Polar answered \(status)."))
@@ -146,6 +155,18 @@ public enum PolarLicense {
         return parseActivate(status: answer.status, data: answer.data, key: key, now: now)
     }
 
+    /// Puts `key` on this Mac. One that is on it already (`current`) is only
+    /// checked, so it doesn't use up a second of the Macs the key allows; it
+    /// is activated again when Polar no longer knows that activation.
+    public static func activation(of key: String, current: ProLicenseRecord?,
+                                  validate: (ProLicenseRecord) -> Result<ProLicenseRecord, Failure>,
+                                  activate: (String) -> Result<ProLicenseRecord, Failure>) -> Result<ProLicenseRecord, Failure> {
+        guard let current, current.key == key else { return activate(key) }
+        let checked = validate(current)
+        if case .failure(.invalidKey) = checked { return activate(key) }
+        return checked
+    }
+
     public static func validate(_ record: ProLicenseRecord, now: Date = Date()) -> Result<ProLicenseRecord, Failure> {
         guard let answer = send(validateRequest(key: record.key, activationID: record.activationID)) else { return .failure(.unreachable("")) }
         return parseValidate(status: answer.status, data: answer.data, record: record, now: now)
@@ -156,7 +177,7 @@ public enum PolarLicense {
     @discardableResult
     public static func deactivate(_ record: ProLicenseRecord) -> Bool {
         guard let answer = send(deactivateRequest(key: record.key, activationID: record.activationID)) else { return false }
-        return answer.status == 204 || answer.status == 200 || answer.status == 404
+        return answer.status == 204 || answer.status == 200 || isNotFound(answer.status, answer.data)
     }
 
     /// Checks the license again if it is due, and stores what Polar says:

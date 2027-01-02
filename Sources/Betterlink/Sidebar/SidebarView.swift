@@ -1238,7 +1238,7 @@ struct SidebarView: View {
         if let tab {
             if m.links.isAway(l.id) {
                 if m.session.can(.navigate) { items.append(.button("Back to Saved Page") { backToSaved(l, tab, m) }) }
-                items.append(.button("Save This Page Here") {
+                items.append(.button("Save This Page Here", enabled: !p.favoriteTaken(tab.url, for: l.id)) {
                     edit(p.id) { $0.repoint(l.id, to: tab.url, icon: tab.favIconUrl.hasPrefix("data:") ? tab.favIconUrl : nil) }
                     holds.hold(tab, for: l.id, in: m.session)
                 })
@@ -1250,6 +1250,12 @@ struct SidebarView: View {
         }
         items.append(.button("Copy Link") { TabsModel.copy(l.url) })
         return items
+    }
+
+    /// What Undo calls moving a row: of two neighbours that change places,
+    /// the history can't tell which one moved.
+    private func moveLabel(_ id: UUID, _ p: SidebarProfile) -> String? {
+        p.row(id).map { SidebarHistory.named("Move", [$0]) }
     }
 
     /// Move Up, Move Down and Move to, for a row's context menu.
@@ -1271,8 +1277,8 @@ struct SidebarView: View {
             to.append(.button(f.label) { edit(p.id) { $0.place(id, at: .items(parent: f.id, index: p.children(of: f.id).count)) } })
         }
         return [
-            .button("Move Up", enabled: i != 0) { edit(p.id) { $0.place(id, at: inFavorites ? .favorites(i - 1) : .items(parent: parent, index: i - 1)) } },
-            .button("Move Down", enabled: i < list.count - 1) { edit(p.id) { $0.place(id, at: inFavorites ? .favorites(i + 2) : .items(parent: parent, index: i + 2)) } },
+            .button("Move Up", enabled: i != 0) { edit(p.id, label: moveLabel(id, p)) { $0.place(id, at: inFavorites ? .favorites(i - 1) : .items(parent: parent, index: i - 1)) } },
+            .button("Move Down", enabled: i < list.count - 1) { edit(p.id, label: moveLabel(id, p)) { $0.place(id, at: inFavorites ? .favorites(i + 2) : .items(parent: parent, index: i + 2)) } },
             .menu("Move to…", to),
         ]
     }
@@ -1307,8 +1313,8 @@ struct SidebarView: View {
                 .onAppear { focusNameField() }
                 .onSubmit {
                     if editingAddress {
-                        // Not an address: the field stays open to fix it.
-                        guard let url = SavedLink.address(typed: draftName) else { return NSSound.beep() }
+                        // Not an address, or another Favorite's: the field stays open to fix it.
+                        guard let url = SavedLink.address(typed: draftName), !p.favoriteTaken(url, for: id) else { return NSSound.beep() }
                         // A new address gets the new page's icon when it is next open, not the old site's.
                         edit(p.id) { $0.repoint(id, to: url, icon: nil) }
                     } else {
@@ -2139,7 +2145,7 @@ struct SidebarView: View {
                 if changed { holdIfSaved(t, link) }
             } else if let id = Self.savedID(k) {
                 let at = next
-                edit(p.id) { let before = $0; $0.place(id, at: at); changed = $0 != before }
+                edit(p.id, label: moveLabel(id, p)) { let before = $0; $0.place(id, at: at); changed = $0 != before }
             } else if let link = SidebarDrag.link(fromKey: k) {
                 // A link dragged in from a page or another app.
                 let at = next
@@ -2324,7 +2330,11 @@ struct SidebarView: View {
         .confirmationDialog(confirmClear.map { $0.count == 1 ? "Close 1 tab?" : "Close \($0.count) tabs?" } ?? "",
                             isPresented: Binding(get: { confirmClear != nil }, set: { if !$0 { confirmClear = nil } })) {
             Button("Close Tabs", role: .destructive) {
-                if let list = confirmClear { closeTabs(list, in: m.session) }
+                // The tabs as they are now: one switched to, pinned or saved
+                // since the question came up stays.
+                if let asked = confirmClear, let now = sidebar.resolved(), now.session.id == m.session.id {
+                    closeTabs(TabClear.confirmed(asked, now: now.window?.tabs ?? [], claimed: now.links.claimed), in: now.session)
+                }
                 confirmClear = nil
             }
         } message: {

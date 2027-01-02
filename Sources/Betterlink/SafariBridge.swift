@@ -113,7 +113,7 @@ final class SafariBridge: ObservableObject {
         claimExtension { _ in
             // An extension already running waits out its backoff otherwise. Only
             // while Safari is open: a message to its extension would open Safari.
-            if Self.safariRunning { SafariBridge.shared.send(name: "host", userInfo: [:]) }
+            if Self.safariRunning { SafariBridge.shared.send(name: "host", userInfo: ["id": UUID().uuidString]) }
         }
     }
 
