@@ -17,6 +17,31 @@ import Testing
         #expect(!NewTabsFirst.isNewTabPage("about:blank"))
     }
 
+    /// Safari's events for ⌘T, as read from Safari 27: no address at first.
+    @Test func aTabWithoutAnAddressIsNewOnceItSaysSo() {
+        var w = NewTabsFirst.Watch()
+        func event(_ kind: String, _ id: Int, _ url: String) -> Inbound {
+            var m = Inbound(type: "event"); m.kind = kind; m.tab = Tab(id: id, windowId: 1, index: 3, url: url); return m
+        }
+        #expect(w.opened(event("tabCreated", 1, ""), session: "s") == nil)
+        #expect(w.opened(event("tabUpdated", 1, ""), session: "s") == nil)
+        #expect(w.opened(event("tabUpdated", 1, "favorites://"), session: "other") == nil)
+        #expect(w.opened(event("tabUpdated", 1, "favorites://"), session: "s")?.id == 1)
+        // Once: going back to the start page later moves nothing.
+        #expect(w.opened(event("tabUpdated", 1, "favorites://"), session: "s") == nil)
+        // A tab a link opened is no new tab, also when it shows the start page afterwards.
+        #expect(w.opened(event("tabCreated", 2, ""), session: "s") == nil)
+        #expect(w.opened(event("tabUpdated", 2, "https://a.example/"), session: "s") == nil)
+        #expect(w.opened(event("tabUpdated", 2, "favorites://"), session: "s") == nil)
+        // The others say it with the tab.
+        #expect(w.opened(event("tabCreated", 3, "chrome://newtab/"), session: "s")?.id == 3)
+        // Closed before it had an address.
+        #expect(w.opened(event("tabCreated", 4, ""), session: "s") == nil)
+        var gone = Inbound(type: "event"); gone.kind = "tabRemoved"; gone.tabId = 4
+        #expect(w.opened(gone, session: "s") == nil)
+        #expect(w.opened(event("tabUpdated", 4, "favorites://"), session: "s") == nil)
+    }
+
     @Test func aNewTabGoesUnderThePinnedOnes() {
         let t = Tab(id: 9, windowId: 1, index: 7, url: "chrome://newtab/")
         #expect(NewTabsFirst.index(for: t, pinnedInWindow: 2) == 2)

@@ -78,7 +78,8 @@ final class TabsModel: ObservableObject {
                 }
             } else if m.type == "event", m.kind == "tabRemoved", m.isWindowClosing != true, let tab = m.tabId {
                 DispatchQueue.main.async { SidebarHoldsModel.shared.closed(tab: tab, socketPath: path) }
-            } else if m.type == "event", m.kind == "tabCreated", let tab = m.tab, NewTabsFirst.isNewTabPage(tab.url) {
+            }
+            if let tab = self?.newTabs.withLock({ $0.opened(m, session: path) }) {
                 DispatchQueue.main.async { self?.created(tab, socketPath: path) }
             }
             // A browser window closing: its sidebar goes now, not once the
@@ -167,6 +168,7 @@ final class TabsModel: ObservableObject {
     private var later: DispatchWorkItem?
     private nonisolated let urgent = OSAllocatedUnfairLock(initialState: false)
     private nonisolated let seen = OSAllocatedUnfairLock(initialState: 0)
+    private nonisolated let newTabs = OSAllocatedUnfairLock(initialState: NewTabsFirst.Watch())
     private nonisolated let closings = OSAllocatedUnfairLock(initialState: WindowClosings())
 
     private func changed(_ s: [BrowserSession], urgent: Bool) {
