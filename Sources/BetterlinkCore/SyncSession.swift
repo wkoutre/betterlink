@@ -45,10 +45,36 @@ public struct SyncFolder: Sendable {
     public var devices: URL { root.appendingPathComponent("betterlink-sync/v1/devices", isDirectory: true) }
     public func file(for device: String) -> URL { devices.appendingPathComponent("\(device).json") }
 
+    /// The sync folder isn't there: deleted, renamed, or its cloud app or
+    /// disk is gone for now.
+    public struct Missing: LocalizedError, Equatable {
+        public let root: URL
+        public var errorDescription: String? { "The sync folder isn't there (\(root.path))." }
+    }
+
+    /// Throws `Missing` when the folder isn't there.
+    public func check() throws {
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isFolder), isFolder.boolValue else { throw Missing(root: root) }
+    }
+
+    /// Makes `devices` inside the sync folder, never the sync folder itself:
+    /// one made here in place of the cloud app's would sync with nobody.
+    public func makeDevices() throws {
+        let fm = FileManager.default
+        var at = root
+        for part in ["betterlink-sync", "v1", "devices"] {
+            at.appendPathComponent(part, isDirectory: true)
+            if fm.fileExists(atPath: at.path) { continue }
+            do { try fm.createDirectory(at: at, withIntermediateDirectories: false) }
+            catch { try check(); if !fm.fileExists(atPath: at.path) { throw error } }
+        }
+    }
+
     /// Writes this Mac's file whole: a temporary file, then a rename, so a
     /// reader never sees half of it.
     public func write(_ f: SyncDeviceFile) throws {
-        try FileManager.default.createDirectory(at: devices, withIntermediateDirectories: true)
+        try makeDevices()
         let e = JSONEncoder()
         e.outputFormatting = [.sortedKeys]
         e.dateEncodingStrategy = .iso8601
@@ -92,6 +118,18 @@ public struct SyncFolder: Sendable {
             files.append(f)
         }
         return (files, skipped, newer, unsafe)
+    }
+}
+
+extension SyncDeviceFile {
+    /// The Macs among `files` a Merge waits for, by name: those on a
+    /// betterlink from before merges. One nobody uses any more never
+    /// updates, so a Mac quiet for `SyncPeer.retiredDays` isn't waited for.
+    /// Should it come back, it drops its own copy of a merged profile; the
+    /// merged one keeps everything.
+    public static func mergeWaitsFor(_ files: [SyncDeviceFile], now: Date = Date()) -> [String] {
+        files.filter { !($0.features ?? []).contains(mergeFeature)
+            && SyncPeer(device: $0.device, name: $0.name, synced: $0.written).days(now: now) < SyncPeer.retiredDays }.map(\.name).sorted()
     }
 }
 
@@ -260,7 +298,8 @@ public final class SyncSession {
     /// seen. Returns whether it wrote.
     @discardableResult
     public func push(now: Date = Date()) throws -> Bool {
-        try push(try snapshot(), now: now)
+        try folder.check()
+        return try push(try snapshot(), now: now)
     }
 
     private func push(_ snap: Snapshot, now: Date) throws -> Bool {
@@ -299,6 +338,12 @@ public final class SyncSession {
         let fresh = notes.device != device && (notes.device != nil
             || !(fm.fileExists(atPath: settings.rulesFile.path) || fm.fileExists(atPath: sidebar.file.path)))
 
+        // Nobody else's file to be seen, and none of its own: the first Mac in
+        // this folder, or one whose cloud app hasn't brought the others' yet.
+        // They look the same, so what it has isn't stamped as edits made now,
+        // which would override the others' once they arrive.
+        let first = !joining && !fresh && written == nil && !FileManager.default.fileExists(atPath: folder.file(for: device).path)
+
         // What this Mac's settings say, stamped as edits: what the guard judges.
         var next = state, nextClock = clock
         // Switched off since: what other Macs change from here on isn't in the files.
@@ -307,7 +352,10 @@ public final class SyncSession {
         if !joining, !fresh, joined != selection { rejoin(&local, snap, &next) }
         let inStep = SyncModel.scope(joined, state: state)
         SyncModel.placeUnplaced(local, in: &next, device: device)
-        if !joining {
+        if first {
+            var early = HLCClock(device: device)
+            next.record(local, scope: { _ in false }, clock: &early, now: Self.firstStamp(now))
+        } else if !joining {
             // Stamp an edit with when its file was saved, not when it was
             // noticed, so of two saves moments apart on two Macs the later
             // one wins. Each file stamps only its own settings.
@@ -346,8 +394,8 @@ public final class SyncSession {
             // new here: what it has is stamped older than anything shared, so
             // shared settings win every field (config.ts, the fallback, Show
             // log included) and only what is this Mac's alone is added. (The
-            // first Mac in a folder stamps normally, so the next one to join
-            // can't win.) Deletes it was told to make are the one exception.
+            // first Mac in a folder stamps newer than that (`firstStamp`), so
+            // the next one to join can't win.) Deletes it was told to make are the one exception.
             var zero = HLCClock(device: device), mine = SyncState()
             SyncModel.placeUnplaced(local, in: &mine, device: device)
             mine.record(local, scope: { _ in false }, clock: &zero, now: 0)
@@ -380,6 +428,12 @@ public final class SyncSession {
         writtenJoined = joined; writtenHost = host
         return true
     }
+
+    /// The stamp for what the first Mac in a folder has: newer than what a
+    /// Mac that joins brings (0), and older than any edit (milliseconds since
+    /// 1970, a thousand times this). Of two Macs that both took themselves
+    /// for the first, the one that synced first has the newer one.
+    static func firstStamp(_ now: Date) -> Int64 { max(1, 4_000_000_000 - ms(now) / 1000) }
 
     /// Takes the settings switched on since the last sync out of `local`,
     /// which is recorded as edits: what other Macs share wins there, as on a
@@ -429,6 +483,7 @@ public final class SyncSession {
     /// its store's lock); if not, the sync starts over with the new contents.
     @discardableResult
     public func pull(now: Date = Date()) throws -> Report {
+        try folder.check()
         var report = Report()
         // What this pull takes away here, by entity: a sync that starts over
         // may already have applied some of it, so the first finding counts.
@@ -557,8 +612,8 @@ public final class SyncSession {
         }
         // A Mac on a betterlink from before merges would delete a merged
         // profile outright (and offer its survivor with the old Add): merges
-        // wait until every Mac's file says it knows them.
-        mergeWaitsFor = read.files.filter { !($0.features ?? []).contains(SyncDeviceFile.mergeFeature) }.map(\.name).sorted()
+        // wait until every Mac still in use says it knows them.
+        mergeWaitsFor = SyncDeviceFile.mergeWaitsFor(read.files, now: now)
         if !mergeWaitsFor.isEmpty { report.merged = [] }
         for group in report.merged {
             if SyncModel.requestMerge(group, state: &merged, library: snap.library, selection: &sel, clock: &clock, now: Self.ms(now)) != nil {

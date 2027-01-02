@@ -120,4 +120,47 @@ import Testing
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: s.file.path)
         #expect(try s.load().rules == [rule])
     }
+
+    /// Another program holding the lock is reported, not waited for without end.
+    @Test func aLockHeldTooLongIsAnError() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bl-lock-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("sidebar.json")
+        let fd = open(dir.appendingPathComponent(".sidebar.lock").path, O_RDWR | O_CREAT, 0o600)
+        #expect(flock(fd, LOCK_EX) == 0)
+        var ran = false
+        let start = Date()
+        #expect(throws: ConfigError.self) {
+            try SettingsFile.withLock(beside: file, name: ".sidebar.lock", what: "sidebar.json", wait: 0.3) { ran = true }
+        }
+        #expect(!ran && Date().timeIntervalSince(start) < 3)
+        // Let go of in time: it goes through.
+        let held = fd
+        Thread.detachNewThread { Thread.sleep(forTimeInterval: 0.2); close(held) }
+        try SettingsFile.withLock(beside: file, name: ".sidebar.lock", what: "sidebar.json", wait: 5) { ran = true }
+        #expect(ran)
+    }
+
+    /// A save killed halfway leaves its temporary file; the next save clears it away.
+    @Test func leftoversOfAKilledSaveAreRemoved() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bl-left-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fm = FileManager.default
+        func make(_ name: String, age: TimeInterval) throws {
+            let url = dir.appendingPathComponent(name)
+            try Data("x".utf8).write(to: url)
+            try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-age)], ofItemAtPath: url.path)
+        }
+        try make("sidebar.json.sb-1a2b3c4d-AbCdEf", age: 7200)
+        try make("sidebar.json.sb-9a2b3c4d-AbCdEf", age: 1)
+        try make("rules.json.sb-1a2b3c4d-AbCdEf", age: 7200)
+        try make("sidebar.json.bak", age: 7200)
+        _ = try SidebarStore(file: dir.appendingPathComponent("sidebar.json")).update { _ in }
+        let left = Set(try fm.contentsOfDirectory(atPath: dir.path))
+        #expect(!left.contains("sidebar.json.sb-1a2b3c4d-AbCdEf"))
+        #expect(left.isSuperset(of: ["sidebar.json.sb-9a2b3c4d-AbCdEf", "rules.json.sb-1a2b3c4d-AbCdEf", "sidebar.json.bak", "sidebar.json"]),
+                "a save under way, another file's and anything else stay")
+    }
 }

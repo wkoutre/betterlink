@@ -83,7 +83,7 @@ extension TabsModel {
 
     /// Undo (or Redo, `forward`) of tabs the sidebar closed: opens each again
     /// where it was, behind the tab you are on, or closes again those Undo
-    /// opened. Says why when it can't.
+    /// opened. Says why when it can't, and then the step stays the next to undo.
     func turn(_ step: SidebarHistory.Step, forward: Bool, store: SidebarStore) -> String? {
         guard let closed = step.tabs else { return nil }
         guard let s = sessions.first(where: { SidebarHoldsModel.key($0) == closed.browser }) else {
@@ -92,12 +92,17 @@ extension TabsModel {
         if forward {
             let ids = Set(closed.reopened ?? [])
             let open = s.store.orderedWindows.flatMap(\.tabs).map(\.id).filter { ids.contains($0) }
+            // Nothing left to close: done all the same, or it would block the redo after it.
+            try? store.turned(step.id, forward: true)
             guard !open.isEmpty else { return "The tabs Undo opened are closed already." }
             send(closing: open, in: s)
             return nil
         }
         // In their own window when it is still open, else the browser's front one.
         let window = closed.windowId.flatMap { s.store.entry($0) == nil ? nil : $0 }
+        // Undone once the tabs are on their way, so a second ⌘Z doesn't open
+        // them twice; put back when none of them opens (`answered`).
+        try? store.turned(step.id, forward: false)
         reopened[step.id] = []
         for t in closed.tabs.sorted(by: { $0.index < $1.index }) {
             reopen(t.url, in: s, windowId: window, at: window == nil ? nil : t.index, for: step.id, store: store)

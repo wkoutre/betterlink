@@ -140,6 +140,54 @@ struct SyncConvergenceTests {
         }
     }
 
+    /// A move changes the position of what moved, not of everything it passed.
+    @Test func aMoveRekeysOnlyWhatMoved() {
+        let ids = (0..<200).map { "n\($0)" }
+        let pos = FractionalIndex.positions(for: ids, existing: [:])
+        func moved(_ from: Int, _ to: Int) -> Int {
+            var order = ids
+            order.insert(order.remove(at: from), at: to)
+            let now = FractionalIndex.positions(for: order, existing: pos)
+            #expect(order.map { now[$0]! } == order.map { now[$0]! }.sorted() && Set(now.values).count == ids.count)
+            return ids.filter { now[$0] != pos[$0] }.count
+        }
+        #expect(moved(199, 0) == 1)
+        #expect(moved(0, 199) == 1)
+        #expect(moved(100, 90) == 1)
+        #expect(moved(90, 100) == 1)
+    }
+
+    /// Positions stay short: a long list, and rows moved to one end again and again.
+    @Test func positionsStayShort() {
+        var order = (0..<2000).map { "n\($0)" }
+        var pos = FractionalIndex.positions(for: order, existing: [:])
+        #expect(pos.values.map(\.count).max()! <= 4)
+        order = Array(order.prefix(50))
+        pos = pos.filter { order.contains($0.key) }
+        for toFront in [true, false] {
+            for _ in 0..<500 {
+                if toFront { order.insert(order.removeLast(), at: 0) } else { order.append(order.removeFirst()) }
+                pos = FractionalIndex.positions(for: order, existing: pos)
+                let keys = order.map { pos[$0]! }
+                #expect(keys == keys.sorted() && Set(keys).count == keys.count && keys.allSatisfy { !$0.hasSuffix("0") })
+            }
+            #expect(pos.values.map(\.count).max()! <= 16)
+        }
+    }
+
+    /// Positions already in use, equal or out of order, still give an order every Mac reads the same.
+    @Test func positionsFollowTheOrderAskedFor() {
+        var g = RNG(s: 7)
+        for _ in 0..<300 {
+            let ids = (0..<(1 + g.int(12))).map { "n\($0)" }
+            var existing: [String: String] = [:]
+            for id in ids where g.int(3) > 0 { existing[id] = ["1", "5", "V", "V1", "k", "zV", "01", "0z", "zz1"][g.int(9)] }
+            let now = FractionalIndex.positions(for: ids, existing: existing)
+            let keys = ids.map { now[$0]! }
+            #expect(keys == keys.sorted() && Set(keys).count == keys.count && keys.allSatisfy { !$0.hasSuffix("0") }, "\(existing)")
+        }
+    }
+
     @Test func aClockThatIsBehindStillStampsAfterWhatItHasSeen() {
         var c = HLCClock(device: "slow")
         c.observe(HLC(wall: 10_000, counter: 3, device: "fast"))

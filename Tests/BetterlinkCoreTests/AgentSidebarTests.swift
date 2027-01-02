@@ -494,4 +494,162 @@ struct AgentSidebarTests {
         #expect(!Agent.saveTabs(tabs(), ["to": "favorites", "folder": "No"], env).ok)
         #expect(!Agent.saveTabs([], [:], env).ok)
     }
+
+    // MARK: Positions
+
+    /// `--position N` is where the item ends up, moving up or down.
+    @Test func aPositionIsWhereTheItemEndsUp() throws {
+        for from in 0..<4 {
+            for to in 1...5 {
+                let f = try folder()
+                let s = try several(f)
+                let ids = [s.a, s.b, s.c, s.folder]
+                var want = ["A", "B", "C", "F[X]"]
+                let moved = want.remove(at: from)
+                want.insert(moved, at: min(to - 1, 3))
+                #expect(call("sidebar.items.move", ["id": ids[from], "position": to], in: f).ok)
+                #expect(names(try lib(f).profiles[0].items) == want, "\(moved) to \(to)")
+            }
+        }
+    }
+
+    @Test func severalLandAtThePositionAskedFor() throws {
+        let f = try folder()
+        let s = try several(f)
+        #expect(call("sidebar.items.move", ["ids": [s.a, s.b], "to": "top", "position": 2], in: f).ok)
+        #expect(names(try lib(f).profiles[0].items) == ["C", "A", "B", "F[X]"])
+        #expect(call("sidebar.items.move", ["ids": [s.c, s.b], "to": "top", "position": 9], in: f).ok)
+        #expect(names(try lib(f).profiles[0].items) == ["A", "F[X]", "C", "B"])
+        // In Favorites, and for a new folder that takes rows from above it.
+        for id in [s.a, s.b, s.c] { #expect(call("sidebar.items.move", ["id": id, "to": "favorites"], in: f).ok) }
+        #expect(call("sidebar.items.move", ["id": s.a, "position": 2], in: f).ok)
+        #expect(try lib(f).profiles[0].favorites.map(\.title) == ["B", "A", "C"])
+        let g = try folder()
+        let t = try several(g)
+        #expect(call("sidebar.folders.add", ["name": "New", "with": [t.a], "to": "top", "position": 2], in: g).ok)
+        #expect(names(try lib(g).profiles[0].items) == ["B", "New[A]", "C", "F[X]"])
+    }
+
+    /// Moving one of two neighbours past the other names the one that was moved.
+    @Test func theHistoryNamesWhatWasMoved() throws {
+        for (pick, to) in [(0, 2), (1, 1)] {
+            let f = try folder()
+            let s = try several(f)
+            #expect(call("sidebar.items.move", ["id": [s.a, s.b][pick], "position": to], in: f).ok)
+            #expect(SidebarStore(folder: f).history().undo.last?.label == "Move \u{201C}\(["A", "B"][pick])\u{201D}")
+        }
+    }
+
+    // MARK: Names and addresses
+
+    @Test func aNameOfOnlySpacesOrLineBreaksIsRefused() throws {
+        let f = try folder()
+        let s = try several(f)
+        let before = try lib(f)
+        for blank in ["\n", " \n\t "] {
+            #expect(!call("sidebar.items.update", ["id": s.a, "name": blank], in: f).ok)
+            #expect(!call("sidebar.folders.add", ["name": blank], in: f).ok)
+            #expect(!call("sidebar.profiles.rename", ["profile": "Primary", "name": blank], in: f).ok)
+            #expect(!call("sidebar.links.add", ["url": "https://z.example", "title": blank], in: f).ok)
+        }
+        #expect(try lib(f) == before)
+        #expect(call("sidebar.profiles.rename", ["profile": "Primary", "name": "Home\n"], in: f).ok)
+        #expect(call("sidebar.folders.add", ["name": "Later\n"], in: f).ok)
+        #expect(try lib(f).profiles[0].name == "Home")
+        #expect(names(try lib(f).profiles[0].items).last == "Later[]")
+    }
+
+    @Test func addingAndChangingALinkTakeTheSameAddresses() throws {
+        let f = try folder()
+        let s = try several(f)
+        for bad in ["mailto:nick@example.org", "mailto:", "javascript:alert(1)", "https:example.org", "two words", "file:///etc/hosts"] {
+            #expect(!call("sidebar.items.update", ["id": s.a, "url": bad], in: f).ok, "\(bad)")
+            #expect(!call("sidebar.links.add", ["url": bad], in: f).ok, "\(bad)")
+        }
+        for good in ["https://wiki/page", "http://[::1]:3000/", "localhost:3000/x", "example.org:8080", "example.org"] {
+            #expect(call("sidebar.items.update", ["id": s.a, "url": good], in: f).ok, "\(good)")
+            #expect(call("sidebar.links.add", ["url": good], in: f).ok, "\(good)")
+        }
+        #expect(try lib(f).profiles[0].allLinks.filter { !$0.url.hasPrefix("http") }.isEmpty)
+    }
+
+    @Test func aNewAddressCantMakeTwoFavoritesForOnePage() throws {
+        let f = try folder()
+        let s = try several(f)
+        for id in [s.a, s.b] { #expect(call("sidebar.items.move", ["id": id, "to": "favorites"], in: f).ok) }
+        let r = call("sidebar.items.update", ["id": s.b, "url": "https://a.example/"], in: f)
+        #expect(!r.ok && r.error!.contains("already has this address"))
+        // Its own address again, and the same page outside Favorites, are fine.
+        #expect(call("sidebar.items.update", ["id": s.a, "url": "https://a.example/"], in: f).ok)
+        #expect(call("sidebar.items.update", ["id": s.c, "url": "https://a.example/"], in: f).ok)
+    }
+
+    // MARK: Sidebar Profiles
+
+    @Test func aBrowserProfileThisMacDoesntHaveGetsANote() throws {
+        let f = try folder()
+        func note(_ input: [String: Any]) -> String? {
+            let r = call("sidebar.profiles.assign", input, in: f)
+            #expect(r.ok)
+            return (r.data as? [String: Any])?["note"] as? String
+        }
+        // betterlink knows no profiles yet: it can't tell.
+        #expect(note(["profile": "Primary", "browser": "Google Chrome", "browserProfile": "Profile 9"]) == nil)
+        _ = try RuleStore(folder: f).update {
+            $0.profiles = [BrowserProfile(browser: "com.google.Chrome", directory: "Default", name: "Personal", color: nil)]
+        }
+        #expect(note(["profile": "Primary", "browser": "Google Chrome", "browserProfile": "Default"]) == nil)
+        #expect(note(["profile": "Primary", "browser": "Google Chrome", "browserProfile": "Profile 9"])?.contains("Profile 9") == true)
+        #expect(note(["profile": "Primary", "browser": "Brave", "browserProfile": "Default"])?.contains("in Brave ") == true)
+    }
+
+    @Test func deletingASidebarProfileWithThingsInItNeedsAWord() throws {
+        let f = try folder()
+        _ = try several(f)
+        #expect(call("sidebar.profiles.add", ["name": "Empty"], in: f).ok)
+        #expect(call("sidebar.profiles.add", ["name": "Other"], in: f).ok)
+        let r = call("sidebar.profiles.remove", ["profile": "Primary"], in: f)
+        #expect(!r.ok && r.error!.contains("withContents") && r.error!.contains("4 saved links"))
+        #expect(try lib(f).profiles.count == 3)
+        #expect(call("sidebar.profiles.remove", ["profile": "Empty"], in: f).ok)
+        #expect(call("sidebar.profiles.remove", ["profile": "Primary", "withContents": true], in: f).ok)
+        #expect(try lib(f).profiles.map(\.name) == ["Other"])
+    }
+
+    /// Folders too deep for the file to be read again are refused, in a short
+    /// message; a library that already is that deep can still be changed.
+    @Test func foldersTooDeepAreRefused() throws {
+        let f = try folder()
+        func nested(_ n: Int) -> SidebarItem {
+            (1..<n).reduce(.folder(SidebarFolder(name: "1"))) { inner, i in .folder(SidebarFolder(name: "\(i + 1)", items: [inner])) }
+        }
+        let store = SidebarStore(folder: f)
+        try store.update { $0 = SidebarLibrary(profiles: [SidebarProfile(name: "Primary", items: [nested(SidebarProfile.maxNesting)])]) }
+        let deepest = try #require(try lib(f).profiles[0].allIDs.last)
+        let r = call("sidebar.folders.add", ["name": "X", "to": deepest.uuidString], in: f)
+        #expect(!r.ok && r.error == "Folders go 100 deep at most. Put this higher up.")
+        #expect(call("sidebar.folders.add", ["name": "Y"], in: f).ok)
+        try store.update { $0 = SidebarLibrary(profiles: [SidebarProfile(name: "Primary", items: [nested(120)])]) }
+        #expect(call("sidebar.folders.add", ["name": "Z"], in: f).ok)
+        #expect(call("sidebar.items.remove", ["id": try lib(f).profiles[0].items[0].id.uuidString, "withContents": true], in: f).ok)
+        _ = try store.turn(forward: false)
+        #expect(try lib(f).profiles[0].nesting == 120)
+    }
+
+    // MARK: Imports that leave something out
+
+    @Test func anImportSaysWhatItLeftOut() throws {
+        let f = try folder()
+        let many = (0..<(SidebarImport.limit + 20)).map { "<DT><A HREF=\"https://e.example/\($0)\">L\($0)</A>" }.joined()
+        let html = "<DL><DT><A HREF=\"javascript:void(0)\">Bookmarklet</A><DT><A HREF=\"file:///x\">File</A>" + many + "</DL>"
+        let path = f.directory.appendingPathComponent("b.html")
+        try html.write(to: path, atomically: true, encoding: .utf8)
+        let r = call("sidebar.import", ["from": "file", "path": path.path], in: f)
+        #expect(r.ok)
+        let out = try #require(r.data as? [String: Any])
+        #expect(out["links"] as? Int == SidebarImport.limit)
+        #expect(out["skipped"] as? Int == 2)
+        #expect(out["overLimit"] as? Int == 20)
+        #expect((out["note"] as? String)?.contains("20") == true)
+    }
 }

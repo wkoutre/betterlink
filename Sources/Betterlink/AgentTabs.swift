@@ -343,8 +343,10 @@ extension AgentCommand {
             case .library(let step, _, _):
                 return AgentResponseJSON.success([forward ? "redone" : "undone": step.label])
             case .tabs(let step):
-                try turnTabs(step, forward: forward, store: store)
-                return AgentResponseJSON.success([forward ? "redone" : "undone": step.label])
+                let note = try turnTabs(step, forward: forward, store: store)
+                var out: [String: Any] = [forward ? "redone" : "undone": step.label]
+                if let note { out["note"] = note }
+                return AgentResponseJSON.success(out)
             }
         } catch let e as TabError {
             return AgentResponseJSON.failure(e.message)
@@ -354,24 +356,28 @@ extension AgentCommand {
     }
 
     /// Opens again (or closes again) the tabs of a step, as the app's
-    /// `TabsModel.turn` does, over the extension's socket.
-    private static func turnTabs(_ step: SidebarHistory.Step, forward: Bool, store: SidebarStore) throws {
-        guard let closed = step.tabs else { return }
+    /// `TabsModel.turn` does, over the extension's socket. The step counts as
+    /// undone once a tab is open again: until then `sidebar undo` can be run
+    /// again. Returns what to add when some didn't open.
+    private static func turnTabs(_ step: SidebarHistory.Step, forward: Bool, store: SidebarStore) throws -> String? {
+        guard let closed = step.tabs else { return nil }
         let acks = Acks()
         let hub = SyncHub(onLine: { _, m in if m.type == "ack", let id = m.id { acks.record(id, ok: m.ok == true, error: m.error, tab: m.tabId) } },
                           onChange: { _ in })
         hub.start()
         // The browser profile: its extension's id, which stays the same across restarts (SidebarHoldsModel.key).
         guard let s = waitForSessions(hub).first(where: { ($0.instance.flatMap { $0.isEmpty ? nil : $0 } ?? $0.id) == closed.browser }) else {
-            throw TabError(message: "The browser those tabs were in isn't open with the Tabs extension.")
+            throw TabError(message: "The browser those tabs were in isn't open with the Tabs extension. Open it, then run this again.")
         }
         if forward {
             let ids = Set(closed.reopened ?? [])
             let open = s.store.orderedWindows.flatMap(\.tabs).map(\.id).filter { ids.contains($0) }
+            // Nothing left to close: done all the same, or it would block the redo after it.
+            try store.turned(step.id, forward: true)
             guard !open.isEmpty else { throw TabError(message: "The tabs Undo opened are closed already.") }
             if s.can(.closeMany) { hub.send(.close(open), to: s.socketPath) } else { for id in open { hub.send(.close(id), to: s.socketPath) } }
             Thread.sleep(forTimeInterval: 0.3)
-            return
+            return nil
         }
         let window = closed.windowId.flatMap { s.store.entry($0) == nil ? nil : $0 }
         var made: [Int] = []
@@ -382,8 +388,13 @@ extension AgentCommand {
             made.append(tab)
             if window != nil, s.can(.move) { hub.send(.move(tab, to: t.index), to: s.socketPath) }
         }
-        try? store.reopened(made, in: step.id)
+        guard !made.isEmpty else {
+            throw TabError(message: "The browser didn't open the tabs again. They are still the next to undo: run betterlink sidebar undo again.")
+        }
+        try store.turned(step.id, forward: false)
+        try store.reopened(made, in: step.id)
         Thread.sleep(forTimeInterval: 0.3)
+        return made.count < closed.tabs.count ? "\(closed.tabs.count - made.count) of the \(closed.tabs.count) tabs didn't open again." : nil
     }
 
     /// The browsers' answers to this run's commands, by command id.

@@ -366,9 +366,15 @@ final class TabsModel: ObservableObject {
 
     private func answered(command: String, ok: Bool, tab: Int?) {
         if let a = acks.removeValue(forKey: command) { return a(ok) }
-        if let r = reopening.removeValue(forKey: command), ok, let tab {
-            reopened[r.step, default: []].append(tab)
-            try? r.store.reopened(reopened[r.step] ?? [], in: r.step)
+        if let r = reopening.removeValue(forKey: command) {
+            if ok, let tab {
+                reopened[r.step, default: []].append(tab)
+                try? r.store.reopened(reopened[r.step] ?? [], in: r.step)
+            } else if !ok, reopened[r.step]?.isEmpty ?? true, !reopening.values.contains(where: { $0.step == r.step }) {
+                // None of its tabs opened: it is the next to undo again.
+                try? r.store.turned(r.step, forward: true)
+                SidebarLibraryModel.shared.readHistory()
+            }
         }
         if let top = toTop.removeValue(forKey: command) {
             if ok, let tab { hub?.send(.move(tab, to: top.index), to: top.socketPath) }
