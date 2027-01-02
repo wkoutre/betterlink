@@ -133,6 +133,11 @@ public struct TourPlan: Equatable, Sendable {
         case replay
         /// One topic's steps.
         case topic
+
+        /// Whether Esc closes it. Not the first run: one stray Esc there
+        /// would count every step as seen, and it never comes back by itself.
+        /// Skip Tour is the way out.
+        public var closesOnEscape: Bool { self != .welcome }
     }
 
     /// Why a step is in What's New.
