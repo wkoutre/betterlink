@@ -156,10 +156,28 @@ public enum FractionalIndex {
 
     /// A key after `a` (nil: the start) and before `b` (nil: the end), for
     /// a < b. Keys never end in "0", so there is always room between two.
+    /// Past either end it is the next digit, not halfway to the end: rows
+    /// put first or last again and again keep short keys.
     public static func between(_ a: String?, _ b: String?) -> String {
-        func idx(_ s: String) -> [Int] { s.map { digits.firstIndex(of: $0) ?? 0 } }
-        let out = midpoint(idx(a ?? ""), b.map(idx))
-        return String(out.map { digits[$0] })
+        let out = switch (a, b) {
+        case (let a?, nil): after(indexes(a))
+        case (nil, let b?): before(indexes(b))
+        default: midpoint(indexes(a ?? ""), b.map(indexes))
+        }
+        return key(out)
+    }
+
+    private static func indexes(_ s: String) -> [Int] { s.map { digits.firstIndex(of: $0) ?? 0 } }
+    private static func key(_ out: [Int]) -> String { String(out.map { digits[$0] }) }
+
+    private static func after(_ a: [Int]) -> [Int] {
+        guard let d = a.first else { return [1] }
+        return d + 1 < digits.count ? [d + 1] : [d] + after(Array(a.dropFirst()))
+    }
+
+    private static func before(_ b: [Int]) -> [Int] {
+        guard let d = b.first else { return [digits.count - 1] }
+        return d > 1 ? [d - 1] : d == 1 ? [0, digits.count - 1] : [0] + before(Array(b.dropFirst()))
     }
 
     private static func midpoint(_ a: [Int], _ b: [Int]?) -> [Int] {
@@ -177,20 +195,43 @@ public enum FractionalIndex {
         return [da] + midpoint(Array(a.dropFirst()), nil)
     }
 
-    /// Positions for `ids` in this order, keeping each existing position
-    /// that still sorts after the one before it and making new ones only
-    /// where needed, between the neighbours.
+    /// Positions for `ids` in this order: as many as can keep the one they
+    /// have (the longest run of them already in order), so a move changes
+    /// only what moved, and the others get one between their neighbours.
     public static func positions(for ids: [String], existing: [String: String]) -> [String: String] {
+        // A key nothing fits before or that isn't one: a new one instead.
+        func usable(_ k: String) -> Bool { !k.isEmpty && !k.hasSuffix("0") && k.allSatisfy { digits.contains($0) } }
+        let had = ids.compactMap { id in existing[id].flatMap { usable($0) ? (id: id, key: $0) : nil } }
         var out: [String: String] = [:]
-        var prev: String?
-        for (n, id) in ids.enumerated() {
-            if let p = existing[id], prev.map({ p > $0 }) ?? true {
-                out[id] = p; prev = p; continue
-            }
-            let next = ids[(n + 1)...].lazy.compactMap { existing[$0] }.first { q in prev.map { q > $0 } ?? true }
-            let p = between(prev, next)
-            out[id] = p; prev = p
+        for i in SidebarHistory.longestRising(had.map(\.key)) { out[had[i].id] = had[i].key }
+
+        var prev: String?, run: [String] = []
+        func place(before next: String?) {
+            for (id, k) in zip(run, keys(run.count, after: prev, before: next)) { out[id] = k }
+            run = []
         }
+        for id in ids {
+            if let k = out[id] { place(before: k); prev = k } else { run.append(id) }
+        }
+        place(before: nil)
         return out
+    }
+
+    /// `n` keys in order between `a` and `b`: a few at either end one after
+    /// another, otherwise spread evenly, so a long list's stay short.
+    private static func keys(_ n: Int, after a: String?, before b: String?) -> [String] {
+        guard n > 0 else { return [] }
+        if n <= 8, (a == nil) != (b == nil) {
+            var out: [String] = []
+            for _ in 0..<n { if b == nil { out.append(between(out.last ?? a, nil)) } else { out.insert(between(nil, out.first ?? b), at: 0) } }
+            return out
+        }
+        return spread(n, a, b)
+    }
+
+    private static func spread(_ n: Int, _ a: String?, _ b: String?) -> [String] {
+        guard n > 0 else { return [] }
+        let mid = key(midpoint(indexes(a ?? ""), b.map(indexes))), half = n / 2
+        return spread(half, a, mid) + [mid] + spread(n - half - 1, mid, b)
     }
 }
