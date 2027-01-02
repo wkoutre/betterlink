@@ -29,8 +29,8 @@ enum ConfigSwap {
     /// Puts `new` (nil: no file) where `expected` (nil: no file) is, and
     /// returns the backup of what it replaced (none for an empty file). Throws
     /// `Changed`, with the file as someone else left it, when it wasn't
-    /// `expected`. A symlink stays one: the file it points to is replaced, and
-    /// the backup is beside that file.
+    /// `expected`. A symlink stays one while there is a file: the file it points
+    /// to is replaced, and the backup is beside that file.
     static func replace(_ url: URL, expected: String?, with new: String?, backup name: String) throws -> URL? {
         let real = url.resolvingSymlinksInPath(), dir = real.deletingLastPathComponent()
         switch (expected, new) {
@@ -47,7 +47,13 @@ enum ConfigSwap {
         case (let expected?, nil):
             let bak = try claim(dir, name) { move(real, $0, RENAME_EXCL) }
             guard let bak else { throw Changed() } // gone already
-            if text(bak) == expected { return try backup(bak, expected) }
+            if text(bak) == expected {
+                // The link goes with the file it pointed to: left pointing at
+                // nothing, it would read as a config.ts that is missing.
+                if (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) != nil,
+                   !FileManager.default.fileExists(atPath: url.path) { unlink(url.path) }
+                return try backup(bak, expected)
+            }
             // Not what was read: back where it was, unless a newer one is
             // there (then it stays as a backup).
             _ = move(bak, real, RENAME_EXCL)
