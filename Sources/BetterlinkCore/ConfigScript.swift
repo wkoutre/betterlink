@@ -90,7 +90,7 @@ public final class TypeScriptCompiler: @unchecked Sendable {
     """#
 }
 
-public enum ConfigError: Error, Equatable, Sendable, CustomStringConvertible {
+public enum ConfigError: LocalizedError, Equatable, Sendable, CustomStringConvertible {
     case engine(String)
     case unsafeFile(String)
     case compile([String])
@@ -104,6 +104,9 @@ public enum ConfigError: Error, Equatable, Sendable, CustomStringConvertible {
         case .noRouteFunction: "config.ts must `export default function route(link: Link)`."
         }
     }
+
+    /// What the window shows, which asks for `localizedDescription`.
+    public var errorDescription: String? { description }
 }
 
 /// Compiled config.ts, ready to route links. Runs in its own JavaScriptCore
