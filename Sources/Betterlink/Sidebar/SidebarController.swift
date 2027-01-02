@@ -308,7 +308,7 @@ final class SidebarController: ObservableObject {
     func toggle(_ i: SidebarInstance) {
         // Over the page no longer: it slides in beside the window, or away.
         peek.watch(nil)
-        i.toggle()
+        if i.awaitsBrowser { i.openNow() } else { i.toggle() }
         chosen.set(hidden: i.hidden, window: i.window.number, pid: i.window.target.pid)
         saveChosen()
         updatePickedKeys()

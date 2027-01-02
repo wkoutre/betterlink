@@ -90,8 +90,19 @@ final class SidebarInstance: ObservableObject {
         var answered = false
         /// Its far edge was put back once.
         var corrected = false
+        /// Opening with a slide: someone asked for it just now.
+        var pressed = false
+        /// The browser missed a call of this open.
+        var unanswered = false
     }
     private var opening: Opening?
+    /// An open nobody pressed for, given up because the browser wasn't
+    /// answering: nothing was refused, so the sidebar stays wanted, off the
+    /// screen, until the browser answers and it is settled again.
+    private(set) var awaitsBrowser = false
+    /// Has the browser asked to say when it answers, and this window settled
+    /// then (`BrowserWatcher.missed`). Tests set their own.
+    var askBrowser: (() -> Void)?
     /// A refused open's window on its way back to the frame it had: a press
     /// meanwhile is held until it is there (the last press wins).
     private var restoring: CGRect?
@@ -302,6 +313,15 @@ final class SidebarInstance: ObservableObject {
         systemSlack = 0
         DragTrace.log("toggle: window \(window.number) hidden \(hidden) -> \(!hidden)")
         if hidden { slideIn() } else { slideOut() }
+    }
+
+    /// The shortcut pressed while the sidebar waits for its browser
+    /// (`awaitsBrowser`): nothing shows, so the press asks for it, and this
+    /// open is answered as any pressed one.
+    func openNow() {
+        refitWait = nil
+        systemSlack = 0
+        slideIn()
     }
 
     /// A slide in progress: where the sidebar's outer edge is, and the
@@ -725,6 +745,7 @@ final class SidebarInstance: ObservableObject {
             // 2026-12-11: respect it).
             holdFlag()
             AXWindow.send(call, to: window.handle)
+            if window.handle.missed { opening?.unanswered = true }
         }
         guard s.done else { steps = s; return }
         DragTrace.log("steps: window \(window.number) to \(s.target) done at \(onScreenFrame)\(s.capped ? ", capped" : "")\(s.interrupted ? ", interrupted" : "")\(s.stoppedShort ? ", stopped short" : "")")
@@ -846,7 +867,7 @@ final class SidebarInstance: ObservableObject {
             run.shownWindow = browser
             run.slide.show(at: clock(), reduceMotion: reducesMotion())
             slideRun = run
-            let o = Opening(frame: run.hiddenWindow, asked: browser, ends: cap)
+            let o = Opening(frame: run.hiddenWindow, asked: browser, ends: cap, pressed: true)
             opening = o
             return move(to: browser, keep: run.side, widest: run.hiddenWindow.width - least, deadline: o.ends,
                         glides: true) { [weak self] in
@@ -870,7 +891,8 @@ final class SidebarInstance: ObservableObject {
         width = chosenWidth
         let side = sidebar.side
         let browser = SidebarGeometry.opened(frame, width: CGFloat(width), side: side)
-        let o = Opening(frame: frame, asked: browser, ends: cap)
+        awaitsBrowser = false
+        let o = Opening(frame: frame, asked: browser, ends: cap, pressed: slide)
         opening = o
         paired = true
         // A panel on screen already (a new width's open, a re-fit): masked to where the browser really is
@@ -958,7 +980,10 @@ final class SidebarInstance: ObservableObject {
         let side = sidebar.side
         let real = onScreenFrame
         // Past the cap: a browser slower than that, or one that never took the size.
-        if lastCapped { return refuse(o, real: real, .noSize) }
+        if lastCapped {
+            if !o.pressed, o.unanswered, let ask = asksBrowser { return postpone(o, ask) }
+            return refuse(o, real: real, .noSize)
+        }
         // Took part and stopped: as far as it goes. (Not moved at all and taken as stopped, `stops` already says so.)
         if real.width > o.asked.width + 2, abs(real.width - o.frame.width) >= 2 {
             stops = real.width
@@ -1011,6 +1036,34 @@ final class SidebarInstance: ObservableObject {
             self.resend(o.frame, watching: !self.lastCapped) { [weak self] in self?.restored(o.frame) }
         }
         if lastCapped || SidebarGeometry.same(real, o.frame) { back() } else { move(to: o.frame, keep: nil, retreats: false, deadline: cap, then: back) }
+        layout()
+    }
+
+    /// What has the browser say when it answers; nil when nothing can.
+    private var asksBrowser: (() -> Void)? {
+        if let askBrowser { return askBrowser }
+        guard let watcher = window.watcher, watcher.isWatching else { return nil }
+        return { [weak watcher] in watcher?.missed() }
+    }
+
+    /// An open nobody pressed for (a window just followed, or back from full
+    /// screen) that the browser didn't answer within the cap: it is not kept
+    /// closed for that window, as a refused one is, and no note says it
+    /// can't open. The window gets its frame back, and the sidebar opens once
+    /// the browser answers (issue 202: a browser busy launching was refused
+    /// once and never got its sidebar).
+    private func postpone(_ o: Opening, _ ask: @escaping () -> Void) {
+        DragTrace.log("open: window \(window.number) not answered within \(WindowSteps.cap) s: waits for its browser")
+        opening = nil
+        awaitsBrowser = true
+        closePanelNow()
+        unpair()
+        restoring = o.frame
+        resend(o.frame, watching: false) { [weak self] in
+            self?.restoring = nil
+            self?.layout()
+            ask()
+        }
         layout()
     }
 
@@ -1107,6 +1160,8 @@ final class SidebarInstance: ObservableObject {
         // Hidden while the window was in native full screen: given its space back now it has left it.
         if hidden, paired, !t.fullScreen, !t.minimized, !t.appHidden { return giveBackAfterFullScreen(t) }
         guard !hidden, !t.fullScreen, !t.minimized, !t.appHidden else { return }
+        // Waiting for its browser: settled again once it answers.
+        if awaitsBrowser, !browserAnswers { return }
         guard paired else {
             // Open since before betterlink last started, and still where it was: narrowed already.
             if let e = sidebar.narrowedBefore(window, at: t.frame) {
@@ -1553,7 +1608,7 @@ final class SidebarInstance: ObservableObject {
         Self.provenWidths.saw(t.bundleId, width: t.frame.width)
         let p = placement(beside: t.frame)
         let decision = SidebarPresence.decide(window: window.number, panel: panel.flatMap { $0.isVisible ? UInt32(exactly: $0.windowNumber) : nil },
-                                              onScreen: onScreen, hidden: hidden || t.fullScreen || t.minimized || t.appHidden,
+                                              onScreen: onScreen, hidden: hidden || awaitsBrowser || t.fullScreen || t.minimized || t.appHidden,
                                               settled: settled)
         switch decision {
         case .away:
