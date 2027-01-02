@@ -19,21 +19,44 @@ import Glibc
 /// learned which profile or version it was talking to. Live on MAC-MINI-24,
 /// 2026-12-16: Dia's UTILITY profile showed as an unnamed profile with no
 /// Sidebar Profile while `betterlink tabs helpers`, connecting later, named it.
+///
+/// Each app has a writer of its own, so one that stops reading holds up no
+/// other and never the browser. It is let go once `limit` bytes wait for it;
+/// an app that is let go connects again and asks for the whole list
+/// (`SyncHub.rescan`).
 public final class HostFanout: @unchecked Sendable {
     public typealias Writer = @Sendable (Int32, Data) -> Bool
     public typealias Closer = @Sendable (Int32) -> Void
 
     private let hostHello: Data
     private let write: Writer
+    private let wake: Closer
     private let closeFd: Closer
+    private let limit: Int
     private let lock = NSLock()
-    private var clients: [Int32] = []
+    private var clients: [Client] = []
     private var hello: Data?
     private var closed = false
 
-    /// `write` and `close` are the system's unless given (tests pass their own).
-    public init(hostHello: Data, write: Writer? = nil, close: Closer? = nil) {
+    /// A connected app and what waits to be written to it.
+    private final class Client: @unchecked Sendable {
+        let fd: Int32
+        let writer: DispatchQueue
+        /// Bytes not written yet. Under the fan-out's lock.
+        var waiting = 0
+        /// Taken off the list: nothing more is written to it. Under the lock.
+        var gone = false
+        init(_ fd: Int32) { self.fd = fd; writer = DispatchQueue(label: "betterlink.tabs.app-\(fd)") }
+    }
+
+    /// `limit`: how many bytes may wait for one app; a snapshot of a few
+    /// hundred tabs with their icons is some 2 MB. `write`, `wake` (ends a
+    /// read or write under way) and `close` are the system's unless given
+    /// (tests pass their own).
+    public init(hostHello: Data, limit: Int = 32 << 20, write: Writer? = nil, wake: Closer? = nil, close: Closer? = nil) {
         self.hostHello = hostHello
+        self.limit = limit
+        self.wake = wake ?? { shutdown($0, Int32(SHUT_RDWR)) }
         self.write = write ?? { writeAllBytes($0, $1) }
         self.closeFd = close ?? { fd in
             #if canImport(Darwin)
@@ -56,7 +79,7 @@ public final class HostFanout: @unchecked Sendable {
         var greet = hostHello; greet.append(0x0A)
         if let hello { greet.append(hello); greet.append(0x0A) }
         guard write(client, greet) else { return false }
-        clients.append(client)
+        clients.append(Client(client))
         return true
     }
 
@@ -64,34 +87,46 @@ public final class HostFanout: @unchecked Sendable {
     /// for the apps that connect later in the same step.
     public func fromBrowser(_ line: Data, isHello: Bool) {
         var framed = line; framed.append(0x0A)
-        var gone: [Int32] = []
-        if isHello {
-            // Kept and sent under the lock: an app being greeted right now
-            // either has it in its greeting or is in this list, not neither.
-            lock.lock()
-            hello = line
-            for c in clients where !write(c, framed) { gone.append(c) }
-            lock.unlock()
-        } else {
-            for c in lock.withLock({ clients }) where !write(c, framed) { gone.append(c) }
+        // Kept and handed to the writers under the lock: an app being greeted
+        // right now either has it in its greeting or is in this list, not neither.
+        let behind = lock.withLock { () -> [Client] in
+            if isHello { hello = line }
+            for c in clients {
+                c.waiting += framed.count
+                if c.waiting <= limit { send(framed, to: c) }
+            }
+            return clients.filter { $0.waiting > limit }
         }
-        for c in gone { drop(c) }
+        for c in behind { drop(c.fd) }
+    }
+
+    /// Writes `data` to `c` after what already waits for it.
+    private func send(_ data: Data, to c: Client) {
+        c.writer.async { [self] in
+            guard !lock.withLock({ c.gone }) else { return }
+            let ok = write(c.fd, data)
+            lock.withLock { c.waiting -= data.count }
+            if !ok { drop(c.fd) }
+        }
     }
 
     public func drop(_ client: Int32) {
-        let had = lock.withLock { () -> Bool in
-            let had = clients.contains(client)
-            clients.removeAll { $0 == client }
-            return had
+        let had = lock.withLock { () -> Client? in
+            guard let i = clients.firstIndex(where: { $0.fd == client }) else { return nil }
+            clients[i].gone = true
+            return clients.remove(at: i)
         }
-        if had { closeFd(client) }
+        guard let had else { return }
+        wake(client)
+        // After a write under way: its number may be another's once closed.
+        had.writer.async { [closeFd] in closeFd(client) }
     }
 
     /// Stops taking apps; answers the ones connected, for the caller to wake.
     public func close() -> [Int32] {
         lock.withLock {
             closed = true
-            return clients
+            return clients.map(\.fd)
         }
     }
 

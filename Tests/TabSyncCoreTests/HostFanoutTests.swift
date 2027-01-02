@@ -10,6 +10,7 @@ import Testing
         let lock = NSLock()
         var sent: [Int32: Data] = [:]
         var held: Int32?
+        var closed: [Int32] = []
         let writing = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
 
@@ -27,6 +28,12 @@ import Testing
             return true
         }
 
+        /// The lines `fd` was sent, once there are `n` (each app has a writer of its own).
+        func lines(_ fd: Int32, _ n: Int) -> [String] {
+            for _ in 0..<500 where lines(fd).count < n { usleep(10_000) }
+            return lines(fd)
+        }
+
         func lines(_ fd: Int32) -> [String] {
             let d = lock.withLock { sent[fd] ?? Data() }
             return String(decoding: d, as: UTF8.self).split(separator: "\n").map(String.init)
@@ -38,7 +45,8 @@ import Testing
     static let event = Data(#"{"type":"event","kind":"tabUpdated","seq":1}"#.utf8)
 
     func fanout(_ p: Pipes) -> HostFanout {
-        HostFanout(hostHello: Self.host, write: { p.write($0, $1) }, close: { _ in })
+        HostFanout(hostHello: Self.host, limit: 1000, write: { p.write($0, $1) }, wake: { _ in },
+                   close: { fd in p.lock.withLock { p.closed.append(fd) } })
     }
 
     @Test func anAppThatConnectsAfterTheHelloGetsItInItsGreeting() {
@@ -55,7 +63,7 @@ import Testing
         #expect(f.add(5))
         f.fromBrowser(Self.hello, isHello: true)
         f.fromBrowser(Self.event, isHello: false)
-        #expect(p.lines(5).filter { $0.contains("\"hello\"") }.count == 1)
+        #expect(p.lines(5, 3).filter { $0.contains("\"hello\"") }.count == 1)
         #expect(p.lines(5).last?.contains("tabUpdated") == true)
     }
 
@@ -79,9 +87,47 @@ import Testing
         p.release.signal()
         #expect(greeted.wait(timeout: .now() + 5) == .success)
         #expect(sent.wait(timeout: .now() + 5) == .success)
-        let hellos = p.lines(5).filter { $0.contains("\"hello\"") }
+        let hellos = p.lines(5, 2).filter { $0.contains("\"hello\"") }
         #expect(hellos.count == 1, "\(p.lines(5))")
         #expect(f.lastHello == Self.hello)
+    }
+
+    /// An app that stops reading (stopped in a debugger, hung) held up every
+    /// message to the others, and in the end the browser's own.
+    @Test func anAppThatStopsReadingHoldsUpNoOther() {
+        let p = Pipes()
+        let f = fanout(p)
+        #expect(f.add(5))
+        #expect(f.add(6))
+        p.lock.withLock { p.held = 5 }
+        let sent = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            for _ in 0..<3 { f.fromBrowser(Self.event, isHello: false) }
+            sent.signal()
+        }
+        #expect(sent.wait(timeout: .now() + 5) == .success, "the browser's messages waited for it")
+        #expect(p.lines(6, 4).count == 4)
+        #expect(p.lines(5).count == 1)
+        // It reads again: it gets everything, in order.
+        p.release.signal()
+        #expect(p.lines(5, 4) == p.lines(6))
+    }
+
+    /// What waits for it is kept only so far: past that it is let go, and
+    /// takes the whole list again when it connects again.
+    @Test func anAppTooFarBehindIsLetGo() {
+        let p = Pipes()
+        let f = fanout(p)
+        #expect(f.add(5))
+        #expect(f.add(6))
+        p.lock.withLock { p.held = 5 }
+        for _ in 0..<40 { f.fromBrowser(Self.event, isHello: false); usleep(1000) }
+        #expect(p.lines(6, 41).count == 41)
+        #expect(p.lock.withLock { p.closed } == [], "never closed while it is written to")
+        p.release.signal()
+        for _ in 0..<500 where p.lock.withLock({ p.closed.isEmpty }) { usleep(10_000) }
+        #expect(p.lock.withLock { p.closed } == [5])
+        #expect(p.lines(5).count <= 2, "nothing more goes to it")
     }
 
     @Test func aClosedHostTakesNoApps() {

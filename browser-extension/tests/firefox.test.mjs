@@ -77,7 +77,8 @@ test("the background page greets the host at once, with its version and a stable
   globalThis.browser = browser;
   try {
     await import(join(root, "browser-extension/firefox/firefox-background.js") + "?greet");
-    assert.equal(sent[0]?.type, "hello");
+    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(sent.map((m) => m.type), ["hello"], "and reads no window before the host answers");
     assert.equal(sent[0].extension, firefox.version);
     assert.equal(sent[0].instance, "betterlink-instance-4d6f0c1e-1111-4222-8333-944455556666");
   } finally {

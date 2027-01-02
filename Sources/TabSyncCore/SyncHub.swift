@@ -75,6 +75,10 @@ public final class SyncHub: @unchecked Sendable {
     private let q = DispatchQueue(label: "betterlink.tabs.hub")
     private var sessions: [String: BrowserSession] = [:]
     private var connections: [String: Int32] = [:]
+    /// Which connection each path has now: a reader that ends late never ends
+    /// the one made after its own.
+    private var turns: [String: Int] = [:]
+    private var turn = 0
     private var pending: [String: Double] = [:]
     private var watcher: DirectoryWatcher?
     private let onChange: Listener
@@ -88,6 +92,10 @@ public final class SyncHub: @unchecked Sendable {
     /// Title changes taken in since then and not read yet, by connection, in
     /// the order they came, each with when it came.
     private var held: [String: [(line: Data, at: Double)]] = [:]
+    /// The connections that sent a message this app can't read and were asked
+    /// for a snapshot because of it: once, until one arrives, so a snapshot
+    /// that can't be read either isn't asked for over and over.
+    private var unread: Set<String> = []
 
     /// `holdingContent`: for the app, which draws what tabs show at most once
     /// per `PublishPacer.interval` and takes the newest lists then
@@ -193,6 +201,9 @@ public final class SyncHub: @unchecked Sendable {
             return
         }
         connections[path] = fd
+        turn += 1
+        let mine = turn
+        turns[path] = mine
         sessions[path] = BrowserSession(socketPath: path)
         publish()
         Thread.detachNewThread { [weak self] in
@@ -209,12 +220,20 @@ public final class SyncHub: @unchecked Sendable {
                 hub.q.sync { hub.handle(lines, from: path, receivedAt: received) }
             }
             guard let hub = self else { return }
-            hub.q.async { hub.disconnect(path) }
+            hub.q.async {
+                guard hub.turns[path] == mine else { return }
+                hub.disconnect(path)
+                // Its socket is still there when the helper only let this app
+                // go (it fell too far behind): connect again.
+                hub.rescan()
+            }
         }
     }
 
     private func disconnect(_ path: String) {
         held[path] = nil
+        unread.remove(path)
+        turns[path] = nil
         if let fd = connections.removeValue(forKey: path) { close(fd) }
         if sessions.removeValue(forKey: path) != nil { publish() }
     }
@@ -243,7 +262,7 @@ public final class SyncHub: @unchecked Sendable {
         }
         for line in rest {
             count(decodes: 1)
-            guard let m = try? dec.decode(Inbound.self, from: line) else { continue }
+            guard let m = try? dec.decode(Inbound.self, from: line) else { cantRead(from: path); continue }
             // A page picture for the tab switcher (0.8): only the listener
             // wants it, and the lists didn't change, so nothing is published.
             if m.type == "preview" { onLine?(path, m); continue }
@@ -277,17 +296,24 @@ public final class SyncHub: @unchecked Sendable {
         case "stalled":
             s.note(m)
         default:
-            if s.store.apply(m) == .needsSnapshot, let fd = connections[path],
-               var data = try? JSONEncoder().encode(Command.snapshot()) {
-                data.append(0x0A)
-                _ = writeAllBytes(fd, data)
-            }
-            if m.type == "snapshot" { s.stall = nil }
+            if s.store.apply(m) == .needsSnapshot { askForSnapshot(path) }
+            if m.type == "snapshot" { s.stall = nil; unread.remove(path) }
             if m.type == "event", let t = m.t {
                 s.lastEventLatencyMs = receivedAt - t
                 s.lastEventKind = m.kind
             }
         }
+    }
+
+    private func askForSnapshot(_ path: String) {
+        guard let fd = connections[path], var data = try? JSONEncoder().encode(Command.snapshot()) else { return }
+        data.append(0x0A)
+        _ = writeAllBytes(fd, data)
+    }
+
+    /// A message was lost, and the lists may be missing what it said.
+    private func cantRead(from path: String) {
+        if unread.insert(path).inserted { askForSnapshot(path) }
     }
 
     /// Reads kept title changes. Each replaces its tab whole but for an icon
@@ -324,7 +350,7 @@ public final class SyncHub: @unchecked Sendable {
         var moved = false
         for k in kept {
             count(decodes: 1)
-            guard let m = try? dec.decode(Inbound.self, from: k.line) else { continue }
+            guard let m = try? dec.decode(Inbound.self, from: k.line) else { cantRead(from: path); continue }
             onLine?(path, m)
             if Self.movesAddress(m, in: s.store) { moved = true }
             take(m, into: &s, from: path, receivedAt: k.at)

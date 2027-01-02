@@ -48,6 +48,7 @@ describe('the command line', () => {
       expect(r.json.message).toContain(`has no place for "${args.at(-1)}", so nothing was done`)
     }
     expect(run(echo, 'tabs', 'close', '12', '34').json.message).toContain('separate several with commas')
+    expect(run(echo, 'rules', 'remove', 'A', 'B').json.message).toContain('has no place for "B", so nothing was done')
   }, 30000)
 
   test('words that belong to an option or the command pass through', () => {
@@ -55,6 +56,25 @@ describe('the command line', () => {
     expect(run(echo, 'rules', 'add', '--kind', 'contains', '--pattern', 'false', '--profile', 'Work').json.input).toEqual({ kind: 'contains', pattern: 'false', profile: 'Work' })
     expect(run(echo, 'rules', 'list', '--all', '--token-limit', '500').json.input).toEqual({ all: true })
     expect(run(echo, 'bar', 'search', 'two words').json.input.query).toBe('two words')
+  }, 30000)
+
+  test('a wrong or missing value is named in words, without the checker\'s own dump', () => {
+    const add = run(echo, 'rules', 'add', '--kind', 'foo').json
+    expect(add.code).toBe('VALIDATION_ERROR')
+    expect(add.message).toBe('--kind must be domain, startsWith or contains, not "foo"; --pattern is missing; --profile is missing')
+    expect(add.fieldErrors.map((f: { path: string; missing: boolean }) => [f.path, f.missing])).toEqual([['kind', false], ['pattern', true], ['profile', true]])
+    expect(run(echo, 'tabs', 'activate', '--tab', 'x').json.message).toBe('--tab must be a number')
+    expect(run(echo, 'tabs', 'activate', '--tab', '1.5').json.message).toBe('--tab must be a whole number')
+    expect(run(echo, 'tabs', 'open').json.message).toBe('<url> is missing')
+  }, 30000)
+
+  test('config check fails when config.ts has errors, and still lists them', () => {
+    const answer = (data: string) => standIn('check', `printf '{"version":1,"ok":true,"data":${data}}'`)
+    const bad = run(answer('{"status":"errors","errors":["line 3"]}'), 'config', 'check')
+    expect(bad.code).toBe(1)
+    expect(bad.json).toEqual({ status: 'errors', errors: ['line 3'] })
+    expect(run(answer('{"status":"ok","errors":[]}'), 'config', 'check').code).toBe(0)
+    expect(run(answer('{"status":"absent","errors":[]}'), 'config', 'check').code).toBe(0)
   }, 30000)
 
   test('a long answer arrives whole', () => {

@@ -78,6 +78,7 @@ export function safariApi(api, placeholderUrl) {
 // `instance` resolves to this copy's id; `hello()` is the hello to send.
 export function createLink({ sendNative, instance, hello, reconnectOptions }) {
   let up = false; // a hello went out on this connection and nothing failed since
+  let greeted = false; // the app answered that hello
   let generation = 0;
   let inFlight = false;
   let queue = [];
@@ -104,6 +105,11 @@ export function createLink({ sendNative, instance, hello, reconnectOptions }) {
     if (g === generation) {
       if (ok) {
         reconnect.succeeded();
+        // The whole picture, once the app is known to be there to take it.
+        if (!greeted) {
+          greeted = true;
+          if (bridge) bridge.snapshot().catch(() => {});
+        }
       } else {
         up = false;
         queue = [];
@@ -151,15 +157,16 @@ export function createLink({ sendNative, instance, hello, reconnectOptions }) {
     pump();
   }
 
-  // A new connection: hello, then the whole picture. What was waiting from
-  // the one before is dropped; the snapshot covers it.
+  // A new connection: hello, then, once the app answers it, the whole
+  // picture. What was waiting from the one before is dropped; the snapshot
+  // covers it.
   function connect() {
     generation++;
     up = true;
+    greeted = false;
     pictures.clear();
     queue = [hello()];
     pump();
-    if (bridge) bridge.snapshot().catch(() => {});
   }
 
   // A message from the app through the native port.

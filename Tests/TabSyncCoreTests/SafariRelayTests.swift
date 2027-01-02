@@ -146,13 +146,13 @@ struct SafariRelayTests {
         let fd = connectUnix(try #require(r.hostSocketPath("betterlink-instance-bbb")))
         defer { close(fd) }
         _ = lines(fd, 1)
-        _ = c.wait(for: 1) // the snapshot asked on connect
+        _ = c.wait(for: 2) // a's ping as b came, and the snapshot asked on connect
         var out = Data(#"{"type":"cmd","id":"x1","op":"close","tabId":7,"t":1}"#.utf8); out.append(0x0A)
         out.append(Data(#"{"type":"ack","id":"nope"}"#.utf8)); out.append(0x0A) // not a command: dropped
         out.append(Data("not json\n".utf8))
         out.append(Data(#"{"type":"cmd","id":"x2","op":"activate","tabId":8,"t":2}"#.utf8)); out.append(0x0A)
         #expect(write(fd, [UInt8](out), out.count) == out.count)
-        let got = c.wait(for: 3)
+        let got = c.wait(for: 4).filter { $0.1["op"] as? String != "ping" }
         #expect(got.count == 3)
         #expect(got.dropFirst().map(\.0) == ["betterlink-instance-bbb", "betterlink-instance-bbb"])
         #expect(got.dropFirst().map { $0.1["id"] as? String } == ["x1", "x2"])
@@ -174,6 +174,36 @@ struct SafariRelayTests {
         // The copy's next message opens a socket again.
         _ = r.receive(request("betterlink-instance-aaa", []))
         #expect(r.hostSocketPath("betterlink-instance-aaa") != nil)
+    }
+
+    /// A copy Safari stopped running (its add-on set up again under a new id)
+    /// stayed connected beside the live one until Safari quit: eleven on
+    /// MAC-MINI-16. Each new copy asks the others whether they are there.
+    @Test func aCopyThatIsGoneIsLetGoWhenANewOneComes() throws {
+        let p = Place(), c = Commands()
+        let r = SafariRelay(groupSocketPath: p.group, hostDirectory: p.hosts, silence: 0.5, safariPid: { 4242 }, onCommand: { c.add($0, $1) })
+        defer { r.stop() }
+        let hello: [String: Any] = ["type": "hello", "extension": "0.9.1", "instance": "betterlink-instance-old"]
+        _ = r.receive(request("betterlink-instance-old", [hello]))
+        _ = r.receive(request("betterlink-instance-two", [["type": "hello", "instance": "betterlink-instance-two"]]))
+        #expect(c.wait(for: 1).first?.0 == "betterlink-instance-old")
+        _ = r.receive(request("betterlink-instance-old", [["type": "ack", "ok": true]]))
+        usleep(800_000)
+        #expect(r.instances == ["betterlink-instance-old", "betterlink-instance-two"], "both answer")
+
+        _ = r.receive(request("betterlink-instance-new", [["type": "hello", "instance": "betterlink-instance-new"]]))
+        let asked = c.wait(for: 3).dropFirst()
+        #expect(Set(asked.map(\.0)) == ["betterlink-instance-old", "betterlink-instance-two"])
+        #expect(asked.allSatisfy { $0.1["op"] as? String == "ping" && $0.1["type"] as? String == "cmd" })
+        _ = r.receive(request("betterlink-instance-two", [["type": "ack", "ok": true]]))
+        for _ in 0..<300 where r.instances.count > 2 { usleep(10_000) }
+        #expect(r.instances == ["betterlink-instance-new", "betterlink-instance-two"])
+
+        // It was only slow: its next message brings it back, known as before.
+        _ = r.receive(request("betterlink-instance-old", [["type": "event", "kind": "tabActivated", "seq": 9]]))
+        let fd = connectUnix(try #require(r.hostSocketPath("betterlink-instance-old")))
+        defer { close(fd) }
+        #expect(lines(fd, 2).last?["extension"] as? String == "0.9.1")
     }
 
     @Test func aRequestItCantReadIsRefused() {
