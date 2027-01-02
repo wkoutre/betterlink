@@ -8,7 +8,7 @@ struct RoutedTabTests {
     let mail = SavedLink(title: "Mail", url: "https://mail.example/")
 
     func pick(_ link: String, _ windows: [W], saved: [SavedLink] = [], holds: LinkHolds = LinkHolds()) -> Int? {
-        RoutedTab.pick(link: link, windows: windows, savedLinks: saved, holds: holds)
+        RoutedTab.find(link: link, windows: windows, savedLinks: saved, holds: holds)?.tab
     }
 
     @Test func noTabAtThePageOpensAsUsual() {

@@ -194,7 +194,7 @@ final class AppModel: ObservableObject {
         if AskWhere.asks(held: modifiers, keys: askWhereKeys) {
             // Where it would have gone without the keys is the first choice.
             let routed = router.decide(raw, opener: opener)
-            if case .open(let profile, let argument) = routed.action, ["http://", "https://"].contains(where: argument.lowercased().hasPrefix) {
+            if case .open(let profile, let argument) = routed.action, AskWhere.offers(routed) {
                 ask(raw, opener, modifiers, routed: routed, profile: profile, argument: argument)
                 return
             }
@@ -271,7 +271,9 @@ final class AppModel: ObservableObject {
     }
 
     /// What would happen to a link, without opening it (the link tester).
-    func preview(_ raw: String, modifiers: ModifierKeys = []) -> Decision { router.decide(raw, opener: nil, modifiers: modifiers) }
+    func preview(_ raw: String, modifiers: ModifierKeys = []) -> Decision {
+        AskWhere.decide(raw, held: modifiers, keys: askWhereKeys, router: router).decision
+    }
 
     /// - Parameter ifSwitchFails: for a Dia link, the plan that opens it in
     ///   the fallback profile when Dia can't show the link's space
@@ -425,6 +427,7 @@ final class AppModel: ObservableObject {
 
     private func apply(_ c: RuleStore.Contents) {
         lastContents = c
+        LastFallback.remember(c.fallback, in: MenuBarIcon.defaults())
         applyingFromDisk = true
         defer { applyingFromDisk = false }
         rules = c.rules
@@ -432,6 +435,12 @@ final class AppModel: ObservableObject {
         fallback = Agent.effectiveFallback(c.fallback, installed: browsers)
         showLog = c.showLog ?? false
         setCatalog(ProfileCatalog(profiles: c.profiles ?? []))
+    }
+
+    /// The fallback rules.json names, or named when it last loaded.
+    private var storedFallback: ProfileRef? {
+        if let lastContents { return lastContents.fallback }
+        return LastFallback.remembered(in: MenuBarIcon.defaults())
     }
 
     /// Reads rules.json again. Called at launch and whenever its folder
@@ -453,15 +462,13 @@ final class AppModel: ObservableObject {
         } catch {
             rules = []
             modifierRules = []
-            // No stored fallback while the file is broken, so a browser
-            // change re-picks this Mac's default rather than the old value.
             lastContents = nil
-            // rules.json holds the chosen fallback; without it, use the
-            // default for this Mac so links still open somewhere real.
+            // rules.json holds the chosen fallback; without it, use the one
+            // it named when it last loaded, so links open where they did.
             applyingFromDisk = true
-            fallback = Agent.effectiveFallback(nil, installed: browsers)
+            fallback = Agent.effectiveFallback(storedFallback, installed: browsers)
             applyingFromDisk = false
-            rulesError = "\(error). Fix or delete \(store.file.path); until then every link opens in the fallback profile and changes can't be saved."
+            rulesError = "\(error)\nUntil then every link opens in the fallback profile and changes can't be saved."
         }
     }
 
@@ -493,7 +500,8 @@ final class AppModel: ObservableObject {
     func saveProfiles(_ new: [BrowserProfile], from base: [BrowserProfile]) {
         let real = new.filter { !$0.directory.isEmpty }
         save(note: "Profiles saved.") {
-            $0.profiles = ListMerge.merge(base: base.filter { !$0.directory.isEmpty }, mine: real, theirs: $0.profiles ?? [])
+            let base = base.filter { !$0.directory.isEmpty }
+            $0.profiles = ListMerge.merge(base: base, mine: BrowserProfile.markingEdits(real, since: base), theirs: $0.profiles ?? [])
         }
     }
 
@@ -522,7 +530,7 @@ final class AppModel: ObservableObject {
             browsers = installed
             setCatalog(ProfileCatalog(profiles: catalog.profiles))
             applyingFromDisk = true
-            fallback = Agent.effectiveFallback(lastContents?.fallback, installed: browsers)
+            fallback = Agent.effectiveFallback(storedFallback, installed: browsers)
             applyingFromDisk = false
         }
         var merged = catalog.profiles.filter { !$0.directory.isEmpty }
@@ -544,9 +552,8 @@ final class AppModel: ObservableObject {
                 let live = ProfileCatalog.load(browsers: [b]).profiles
                 guard !live.isEmpty else { continue }   // unreadable: keep the saved ones, try again next time
                 seen[file.path] = date
-                // A Firefox family may share one profiles.ini; keep each browser's own entries.
-                let others = merged.filter { $0.browser != b.bundleId }
-                let next = others + live
+                // Names and colors chosen in betterlink stay.
+                let next = BrowserProfile.refresh(merged, with: live).profiles
                 refreshed[b.bundleId] = live
                 if Set(next) != Set(merged) { merged = next; changed = true }
             }
@@ -555,12 +562,20 @@ final class AppModel: ObservableObject {
             // Only remember a file's version once it is saved, so a refused
             // save (rules.json doesn't load) is retried on the next check.
             guard rulesError == nil else { return }
+            // Profiles the browser no longer lists that links were sent to. They
+            // go: a browser asked to open a deleted profile makes an empty one.
+            var gone: [BrowserProfile] = []
             save(note: "Profiles updated from the browsers.") { contents in
-                var list = contents.profiles ?? []
-                for (bundleId, live) in refreshed { list = list.filter { $0.browser != bundleId } + live }
-                contents.profiles = list
+                for live in refreshed.values {
+                    let r = BrowserProfile.refresh(contents.profiles ?? [], with: live)
+                    contents.profiles = r.profiles
+                    gone += r.dropped.filter { contents.uses($0.ref) }
+                }
             }
             guard rulesError == nil else { return }
+            for p in gone {
+                note("\(browserName(p.browser)) no longer has the profile \(p.name), so the rules for it are passed over. Choose another profile for them.")
+            }
         }
         profileFileDates.merge(seen) { $1 }
     }
@@ -701,7 +716,7 @@ final class AppModel: ObservableObject {
         }
         SyncController.shared.localChanged()
         configSeen = FileSignature.of(paths.configFile)
-        let step = ConfigLoadStep.next(configExists: FileManager.default.fileExists(atPath: paths.configFile.path),
+        let step = ConfigLoadStep.next(configExists: SettingsFile.isThere(paths.configFile),
                                        compilerReady: compiler != nil, compilerStarting: compilerStarting,
                                        compilerFailed: compilerFailed)
         switch step {
@@ -788,7 +803,7 @@ final class AppModel: ObservableObject {
     /// Opens config.ts in the user's editor, creating the starter file first.
     func editConfig() {
         let fm = FileManager.default
-        if !fm.fileExists(atPath: paths.configFile.path) {
+        if !SettingsFile.isThere(paths.configFile) {
             try? ConfigLoader.writeEditorSupport(paths: paths, catalog: catalog)
             fm.createFile(atPath: paths.configFile.path, contents: Data(ConfigLoader.starterConfig.utf8),
                           attributes: [.posixPermissions: 0o600])
@@ -900,7 +915,7 @@ final class AppModel: ObservableObject {
         - Run `betterlink --llms` to see every command, and add `--help` to any command for its options.
         - Start with `betterlink status`, `betterlink profiles list` and `betterlink rules list` to see my setup.
         - Ask me which sites should open in which browser and profile. Then add rules with `betterlink rules add` and check each one with `betterlink test <link>`.
-        - To open a link in a profile by holding keys while clicking it (such as ⌃⌘ for Work), use `betterlink keys add` and check with `betterlink test <link> --keys control,command`.
+        - To open a link in a profile by holding keys while clicking it (such as ⌥⌘ for Work), use `betterlink keys add` and check with `betterlink test <link> --keys option,command`.
         - For anything Link Rules can't express, write TypeScript in config.ts (`betterlink config path`) and run `betterlink config check` after every edit.
         - Changes show up in betterlink right away. Don't change my default browser or Open at login unless I ask.
         """

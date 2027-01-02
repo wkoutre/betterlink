@@ -305,4 +305,20 @@ struct SidebarThemeTests {
         #expect(call(["opacity": true], in: f).error?.contains("0 to 100") == true)
         #expect(call(["reset": true, "blur": false], in: f).error?.contains("reset alone") == true)
     }
+
+    /// A new color, or the blur going, can need more opacity than the old one did.
+    @Test func aChangeThatNeedsMoreOpacityRaisesIt() throws {
+        let f = try folder()
+        #expect(call(["profile": "Primary", "color": "#1565C0", "opacity": 0], in: f).ok)
+        func look() throws -> SidebarTheme { try SidebarStore(folder: f).load().profiles[0].look }
+        for input: [String: Any] in [["color": "#808080"], ["color": "#FFFF00"], ["blur": false], ["color": "#1565C0"], ["blur": true]] {
+            let was = try look().opacity
+            let r = call(input.merging(["profile": "Primary"]) { a, _ in a }, in: f)
+            #expect(r.ok)
+            let t = try look()
+            guard case .custom(let c) = t.color else { Issue.record("no color"); return }
+            #expect(t.opacity >= SidebarPalette.lowestOpacity(profileColor: c, blurred: t.blur), "\(input)")
+            #expect(((r.data as? [String: Any])?["note"] != nil) == (t.opacity > was), "\(input)")
+        }
+    }
 }

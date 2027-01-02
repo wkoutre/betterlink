@@ -126,6 +126,8 @@ struct UsageStatsTests {
         #expect(r.httpMethod == "POST")
         #expect(r.httpShouldHandleCookies == false)
         #expect(r.value(forHTTPHeaderField: "Content-Type") == "application/json; charset=utf-8")
+        #expect(r.value(forHTTPHeaderField: "User-Agent") == "betterlink")
+        #expect(r.value(forHTTPHeaderField: "Accept-Language") == "en")
     }
 
     @Test func copiesOutsideApplicationsAreTests() {

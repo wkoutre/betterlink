@@ -24,6 +24,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { teardown } from "./harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const BIN = process.env.BETTERLINK_TABS_BIN || join(root, ".build/debug");
@@ -83,7 +84,8 @@ function startApp(dir) {
 
 test("the real extension in a real Chromium: both directions through the real host", { skip: missing, timeout: 120000 }, async (t) => {
   const work = mkdtempSync(join(tmpdir(), "bl-browser-"));
-  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const later = teardown(t);
+  later(() => rmSync(work, { recursive: true, force: true }));
   const sockets = join(work, "sockets");
   const profile = join(work, "profile");
   mkdirSync(sockets);
@@ -98,9 +100,9 @@ test("the real extension in a real Chromium: both directions through the real ho
   }));
 
   const { server, url } = await pages();
-  t.after(() => server.close());
+  later(() => server.close());
   const { app, until, cmd } = startApp(sockets);
-  t.after(() => app.kill());
+  later(() => app.kill());
 
   const context = await chromium.launchPersistentContext(profile, {
     channel: "chromium", // the new headless mode, which runs extensions
@@ -108,11 +110,13 @@ test("the real extension in a real Chromium: both directions through the real ho
     args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
     env: { ...process.env, BETTERLINK_TABS_SOCKET_DIR: sockets, BETTERLINK_TABS_BROWSER_NAME: "Chromium (test)" },
   });
-  t.after(() => context.close());
+  later(() => context.close());
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
   // The browser's own word, from inside the extension.
   const browserTabs = () => worker.evaluate(async () =>
-    (await chrome.tabs.query({})).map((t) => ({ id: t.id, url: t.url, muted: t.mutedInfo.muted, groupId: t.groupId })));
+    // A page still on its way is in pendingUrl, and the app is told that
+    // address (bridge.js): read the same one, or a slow load looks missing.
+    (await chrome.tabs.query({})).map((t) => ({ id: t.id, url: t.url || t.pendingUrl, muted: t.mutedInfo.muted, groupId: t.groupId })));
   const version = JSON.parse(readFileSync(join(EXTENSION, "manifest.json"), "utf8")).version;
 
   const session = (s) => s.sessions[0];

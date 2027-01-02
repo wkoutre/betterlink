@@ -159,9 +159,9 @@
           "id": "modifier-keys",
           "revision": 1,
           "title": "Hold keys to pick a profile for one click",
-          "body": "Hold a combination such as ⌃⌘ while you click a link, and it opens in the profile you gave those keys, whatever the rules say. Keep holding until the browser comes forward.",
+          "body": "Hold a combination such as ⌥⌘ while you click a link, and it opens in the profile you gave those keys, whatever the rules say. Keep holding until the browser comes forward.",
           "control": "editKeys",
-          "cli": "betterlink keys add --keys control,command --profile Work",
+          "cli": "betterlink keys add --keys option,command --profile Work",
           "covers": {
             "commands": ["keys"],
             "settings": ["KeysEditor.rule.target"]
@@ -604,7 +604,7 @@
           "id": "sidebar-new-first",
           "revision": 1,
           "title": "New tabs at the top",
-          "body": "Turn this on and a tab you open as a new tab, with Command T, the browser's plus button or the sidebar's New Tab row, goes to the top of the list under the pinned tabs, in the browser's own tab order too. A tab a link opens stays beside its page.",
+          "body": "Turn this on and a tab you open as a new tab, with Command T, the browser's plus button or the sidebar's New Tab row, goes to the top of the list under the pinned tabs, in the browser's own tab order too. A tab a link opens stays beside its page. Zen places its own new tabs.",
           "control": "newTabsFirst",
           "cli": "betterlink sidebar settings set --newTabsFirst on",
           "covers": {

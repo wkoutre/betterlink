@@ -97,7 +97,8 @@ enum AgentCommand {
         }
         let response = Agent.run(command, input: input, env: AgentEnvironment(folder: folder, installed: installed, compiler: compiler,
                                                                             symbolExists: { SymbolCheck.exists($0) },
-                                                                            defaultApps: DefaultAppsMac()))
+                                                                            defaultApps: DefaultAppsMac(),
+                                                                            askWhereKeys: AskWhere.keys(in: MenuBarIcon.defaults())))
         let out = response.json()
         if changes(command) && response.ok { notifyApp() }
         return emit(out)
@@ -138,6 +139,13 @@ enum AgentCommand {
         ]
         if let blocker { out["why"] = blocker.explanation }
         return out
+    }
+
+    /// Writes what was just set, for the running app to read as soon as it is
+    /// notified: nil when it is saved, else the answer that says it isn't.
+    private static func unsaved(_ d: UserDefaults, _ stored: @autoclosure () -> Bool) -> Data? {
+        if d.synchronize(), stored() { return nil }
+        return AgentResponseJSON.failure("Not saved: macOS didn't write betterlink's preferences. Check that the disk has room and that ~/Library/Preferences can be written, then run the command again.")
     }
 
     private static func runAppCommand(_ command: String, _ input: [String: Any], folder: SettingsFolder) -> Data {
@@ -189,10 +197,10 @@ enum AgentCommand {
             }
             let d = MenuBarIcon.defaults()
             MenuBarIcon.setShown(n.boolValue, in: d)
-            d.synchronize()  // the running app reads it as soon as it is notified
+            if let failure = unsaved(d, MenuBarIcon.isShown(in: d) == n.boolValue) { return failure }
             return AgentResponseJSON.success([
                 "shown": n.boolValue,
-                "note": "This Mac only. With the icon hidden, open betterlink from Spotlight or Finder to see its window.",
+                "note": n.boolValue ? "This Mac only." : "This Mac only. With the icon hidden, open betterlink from Spotlight or Finder to see its window.",
             ])
         case "updates.get":
             let d = UpdateChecks.defaults()
@@ -213,12 +221,13 @@ enum AgentCommand {
                 return AgentResponseJSON.failure("Give automatic and install as true or false.")
             }
             if automatic == nil && install == nil {
-                return AgentResponseJSON.failure("Give automatic (true or false), install (true or false), or both.")
+                return AgentResponseJSON.failure("Nothing to change: give automatic (on or off), install (on or off), or both.")
             }
             let d = UpdateChecks.defaults()
             if let automatic { UpdateChecks.setAutomatic(automatic, in: d) }
             if let install { UpdateChecks.setInstallsAutomatically(install, in: d) }
-            d.synchronize()
+            if let failure = unsaved(d, automatic.map { UpdateChecks.isAutomatic(in: d) == $0 } ?? true
+                                     && install.map { UpdateChecks.installsAutomatically(in: d) == $0 } ?? true) { return failure }
             return AgentResponseJSON.success([
                 "automatic": UpdateChecks.isAutomatic(in: d),
                 "install": UpdateChecks.installsAutomatically(in: d),
@@ -231,9 +240,10 @@ enum AgentCommand {
             }
             let d = UsageStats.defaults()
             UsageStats.setEnabled(n.boolValue, in: d)
-            d.synchronize()  // the running app reads it as soon as it is notified
+            if let failure = unsaved(d, UsageStats.isEnabled(in: d) == n.boolValue) { return failure }
             var out = analyticsState(d)
-            out["note"] = n.boolValue ? "This Mac only. One anonymous note a day; docs/analytics.md lists every field."
+            out["note"] = n.boolValue ? (out["why"] == nil ? "This Mac only. One anonymous note a day; docs/analytics.md lists every field."
+                                                           : "This Mac only. Nothing is sent for now; \"why\" says what stops it.")
                                       : "This Mac only. Nothing more is sent, and this Mac's random id is forgotten."
             return AgentResponseJSON.success(out)
         case "toast.get":
@@ -242,7 +252,7 @@ enum AgentCommand {
         case "toast.set":
             let shown = input["shown"]
             let position = input["position"]
-            if shown == nil && position == nil { return AgentResponseJSON.failure("Give shown (true or false), position (top or bottom), or both.") }
+            if shown == nil && position == nil { return AgentResponseJSON.failure("Nothing to change: give shown (on or off), position (top or bottom), or both.") }
             var newShown: Bool?
             if let shown {
                 guard let n = shown as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else {
@@ -260,20 +270,25 @@ enum AgentCommand {
             let d = MenuBarIcon.defaults()
             if let newShown { LinkToast.setShown(newShown, in: d) }
             if let newPosition { LinkToast.setPosition(newPosition, in: d) }
-            d.synchronize()
+            if let failure = unsaved(d, LinkToast.isShown(in: d) == (newShown ?? LinkToast.isShown(in: d))
+                                     && LinkToast.position(in: d) == (newPosition ?? LinkToast.position(in: d))) { return failure }
             return AgentResponseJSON.success(["shown": LinkToast.isShown(in: d), "position": LinkToast.position(in: d).rawValue,
                                               "note": "This Mac only."])
         case "ask.get":
             return AgentResponseJSON.success(askWhere(AskWhere.keys(in: MenuBarIcon.defaults())))
         case "ask.set":
-            guard let names = input["keys"] as? [String], let keys = ModifierKeys(names: names) else {
-                return AgentResponseJSON.failure("Give keys: a list of control, option, shift and command (two or more), or [] to turn it off.")
+            guard let value = input["keys"], let keys = ModifierKeys(parsing: value) else {
+                return AgentResponseJSON.failure("Give keys: a list of control, option, shift and command (two or more), or off to turn it off.")
             }
-            let mods = (try? RuleStore(folder: SettingsFolder.resolve()).load().modifierRules ?? []) ?? []
+            let mods: [ModifierRule]
+            // Unread, modifier keys these clash with would go unseen.
+            do { mods = try RuleStore(folder: folder).load().modifierRules ?? [] } catch {
+                return AgentResponseJSON.failure("Not changed: \(error)")
+            }
             if let problem = AskWhere.problem(keys, modifierRules: mods) { return AgentResponseJSON.failure(problem) }
             let d = MenuBarIcon.defaults()
             AskWhere.setKeys(keys, in: d)
-            d.synchronize()  // the running app reads it as soon as it is notified
+            if let failure = unsaved(d, AskWhere.keys(in: d) == keys) { return failure }
             var out = askWhere(keys)
             out["note"] = "This Mac only."
             return AgentResponseJSON.success(out)
@@ -287,7 +302,7 @@ enum AgentCommand {
             }
             let d = MenuBarIcon.defaults()
             TextSize.set(size, in: d)
-            d.synchronize()  // the running app reads it as soon as it is notified
+            if let failure = unsaved(d, TextSize.current(in: d) == size) { return failure }
             var out = textSize(size)
             out["note"] = "This Mac only. An open betterlink window and its sidebars change at once."
             return AgentResponseJSON.success(out)
@@ -379,9 +394,9 @@ enum AgentCommand {
                 }
                 if let root = SyncDefaults.folder(in: d) {
                     let me = ProcessInfo.processInfo.environment["BETTERLINK_SYNC_DEVICE"] ?? d.string(forKey: "sync.device")
-                    let old = SyncFolder(root).readAll(except: me).files.filter { !($0.features ?? []).contains(SyncDeviceFile.mergeFeature) }
+                    let old = SyncDeviceFile.mergeWaitsFor(SyncFolder(root).readAll(except: me).files)
                     if !old.isEmpty {
-                        return AgentResponseJSON.failure("Merge needs the latest betterlink on \(old.map(\.name).sorted().joined(separator: ", ")) first.")
+                        return AgentResponseJSON.failure("Merge needs the latest betterlink on \(old.joined(separator: ", ")) first.")
                     }
                 }
                 let library = (try? SidebarStore(folder: folder).load()) ?? SidebarLibrary()

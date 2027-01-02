@@ -30,15 +30,18 @@ public struct RuleStore: Sendable {
             self.rules = rules; self.profiles = profiles; self.fallback = fallback; self.showLog = showLog
             self.modifierRules = modifierRules; self.defaultApps = defaultApps
         }
+
+        /// Whether a Link Rule, a modifier key rule or the fallback opens links in this profile.
+        public func uses(_ ref: ProfileRef) -> Bool {
+            rules.contains { $0.targets.contains(ref) } || (modifierRules ?? []).contains { $0.target == ref } || fallback == ref
+        }
     }
 
     /// The saved contents, or empty when there is no file. Throws when the
     /// file exists but is unsafe or unreadable, so a damaged file is reported
     /// instead of silently routing with no rules.
     public func load() throws -> Contents {
-        guard FileManager.default.fileExists(atPath: file.path) else { return Contents() }
-        if let problem = FileSafety.problem(with: file) { throw ConfigError.unsafeFile("Refused rules.json: \(problem).") }
-        return try JSONDecoder().decode(Contents.self, from: Data(contentsOf: file))
+        try SettingsFile.read(Contents.self, from: file) ?? Contents()
     }
 
     /// Changes part of the file, starting from what is on disk now, so a
@@ -61,7 +64,7 @@ public struct RuleStore: Sendable {
     }
 
     public func save(_ contents: Contents) throws {
-        try SettingsFile.write(contents, to: file, what: "rules.json")
+        try SettingsFile.write(contents, to: file, what: "rules.json", versioned: true)
     }
 }
 

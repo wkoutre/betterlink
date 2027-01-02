@@ -325,7 +325,8 @@ final class TabsModel: ObservableObject {
     /// forward and returns true. `otherwise` runs if the browser then says
     /// the tab is gone, or doesn't answer. False, with nothing done, when the
     /// profile's Tabs extension isn't connected or no tab has the page: the
-    /// link opens the usual way (`RoutedTab`).
+    /// link opens the usual way (`RoutedTab`). A link to a place in the page
+    /// (#fragment) goes there in that tab.
     func switchToOpenTab(_ link: String, in ref: ProfileRef, otherwise: @escaping () -> Void) -> Bool {
         guard let s = sessions.first(where: { s in
             s.store.hasSnapshot && s.can(.activate) && s.instance.flatMap { profiles[$0]?.ref } == ref
@@ -334,10 +335,12 @@ final class TabsModel: ObservableObject {
             RoutedTab.Window(id: e.id, focused: e.window.focused, isPrivate: e.window.incognito, isNormal: e.window.isNormal,
                              tabs: e.tabs.map { RoutedTab.Tab(id: $0.id, url: $0.url, active: $0.active) })
         }
-        guard let tab = RoutedTab.pick(link: link, windows: windows,
+        guard let hit = RoutedTab.find(link: link, windows: windows,
                                        savedLinks: SidebarLibraryModel.shared.library.profiles.flatMap(\.allLinks),
-                                       holds: SidebarHoldsModel.shared.holds(in: s)) else { return false }
-        let id = send(.activate(tab), to: s)
+                                       holds: SidebarHoldsModel.shared.holds(in: s)),
+              hit.load == nil || s.can(.navigate) else { return false }
+        // `.navigate` brings the tab forward too.
+        let id = send(hit.load.map { Command.navigate(hit.tab, to: $0) } ?? .activate(hit.tab), to: s)
         routedSwitches[id] = otherwise
         // The extension focuses the tab's window; the browser comes with it.
         NSRunningApplication(processIdentifier: pid_t(s.browserPid))?.activate()
@@ -375,9 +378,11 @@ final class TabsModel: ObservableObject {
 
     private func answered(command: String, ok: Bool, tab: Int?) {
         if let a = acks.removeValue(forKey: command) { return a(ok) }
-        if let r = reopening.removeValue(forKey: command), ok, let tab {
-            reopened[r.step, default: []].append(tab)
-            try? r.store.reopened(reopened[r.step] ?? [], in: r.step)
+        if let r = reopening.removeValue(forKey: command) {
+            if ok, let tab {
+                reopened[r.step, default: []].append(tab)
+                try? r.store.reopened(reopened[r.step] ?? [], in: r.step)
+            }
         }
         if let top = toTop.removeValue(forKey: command) {
             if ok, let tab { hub?.send(.move(tab, to: top.index), to: top.socketPath) }
@@ -500,6 +505,8 @@ final class TabsModel: ObservableObject {
     private var reopening: [String: (step: UUID, store: SidebarStore)] = [:]
     /// Starts afresh each time Undo opens a step's tabs, so Redo closes only those.
     var reopened: [UUID: [Int]] = [:]
+    /// The step last not undone because its browser isn't open (`turn`).
+    var awaitedStep: UUID?
 
     /// Opens waiting for their tab, to move it where it belongs: the New Tab
     /// field's to the top (#39), an unsaved link's to where it was dropped.

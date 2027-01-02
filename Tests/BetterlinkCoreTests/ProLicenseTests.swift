@@ -160,7 +160,7 @@ struct ProLicenseTests {
         #expect(r == ProLicenseRecord(key: "K", activationID: "act-9", email: "b@example.com", validatedAt: start))
         let full = Data(#"{"error":"NotPermitted","detail":"License key activation limit reached"}"#.utf8)
         #expect(PolarLicense.parseActivate(status: 403, data: full, key: "K", now: start) == .failure(.limitReached("")))
-        #expect(PolarLicense.parseActivate(status: 404, data: Data(), key: "K", now: start) == .failure(.invalidKey("")))
+        #expect(PolarLicense.parseActivate(status: 404, data: notFound, key: "K", now: start) == .failure(.invalidKey("")))
         #expect(PolarLicense.parseActivate(status: 500, data: Data(), key: "K", now: start) == .failure(.unreachable("Polar answered 500.")))
     }
 
@@ -172,8 +172,53 @@ struct ProLicenseTests {
             Issue.record("not valid"); return
         }
         #expect(n.validatedAt == later && n.email == "c@example.com")
-        #expect(PolarLicense.parseValidate(status: 404, data: Data(), record: r, now: later) == .failure(.invalidKey("")))
+        #expect(PolarLicense.parseValidate(status: 404, data: notFound, record: r, now: later) == .failure(.invalidKey("")))
         #expect(PolarLicense.parseValidate(status: 503, data: Data(), record: r, now: later) == .failure(.unreachable("Polar answered 503.")))
+    }
+
+    /// What Polar answers for a key or activation it doesn't have.
+    let notFound = Data(#"{"error":"ResourceNotFound","detail":"Not found"}"#.utf8)
+
+    /// A hotel's sign-in page or an address that moved also answers 404: only
+    /// Polar's own words end a license.
+    @Test func a404ThatIsntPolarsKeepsTheLicense() {
+        let r = record(checked: start)
+        for body in ["", "<html>404</html>", #"{"detail":"Not Found"}"#, "[]"] {
+            let data = Data(body.utf8), later = start + 8 * day
+            #expect(PolarLicense.parseValidate(status: 404, data: data, record: r, now: later) == .failure(.unreachable("Polar answered 404.")), "\(body)")
+            #expect(PolarLicense.parseActivate(status: 404, data: data, key: "K", now: later) == .failure(.unreachable("Polar answered 404.")), "\(body)")
+            let kept = PolarLicense.refresh(ProState(license: r), now: later) { PolarLicense.parseValidate(status: 404, data: data, record: $0, now: later) }
+            #expect(kept.license == r)
+        }
+    }
+
+    /// The key that is on this Mac already is checked, not activated again.
+    @Test func theSameKeyAgainUsesNoSecondActivation() {
+        let suite = "bl-pro-again-\(UUID().uuidString)", d = UserDefaults(suiteName: suite)!
+        defer { d.removePersistentDomain(forName: suite) }
+        let here = ProLicenseRecord(key: "K-1", activationID: "act-1", email: nil, validatedAt: start)
+        var answer: Result<ProLicenseRecord, PolarLicense.Failure> = .failure(.unreachable(""))
+        var activated = 0
+        func activate() -> Result<[String: Any], ProAgent.Refusal> {
+            ProAgent.run("license.activate", input: ["key": " K-1 "], context: .init(
+                defaults: d, edition: .website, now: start + day, model: "Mac",
+                activate: { k, _ in activated += 1; return .success(ProLicenseRecord(key: k, activationID: "act-2", email: nil, validatedAt: start + day)) },
+                deactivate: { _ in Issue.record("freed its own activation"); return true },
+                validate: { _ in answer }))
+        }
+        ProLicense.save(ProState(license: here), in: d)
+        // Polar out of reach: said, and the license stays as it is.
+        guard case .failure = activate() else { Issue.record("said ok"); return }
+        #expect(ProLicense.load(d).license == here && activated == 0)
+        var checked = here
+        checked.validatedAt = start + day
+        answer = .success(checked)
+        _ = activate()
+        #expect(ProLicense.load(d).license == checked && activated == 0)
+        // Freed in the Polar portal: a new activation is the way back.
+        answer = .failure(.invalidKey(""))
+        _ = activate()
+        #expect(ProLicense.load(d).license?.activationID == "act-2" && activated == 1)
     }
 
     // MARK: Gates

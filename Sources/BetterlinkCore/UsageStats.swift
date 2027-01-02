@@ -217,6 +217,10 @@ public enum UsageStats {
         var r = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         r.httpMethod = "POST"
         r.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        // Otherwise macOS adds its own: the app's build and the Mac's system
+        // version, and the person's languages.
+        r.setValue("betterlink", forHTTPHeaderField: "User-Agent")
+        r.setValue("en", forHTTPHeaderField: "Accept-Language")
         r.httpShouldHandleCookies = false
         r.httpBody = try body(appID: appID, installID: installID, snapshot: snapshot, testMode: testMode)
         return r

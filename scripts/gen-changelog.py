@@ -44,7 +44,9 @@ DEFAULT_REPO = "wkoutre/betterlink"
 
 TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 BUMP = re.compile(r"^betterlink \d+\.\d+\.\d+(?: \[skip ci\])?$")
-# Dependabot's dependency updates: nothing a person notices on its own.
+# Dependabot's dependency updates: nothing a person notices on its own. Only
+# its own commits: a person's title can have the same shape.
+DEPENDABOT = "dependabot[bot]"
 DEPENDENCY = re.compile(r"^Bump \S+ from \S+ to \S+")
 PR = re.compile(r"\s*\(#(\d+)\)\s*$")
 TRAILER = re.compile(r"(?im)^Changelog:[ \t]*(.*?)[ \t]*$")
@@ -52,7 +54,7 @@ HIDE = re.compile(r"^(none|skip|-)\.?$", re.I)
 
 
 def git(*args, cwd=ROOT):
-    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, encoding="utf-8").stdout
 
 
 def ignored_patterns(root=ROOT):
@@ -83,9 +85,10 @@ def version_key(tag):
     return tuple(int(x) for x in TAG.match(tag).groups())
 
 
-def entry(subject, body):
+def entry(subject, body, author=""):
     """The changelog line for one commit, or None to leave it out."""
-    if BUMP.match(subject.strip()) or DEPENDENCY.match(subject.strip()): return None
+    if BUMP.match(subject.strip()): return None
+    if author == DEPENDABOT and DEPENDENCY.match(subject.strip()): return None
     said = [t for t in TRAILER.findall(body or "") if t]
     pr = None
     m = PR.search(subject)
@@ -99,24 +102,24 @@ def entry(subject, body):
 
 
 def commits(rev_range, cwd):
-    """(subject, body, files) for each first-parent commit in the range, oldest first."""
-    raw = git("log", "--first-parent", "--reverse", "--format=%H%x1f%s%x1f%b%x1e", rev_range, cwd=cwd)
+    """(subject, body, author, files) for each first-parent commit in the range, oldest first."""
+    raw = git("log", "--first-parent", "--reverse", "--format=%H%x1f%an%x1f%s%x1f%b%x1e", rev_range, cwd=cwd)
     out = []
     for record in raw.split("\x1e"):
         record = record.strip("\n")
         if not record: continue
-        sha, subject, body = record.split("\x1f", 2)
-        files = git("diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha, cwd=cwd).split()
-        out.append((subject, body, files))
+        sha, author, subject, body = record.split("\x1f", 3)
+        files = git("diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "-z", sha, cwd=cwd).split("\0")
+        out.append((subject, body, author, [f for f in files if f]))
     return out
 
 
 def changes(rev_range, ignored, cwd):
     out = []
-    for subject, body, files in commits(rev_range, cwd):
+    for subject, body, author, files in commits(rev_range, cwd):
         # An empty file list is a merge or an empty commit: keep what it says.
         if files and all(any(p.match(f) for p in ignored) for f in files): continue
-        e = entry(subject, body)
+        e = entry(subject, body, author)
         if e: out.append(e)
     return out
 
@@ -173,7 +176,9 @@ def self_test():
     expect("no number", entry("A plain commit", ""), {"text": "A plain commit", "pr": None})
     expect("bump", entry("betterlink 0.3.22 [skip ci]", ""), None)
     expect("old bump", entry("betterlink 0.3.11", ""), None)
-    expect("dependency update", entry("Bump typescript from 5.9.3 to 7.0.2 in /cli (#7)", ""), None)
+    expect("dependency update", entry("Bump typescript from 5.9.3 to 7.0.2 in /cli (#7)", "", "dependabot[bot]"), None)
+    expect("a person's title in the same words stays", entry("Bump Favorites from 9 to 12 per profile (#8)", "", "Nick"),
+           {"text": "Bump Favorites from 9 to 12 per profile", "pr": 8})
     expect("a fix that names a version stays", entry("Permissions page: say why; betterlink 0.3.1 (#3)", "")["pr"], 3)
     expect("Changelog: rewords", entry("CI: idle cost (#70)", "Body.\n\nChangelog: Sidebar rows redraw less.\n"),
            {"text": "Sidebar rows redraw less.", "pr": 70})
@@ -217,6 +222,11 @@ def self_test():
         commit("betterlink 0.1.2 [skip ci]", "Info.plist", "2026-01-04T10:00:00Z")
         run("tag", "v0.1.2")
         commit("Not yet released (#7)", "Sources/d.swift", "2026-01-05T10:00:00Z")
+        # Names git quotes, and splits on spaces would break, are still tests' and docs'.
+        commit("Tests in a folder with a space (#8)", "Tests/two words/Sources x.swift", "2026-01-05T11:00:00Z")
+        commit("Docs in another script (#9)", "docs/ガイド é.md", "2026-01-05T12:00:00Z")
+        commit("Only the browser tests (#10)", "e2e/browser/x.mjs", "2026-01-05T13:00:00Z")
+        commit("Only the extension's tests (#11)", "browser-extension/tests/x.mjs", "2026-01-05T14:00:00Z")
         run("tag", "not-a-version")
 
         log, _ = build(repo, repo="o/r")

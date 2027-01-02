@@ -53,7 +53,7 @@ public struct SettingsFolder: Equatable, Sendable {
     public func adoptLegacyConfig(from legacy: URL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".config/betterlink/config.ts")) throws -> Bool {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: legacy.path), !fm.fileExists(atPath: configFile.path) else { return false }
+        guard fm.fileExists(atPath: legacy.path), !SettingsFile.isThere(configFile) else { return false }
         // Copying must not turn a file betterlink would refuse into one it trusts.
         if let problem = FileSafety.problem(with: legacy) { throw ConfigError.unsafeFile("Didn't copy the old config.ts: \(problem).") }
         try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -101,7 +101,9 @@ public enum ConfigLoader {
                             timeLimitAvailable: Bool = ConfigScript.hasTimeLimit,
                             log: (@Sendable (String) -> Void)? = nil) -> ConfigLoadResult {
         let file = paths.configFile
-        guard FileManager.default.fileExists(atPath: file.path) else { return .absent }
+        do { guard try SettingsFile.exists(file) else { return .absent } }
+        catch let e as ConfigError { return .failed(e) }
+        catch { return .failed(.engine("\(error)")) }
         guard timeLimitAvailable else {
             return .failed(.engine("config.ts is not used: this macOS doesn't offer betterlink a time limit for scripts."))
         }
@@ -114,6 +116,12 @@ public enum ConfigLoader {
         do { return .loaded(try ConfigScript(javascript: js, log: log)) }
         catch let e as ConfigError { return .failed(e) }
         catch { return .failed(.engine("\(error)")) }
+    }
+
+    /// Advice on a config.ts that loads (`config check`).
+    public static func warnings(paths: SettingsFolder, compiler: TypeScriptCompiler, catalog: ProfileCatalog) -> [String] {
+        guard let source = try? String(contentsOf: paths.configFile, encoding: .utf8) else { return [] }
+        return compiler.returnWarnings(source, declarations: configDeclarations(catalog: catalog))
     }
 
     /// Writes betterlink.d.ts and tsconfig.json next to config.ts so an editor

@@ -170,6 +170,7 @@ struct SidebarImportSection: View {
         if notes.today > 0 { text += " \(count(notes.today, "Today tab")) went into \u{201C}\(SidebarImport.todayFolder)\u{201D} folders." }
         if notes.splitViews > 0 { text += " \(count(notes.splitViews, "split view")) came over as \(notes.splitViews == 1 ? "its" : "their") tabs." }
         if notes.skipped > 0 { text += " \(count(notes.skipped, "item")) without a web address (easels, notes, files, Arc pages) stayed behind." }
+        if let more = notes.pastLimit { text += " " + more }
         show(text + " Pick one from the \u{2699} at the top of the sidebar.", failed: false)
 
         links = suggested.compactMap { s in
@@ -202,7 +203,8 @@ struct SidebarImportSection: View {
             guard !imported.isEmpty else { return show("No bookmarks with a web address in that file.", failed: true) }
             lib.change(profile: target.id) { $0.add(imported, inFolder: name) }
             if let problem = lib.problem { return show(problem, failed: true) }
-            show("Imported \(count(imported.linkCount, "bookmark")) into the folder \u{201C}\(name)\u{201D} in \(target.name).", failed: false)
+            let did = "Imported \(count(imported.linkCount, "bookmark")) into the folder \u{201C}\(name)\u{201D} in \(target.name)."
+            show(([did, imported.notes.notWeb, imported.notes.pastLimit] as [String?]).compactMap { $0 }.joined(separator: " "), failed: false)
         } catch {
             show(Self.message(error), failed: true)
         }

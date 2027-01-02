@@ -96,6 +96,70 @@ import Testing
         #expect(installer.state(agent("codex")) == .installed)
     }
 
+    /// What npx skills add makes: the skill in ~/.agents/skills, and `agents`' folders linked to it.
+    func linked(_ folders: String...) throws {
+        try write(skill, at: ".agents/skills/betterlink/SKILL.md")
+        for f in folders {
+            try fm.createDirectory(at: home.appendingPathComponent(f), withIntermediateDirectories: true)
+            try fm.createSymbolicLink(atPath: home.appendingPathComponent(f + "/betterlink").path, withDestinationPath: "../../.agents/skills/betterlink")
+        }
+    }
+
+    func isThere(_ relative: String) -> Bool { (try? fm.attributesOfItem(atPath: home.appendingPathComponent(relative).path)) != nil }
+
+    /// Codex's folder went first, and the links to it stayed behind, dead.
+    @Test func removingEveryCopyLeavesNoDeadLink() throws {
+        for d in [".claude", ".codex", ".cursor"] { try fm.createDirectory(at: home.appendingPathComponent(d), withIntermediateDirectories: true) }
+        try linked(".claude/skills", ".cursor/skills")
+        let d = try data(SkillAgent.run("agent-skill.remove", input: [:], installer: installer))
+        // Cline reads Codex's folder and hasn't run here: nothing of its own was removed.
+        #expect(d["removed"] as? [String] == ["claude-code", "codex", "cursor"])
+        for f in [".agents/skills/betterlink", ".claude/skills/betterlink", ".cursor/skills/betterlink"] { #expect(!isThere(f), "\(f)") }
+    }
+
+    /// The agents that only linked to the folder keep the skill.
+    @Test func removingTheLinkedCopyKeepsTheSkillForTheOthers() throws {
+        try linked(".claude/skills", ".cursor/skills")
+        let d = try data(SkillAgent.run("agent-skill.remove", input: ["agents": "codex,cursor"], installer: installer))
+        #expect(d["removed"] as? [String] == ["codex", "cursor"])
+        #expect(installer.state(agent("claude-code")) == .installed)
+        #expect((try? fm.destinationOfSymbolicLink(atPath: home.appendingPathComponent(".claude/skills/betterlink").path)) == nil)
+        #expect(!isThere(".agents/skills/betterlink"))
+        #expect(!isThere(".cursor/skills/betterlink"))
+    }
+
+    /// The dead links an earlier remove left behind.
+    @Test func aDeadLinkIsClearedAndInstalledOver() throws {
+        try linked(".claude/skills", ".cursor/skills")
+        try fm.removeItem(at: home.appendingPathComponent(".agents/skills/betterlink"))
+        #expect(installer.state(agent("cursor")) == .missing)
+        try installer.install(agent("cursor"))
+        #expect(installer.state(agent("cursor")) == .installed)
+        #expect(!isThere(".agents/skills/betterlink"), "written in Cursor's own folder")
+        let d = try data(SkillAgent.run("agent-skill.remove", input: [:], installer: installer))
+        #expect(d["removed"] as? [String] == ["cursor"])
+        #expect(!isThere(".claude/skills/betterlink"))
+    }
+
+    @Test func removeNamesOnlyTheAgentsThatHadIt() throws {
+        try installer.install(agent("claude-code"))
+        let d = try data(SkillAgent.run("agent-skill.remove", input: ["agents": "claude-code,gemini-cli"], installer: installer))
+        #expect(d["removed"] as? [String] == ["claude-code"])
+    }
+
+    /// Finder leaves a .DS_Store in any folder it showed.
+    @Test func anEmptyFolderOrFindersFileIsNoOnesSkill() throws {
+        let claude = agent("claude-code")
+        try write("x", at: ".claude/skills/betterlink/.DS_Store")
+        #expect(installer.state(claude) == .missing)
+        try installer.install(claude)
+        #expect(installer.state(claude) == .installed)
+        try installer.remove(claude)
+        #expect(!isThere(".claude/skills/betterlink"))
+        try fm.createDirectory(at: home.appendingPathComponent(".claude/skills/betterlink"), withIntermediateDirectories: true)
+        #expect(installer.state(claude) == .missing)
+    }
+
     @Test func installWithoutAgentsUsesTheDetectedOnes() throws {
         try fm.createDirectory(at: home.appendingPathComponent(".claude"), withIntermediateDirectories: true)
         try fm.createDirectory(at: home.appendingPathComponent(".codex"), withIntermediateDirectories: true)

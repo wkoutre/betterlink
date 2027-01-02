@@ -8,9 +8,10 @@ import Foundation
 ///
 /// Kept in sidebar-history.json beside sidebar.json, under sidebar.json's
 /// lock, and never synced: another Mac's changes arrive by sync, which records
-/// nothing, and a step whose rows have changed since is refused rather than
-/// undoing someone else's edit (`Conflict`). Opening and closing folders is
-/// not a step, and an undo leaves folders open or closed as they are.
+/// nothing, and a step whose own rows have changed since is refused rather than
+/// undoing someone else's edit (`Conflict`). Anything else that changed stays.
+/// Opening and closing folders is not a step, and an undo leaves folders open
+/// or closed as they are.
 public struct SidebarHistory: Codable, Equatable, Sendable {
     /// Oldest first; the last is what Undo undoes.
     public var undo: [Step] = []
@@ -20,6 +21,10 @@ public struct SidebarHistory: Codable, Equatable, Sendable {
 
     /// How many steps are kept back.
     public static let limit = 30
+    /// About how many bytes of steps are kept (`weight`): the oldest go
+    /// first, and the last one always stays. Steps that removed or brought in
+    /// thousands of links would otherwise make every edit slow.
+    public static let sizeLimit = 4_000_000
 
     public init(undo: [Step] = [], redo: [Step] = []) { self.undo = undo; self.redo = redo }
 
@@ -41,12 +46,26 @@ public struct SidebarHistory: Codable, Equatable, Sendable {
 
     /// One Sidebar Profile before and after a change: nil before for one
     /// added, nil after for one removed, with where it stood in the list.
+    /// For one changed, both are without their rows, and `rows` holds those
+    /// that changed. A step from a betterlink before that has no `rows`, and
+    /// every row in both.
     public struct ProfileChange: Codable, Equatable, Sendable {
         public var id: UUID
         public var before: SidebarProfile?
         public var beforeIndex: Int?
         public var after: SidebarProfile?
         public var afterIndex: Int?
+        public var rows: [RowChange]?
+
+        /// With only the rows that changed.
+        var slim: ProfileChange {
+            guard rows == nil, let b = before, let a = after else { return self }
+            var out = self
+            out.rows = SidebarHistory.rowChanges(from: b, to: a)
+            out.before?.favorites = []; out.before?.items = []
+            out.after?.favorites = []; out.after?.items = []
+            return out
+        }
     }
 
     /// Tabs the sidebar closed, to open again on Undo and close again on Redo.
@@ -72,12 +91,14 @@ public struct SidebarHistory: Codable, Equatable, Sendable {
         public init(url: String, title: String, index: Int) { self.url = url; self.title = title; self.index = index }
     }
 
-    /// Why a step can't be undone or done again: its rows changed since, on
-    /// another Mac or by hand in sidebar.json.
+    /// Why a step can't be undone or done again: what it changed was changed
+    /// since, on another Mac or by hand in sidebar.json.
     public struct Conflict: Error, LocalizedError, Equatable {
         public var label: String
+        public var forward = false
         public var errorDescription: String? {
-            "Can't undo \(label): the sidebar changed since, on another Mac or in sidebar.json. Nothing else is left to undo."
+            let word = forward ? "redo" : "undo"
+            return "Can't \(word) \(label): it was changed again since, on another Mac or in sidebar.json. Nothing was changed. The next \(word) passes it over."
         }
     }
 
@@ -87,6 +108,14 @@ public struct SidebarHistory: Codable, Equatable, Sendable {
     public mutating func push(_ step: Step) {
         undo.append(step)
         if undo.count > Self.limit { undo.removeFirst(undo.count - Self.limit) }
+        for i in undo.indices { undo[i].profiles = undo[i].profiles?.map(\.slim) }
+        var room = Self.sizeLimit, kept = 0
+        for s in undo.reversed() {
+            room -= s.weight
+            if room < 0, kept > 0 { break }
+            kept += 1
+        }
+        undo.removeFirst(undo.count - kept)
         redo = []
     }
 
@@ -111,31 +140,60 @@ public struct SidebarHistory: Codable, Equatable, Sendable {
 
     // MARK: Undo and Redo
 
-    /// The library with `step` undone (or done again, `forward`). Throws
-    /// `Conflict` when a profile it touched is no longer as the step left it
-    /// (or found it). Folders stay open or closed as they are now.
+    /// The library with `step` undone (or done again, `forward`): the rows it
+    /// changed as they were, and everything else as it is now. Throws
+    /// `Conflict` when one of those is no longer as the step left it (or found
+    /// it). Folders stay open or closed as they are now.
     public static func apply(_ step: Step, forward: Bool, to library: SidebarLibrary) throws -> SidebarLibrary {
+        let conflict = Conflict(label: step.label, forward: forward)
         var lib = library
-        for c in step.profiles ?? [] {
+        /// The Sidebar Profiles brought back whole, and the browser profiles each changed one shows again.
+        var back: Set<UUID> = [], shown: [(ref: ProfileRef, by: UUID)] = []
+        for c in (step.profiles ?? []).map(\.slim) {
             let expect = forward ? c.before : c.after, put = forward ? c.after : c.before
             let putIndex = forward ? c.afterIndex : c.beforeIndex
             let i = lib.profiles.firstIndex { $0.id == c.id }
-            switch (i.map { lib.profiles[$0] }, expect) {
-            case (nil, nil): break
-            case (let now?, let was?) where now.sameRows(as: was): break
-            default: throw Conflict(label: step.label)
-            }
-            if let i {
-                if var p = put {
-                    p.keepOpenFolders(of: lib.profiles[i])
-                    p.markRemovals(from: lib.profiles[i])
-                    lib.profiles[i] = p
-                } else {
-                    lib.profiles.remove(at: i)
-                }
-            } else if let p = put {
+            switch (i, expect, put) {
+            case (nil, nil, let p?):
                 lib.profiles.insert(p, at: min(putIndex ?? lib.profiles.count, lib.profiles.count))
+                back.insert(p.id)
+            case (let i?, let was?, nil):
+                guard lib.profiles[i].sameRows(as: was) else { throw conflict }
+                lib.profiles.remove(at: i)
+            case (let i?, let was?, let p?):
+                var now = lib.profiles[i]
+                func change<T: Equatable>(_ field: WritableKeyPath<SidebarProfile, T>) throws {
+                    guard was[keyPath: field] != p[keyPath: field] else { return }
+                    guard now[keyPath: field] == was[keyPath: field] else { throw conflict }
+                    now[keyPath: field] = p[keyPath: field]
+                }
+                try change(\.name)
+                try change(\.browserProfiles)
+                try change(\.source)
+                if was.look != p.look {
+                    guard now.look == was.look else { throw conflict }
+                    // No theme doesn't sync, so one taken away is the standard one, as a reset is.
+                    now.theme = p.theme ?? .standard
+                }
+                guard let done = Self.put(c.rows ?? [], forward: forward, in: now) else { throw conflict }
+                shown += done.browserProfiles.filter { !was.browserProfiles.contains($0) }.map { ($0, c.id) }
+                lib.profiles[i] = done
+            default: throw conflict
             }
+        }
+        // A browser profile shows one Sidebar Profile: another one chosen since
+        // stays, and there is always one Sidebar Profile.
+        for s in shown where lib.profiles.contains(where: { $0.id != s.by && $0.browserProfiles.contains(s.ref) }) { throw conflict }
+        for i in lib.profiles.indices where back.contains(lib.profiles[i].id) {
+            let others = Set(lib.profiles.filter { $0.id != lib.profiles[i].id }.flatMap(\.browserProfiles))
+            lib.profiles[i].browserProfiles.removeAll { others.contains($0) }
+        }
+        guard !lib.profiles.isEmpty else { throw conflict }
+        // A row that came back to one Sidebar Profile while it is in another since.
+        let added = Set((step.profiles ?? []).flatMap { c in (c.slim.rows ?? []).filter { (forward ? $0.before : $0.after) == nil }.map(\.id) })
+        if !added.isEmpty {
+            var seen: Set<UUID> = []
+            for id in lib.profiles.flatMap(\.allIDs) where added.contains(id) { guard seen.insert(id).inserted else { throw conflict } }
         }
         return lib
     }
@@ -155,22 +213,6 @@ public struct SidebarHistory: Codable, Equatable, Sendable {
 
     private static func quoted(_ s: String) -> String { "\u{201C}\(s)\u{201D}" }
 
-    /// Where each row is: in the Favorites or which folder, and its place there.
-    private struct Place: Equatable { var parent: UUID?; var favorites: Bool }
-
-    private static func rows(_ p: SidebarProfile) -> [UUID: (item: SidebarItem, place: Place)] {
-        var out: [UUID: (SidebarItem, Place)] = [:]
-        for l in p.favorites { out[l.id] = (.link(l), Place(parent: nil, favorites: true)) }
-        func walk(_ items: [SidebarItem], _ parent: UUID?) {
-            for item in items {
-                out[item.id] = (item, Place(parent: parent, favorites: false))
-                if case .folder(let f) = item { walk(f.items, f.id) }
-            }
-        }
-        walk(p.items, nil)
-        return out
-    }
-
     private static func name(_ item: SidebarItem) -> String {
         switch item {
         case .folder(let f): return f.name
@@ -178,42 +220,32 @@ public struct SidebarHistory: Codable, Equatable, Sendable {
         }
     }
 
-    /// A row without what is inside it, for telling an edit of the row from a
-    /// change among its contents.
-    private static func shallow(_ item: SidebarItem) -> SidebarItem {
-        guard case .folder(var f) = item else { return item }
-        f.items = []
-        f.expanded = true
-        return .folder(f)
-    }
-
     private static func describe(_ b: SidebarProfile, _ a: SidebarProfile) -> String {
-        let was = rows(b), now = rows(a)
-        let added = a.allIDs.filter { was[$0] == nil }, removed = b.allIDs.filter { now[$0] == nil }
-        func one(_ verb: String, _ ids: [UUID], _ in: [UUID: (item: SidebarItem, place: Place)], items: String = "Items") -> String {
-            ids.count == 1 ? "\(verb) \(quoted(name(`in`[ids[0]]!.item)))" : "\(verb) \(ids.count) \(items)"
+        let tb = Table(b), ta = Table(a)
+        let was = tb.items, now = ta.items
+        let added = ta.order.filter { was[$0] == nil }, removed = Set(tb.order.filter { now[$0] == nil })
+        func one(_ verb: String, _ ids: [UUID], _ rows: [UUID: SidebarItem]) -> String {
+            named(verb, ids.compactMap { rows[$0] })
         }
         if !added.isEmpty, removed.isEmpty {
-            if added.count == 1, case .folder? = now[added[0]]?.item { return one("New Folder", added, now) }
+            if added.count == 1, case .folder? = now[added[0]] { return one("New Folder", added, now) }
             // Inside a new folder, the rows it was made with moved in.
             return one("Save", added, now)
         }
         if !removed.isEmpty, added.isEmpty {
             // What was inside a removed folder went with it.
-            let roots = removed.filter { id in
-                var up = was[id]?.place.parent
-                while let u = up { if removed.contains(u) { return false }; up = was[u]?.place.parent }
-                return true
+            let roots = tb.order.filter { id in
+                removed.contains(id) && !(tb.list[id].flatMap(UUID.init(uuidString:)).map { removed.contains($0) } ?? false)
             }
             return one("Remove", roots, was)
         }
         if !added.isEmpty { return "Sidebar Changes" }
         // The same rows: moved, or edited in place.
-        let edited = a.allIDs.filter { id in shallow(was[id]!.item) != shallow(now[id]!.item) }
-        let moved = movedIDs(b, a, was, now)
+        let edited = ta.order.filter { id in was[id].map(bare) != now[id].map(bare) }
+        let moved = movedIDs(tb, ta)
         if !moved.isEmpty, edited.isEmpty { return one("Move", moved, now) }
         if !edited.isEmpty, moved.isEmpty {
-            if edited.count == 1, name(was[edited[0]]!.item) != name(now[edited[0]]!.item) { return one("Rename", edited, now) }
+            if edited.count == 1, was[edited[0]].map(name) != now[edited[0]].map(name) { return one("Rename", edited, now) }
             return one("Change", edited, now)
         }
         if moved.isEmpty, edited.isEmpty {
@@ -223,45 +255,31 @@ public struct SidebarHistory: Codable, Equatable, Sendable {
         return "Sidebar Changes"
     }
 
-    /// The rows that moved: those in another folder (or in or out of the
-    /// Favorites) now, and in each list the fewest rows whose moving explains
-    /// the new order (those outside the longest run kept in order).
-    private static func movedIDs(_ b: SidebarProfile, _ a: SidebarProfile,
-                                 _ was: [UUID: (item: SidebarItem, place: Place)], _ now: [UUID: (item: SidebarItem, place: Place)]) -> [UUID] {
-        var moved = Set(a.allIDs.filter { was[$0]?.place != now[$0]?.place })
-        func lists(_ p: SidebarProfile) -> [String: [UUID]] {
-            var out: [String: [UUID]] = ["favorites": p.favorites.map(\.id)]
-            func walk(_ items: [SidebarItem], _ key: String) {
-                out[key] = items.map(\.id)
-                for case .folder(let f) in items { walk(f.items, f.id.uuidString) }
-            }
-            walk(p.items, "top")
-            return out
-        }
-        let lb = lists(b), la = lists(a)
-        for (key, after) in la {
-            let before = (lb[key] ?? []).filter { !moved.contains($0) }
-            let stayed = after.filter { !moved.contains($0) }
-            let kept = Set(longestCommon(before, stayed))
-            for id in stayed where !kept.contains(id) { moved.insert(id) }
-        }
-        return a.allIDs.filter { moved.contains($0) }
+    /// "Move “Docs”" or "Move 3 Items".
+    public static func named(_ verb: String, _ items: [SidebarItem]) -> String {
+        items.count == 1 ? "\(verb) \(quoted(name(items[0])))" : "\(verb) \(items.count) Items"
     }
 
     /// The longest subsequence of both lists (each id is in each list once).
     static func longestCommon(_ x: [UUID], _ y: [UUID]) -> [UUID] {
-        guard !x.isEmpty, !y.isEmpty else { return [] }
-        var t = Array(repeating: Array(repeating: 0, count: y.count + 1), count: x.count + 1)
-        for i in stride(from: x.count - 1, through: 0, by: -1) {
-            for j in stride(from: y.count - 1, through: 0, by: -1) {
-                t[i][j] = x[i] == y[j] ? t[i + 1][j + 1] + 1 : max(t[i + 1][j], t[i][j + 1])
-            }
+        let place = Dictionary(y.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let shared = x.filter { place[$0] != nil }
+        return longestRising(shared.map { place[$0]! }).map { shared[$0] }
+    }
+
+    /// The indexes of the longest run of `values` that only rises, in order.
+    static func longestRising<T: Comparable>(_ values: [T]) -> [Int] {
+        // ends[n]: where the run of n + 1 with the lowest last value ends.
+        var ends: [Int] = [], before = Array(repeating: -1, count: values.count)
+        for (i, v) in values.enumerated() {
+            var lo = 0, hi = ends.count
+            while lo < hi { let mid = (lo + hi) / 2; if values[ends[mid]] < v { lo = mid + 1 } else { hi = mid } }
+            if lo > 0 { before[i] = ends[lo - 1] }
+            if lo == ends.count { ends.append(i) } else { ends[lo] = i }
         }
-        var out: [UUID] = [], i = 0, j = 0
-        while i < x.count, j < y.count {
-            if x[i] == y[j] { out.append(x[i]); i += 1; j += 1 } else if t[i + 1][j] >= t[i][j + 1] { i += 1 } else { j += 1 }
-        }
-        return out
+        var out: [Int] = [], at = ends.last ?? -1
+        while at >= 0 { out.append(at); at = before[at] }
+        return out.reversed()
     }
 }
 
@@ -279,24 +297,6 @@ extension SidebarProfile {
         walk(items)
         return out
     }
-
-    /// Each folder also in `other` opens or closes as it is there.
-    mutating func keepOpenFolders(of other: SidebarProfile) {
-        var open: [UUID: Bool] = [:]
-        func collect(_ items: [SidebarItem]) {
-            for case .folder(let f) in items { open[f.id] = f.expanded; collect(f.items) }
-        }
-        collect(other.items)
-        func apply(_ items: [SidebarItem]) -> [SidebarItem] {
-            items.map { item in
-                guard case .folder(var f) = item else { return item }
-                if let o = open[f.id] { f.expanded = o }
-                f.items = apply(f.items)
-                return .folder(f)
-            }
-        }
-        items = apply(items)
-    }
 }
 
 // MARK: - On disk
@@ -308,9 +308,9 @@ extension SidebarStore {
     /// The history as saved; none when there is no file or it can't be read
     /// (a history is worth less than refusing every edit for it). Decoded
     /// only when the file changed since this process last read or wrote it
-    /// (`HistoryCache`): with every step holding its Sidebar Profiles before
-    /// and after, the file runs to megabytes, and each undoable edit used to
-    /// decode it twice, once to add the step and once more when the folder
+    /// (`HistoryCache`): a step that removed or brought in thousands of links
+    /// holds them all, so the file can run to megabytes, and each undoable
+    /// edit used to decode it twice, once to add the step and once more when the folder
     /// watcher saw the write.
     public func history() -> SidebarHistory {
         guard FileSafety.problem(with: historyFile) == nil, let seen = FileSignature.of(historyFile) else { return SidebarHistory() }
@@ -334,34 +334,46 @@ extension SidebarStore {
         try SettingsFile.withLock(beside: file, name: ".sidebar.lock", what: "sidebar.json", body)
     }
 
+    /// Refuses a change that puts more folders inside each other than
+    /// `SidebarProfile.maxNesting`, which the file couldn't hold much longer.
+    private func checkNesting(_ before: SidebarLibrary, _ after: SidebarLibrary) throws {
+        func deepest(_ l: SidebarLibrary) -> Int { l.profiles.map(\.nesting).max() ?? 0 }
+        let now = deepest(after)
+        guard now > SidebarProfile.maxNesting, now > deepest(before) else { return }
+        throw ConfigError.unsafeFile("Folders go \(SidebarProfile.maxNesting) deep at most. Put this higher up.")
+    }
+
     /// `update` that is a step to undo: what it changed (beyond which folders
-    /// are open) is recorded, named `label` or after what changed.
+    /// are open) is recorded, named `label` (asked for once the change is
+    /// made) or after what changed.
     @discardableResult
-    public func update(recording label: String?, _ change: (inout SidebarLibrary) throws -> Void) throws -> SidebarLibrary {
+    public func update(recording label: @autoclosure () -> String?, _ change: (inout SidebarLibrary) throws -> Void) throws -> SidebarLibrary {
         try locked {
             let before = try load()
             var lib = before
             try change(&lib)
-            try SettingsFile.write(lib, to: file, what: "sidebar.json")
+            try checkNesting(before, lib)
+            try SettingsFile.write(lib, to: file, what: "sidebar.json", versioned: true)
             var h = history()
             let had = h
-            h.record(from: before, to: lib, label: label)
+            h.record(from: before, to: lib, label: label())
             if h != had { try? writeHistory(h) }
             return lib
         }
     }
 
     /// `change` (the app's save) that is a step to undo, as `update(recording:)`.
-    public func change(recording label: String?, _ change: (inout SidebarLibrary) throws -> Void) throws -> Saved {
+    public func change(recording label: @autoclosure () -> String?, _ change: (inout SidebarLibrary) throws -> Void) throws -> Saved {
         try locked {
             let was = FileSignature.of(file)
             let before = try load()
             var lib = before
             try change(&lib)
-            try SettingsFile.write(lib, to: file, what: "sidebar.json")
+            try checkNesting(before, lib)
+            try SettingsFile.write(lib, to: file, what: "sidebar.json", versioned: true)
             var h = history()
             let had = h
-            h.record(from: before, to: lib, label: label)
+            h.record(from: before, to: lib, label: label())
             if h != had { try? writeHistory(h) }
             return Saved(library: lib, before: was, after: FileSignature.of(file), wrote: true, onlyOpenFolders: false)
         }
@@ -383,36 +395,52 @@ extension SidebarStore {
         case none
         /// The saved rows changed back (or again): the library now.
         case library(SidebarHistory.Step, SidebarLibrary, Saved)
-        /// Tabs to open again (or close again): the caller does that, then
+        /// Tabs to open again (or close again). The step stays where it is:
+        /// the caller does that, then says so with `turned(_:forward:)`, and
         /// `reopened(_:in:)` after an undo.
         case tabs(SidebarHistory.Step)
     }
 
     /// Undoes the last step (`forward`: does again the last undone). A step
-    /// that can no longer be undone throws `Conflict` and the history is
-    /// cleared. `allowed` may refuse the library it would leave (Pro).
+    /// that can no longer be undone throws `Conflict` and leaves the history,
+    /// so the steps before it can still be. `allowed` may refuse the library
+    /// it would leave (Pro).
     public func turn(forward: Bool, allowed: (SidebarLibrary, SidebarLibrary) throws -> Void = { _, _ in }) throws -> Turn {
         try locked {
             var h = history()
             guard let step = forward ? h.redo.last : h.undo.last else { return .none }
-            if forward { h.redo.removeLast(); h.undo.append(step) } else { h.undo.removeLast(); h.redo.append(step) }
-            guard step.profiles != nil else {
-                try writeHistory(h)
-                return .tabs(step)
-            }
+            guard step.profiles != nil else { return .tabs(step) }
+            if forward { h.redo.removeLast() } else { h.undo.removeLast() }
             let was = FileSignature.of(file)
             let now = try load()
             let next: SidebarLibrary
             do {
                 next = try SidebarHistory.apply(step, forward: forward, to: now)
             } catch let c as SidebarHistory.Conflict {
-                try writeHistory(SidebarHistory())
+                try writeHistory(h)
                 throw c
             }
+            if forward { h.undo.append(step) } else { h.redo.append(step) }
             try allowed(now, next)
-            try SettingsFile.write(next, to: file, what: "sidebar.json")
+            try SettingsFile.write(next, to: file, what: "sidebar.json", versioned: true)
             try writeHistory(h)
             return .library(step, next, Saved(library: next, before: was, after: FileSignature.of(file), wrote: true, onlyOpenFolders: false))
+        }
+    }
+
+    /// The closed tabs of `step` are open again (`forward`: closed again),
+    /// or on their way: it is the next to redo (or undo) now.
+    public func turned(_ step: UUID, forward: Bool) throws {
+        try locked {
+            var h = history()
+            if forward {
+                guard let i = h.redo.lastIndex(where: { $0.id == step }) else { return }
+                h.undo.append(h.redo.remove(at: i))
+            } else {
+                guard let i = h.undo.lastIndex(where: { $0.id == step }) else { return }
+                h.redo.append(h.undo.remove(at: i))
+            }
+            try writeHistory(h)
         }
     }
 
@@ -440,31 +468,35 @@ extension SidebarProfile {
     }
 
     /// Whether the two show the same rows: they may differ in which folders
-    /// are open and in the notes for sync that an icon or color was taken
-    /// away here (`iconRemoved` and its like), which sync leaves out of the
-    /// library it writes back.
+    /// are open, in the site icons learned from open tabs, and in the notes
+    /// for sync that an icon or color was taken away here (`iconRemoved` and
+    /// its like), which sync leaves out of the library it writes back.
     func sameRows(as other: SidebarProfile) -> Bool {
         func bare(_ p: SidebarProfile) -> SidebarProfile {
             var p = p
-            p.mapLooks({ $0.iconRemoved = nil; $0.colorRemoved = nil }, { $0.markRemoved = nil })
+            p.theme = p.look
+            p.mapLooks({ $0.iconRemoved = nil; $0.colorRemoved = nil }, { $0.markRemoved = nil; $0.icon = nil })
             return p
         }
         return bare(self).sameApartFromOpenFolders(as: bare(other))
     }
+}
 
-    /// Notes, for sync, each icon or color `now` has that this doesn't: an
-    /// Undo that takes one away is a removal like any other.
-    mutating func markRemovals(from now: SidebarProfile) {
-        var icons: Set<UUID> = [], colors: Set<UUID> = []
-        var now = now
-        now.mapLooks({
-            if $0.icon != nil { icons.insert($0.id) }
-            if $0.color != nil { colors.insert($0.id) }
-        }, { if $0.mark != nil { icons.insert($0.id) } })
-        mapLooks({
-            if $0.icon == nil, icons.contains($0.id) { $0.iconRemoved = true }
-            if $0.color == nil, colors.contains($0.id) { $0.colorRemoved = true }
-        }, { if $0.mark == nil, icons.contains($0.id) { $0.markRemoved = true } })
+extension SidebarHistory.Step {
+    /// About how many bytes it takes in the file.
+    var weight: Int {
+        func of(_ items: [SidebarItem]) -> Int {
+            items.reduce(0) { sum, item in
+                switch item {
+                case .link(let l): return sum + 150 + l.title.utf8.count + l.url.utf8.count + (l.icon?.utf8.count ?? 0)
+                case .folder(let f): return sum + 150 + f.name.utf8.count + of(f.items)
+                }
+            }
+        }
+        func of(_ p: SidebarProfile?) -> Int { p.map { 200 + of($0.items) + of($0.favorites.map { .link($0) }) } ?? 0 }
+        func of(_ r: SidebarHistory.RowState?) -> Int { r.map { 150 + of([$0.item]) } ?? 0 }
+        return (profiles ?? []).reduce(0) { $0 + of($1.before) + of($1.after) + ($1.rows ?? []).reduce(0) { $0 + of($1.before) + of($1.after) } }
+            + (tabs?.tabs ?? []).reduce(0) { $0 + 50 + $1.url.utf8.count + $1.title.utf8.count }
     }
 }
 

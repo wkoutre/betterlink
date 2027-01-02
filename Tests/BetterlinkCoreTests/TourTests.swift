@@ -37,6 +37,13 @@ struct TourTests {
         #expect(withDia.more.map(\.id) == ["extra", "dia"])
     }
 
+    /// Skipping marks every step seen and the first run never comes back by
+    /// itself, so one stray Esc on its first step must not do it.
+    @Test func escClosesEveryTourButTheFirstRun() {
+        #expect(!TourPlan.Mode.welcome.closesOnEscape)
+        for mode in [TourPlan.Mode.whatsNew, .replay, .topic] { #expect(mode.closesOnEscape, "\(mode)") }
+    }
+
     @Test func onlyTheFirstRunShowsByItself() {
         #expect(Tour.modeWhenWindowOpens(seen: TourSeen()) == .welcome)
         var seen = TourSeen()
@@ -237,6 +244,8 @@ struct TourTests {
         // Dia's step doesn't apply here, so it is left for the day it does.
         #expect(TourSeen(defaults: d).steps.count == 4)
 
+        guard case .failure(let empty) = TourAgent.run("tour.done", input: ["step": ""], defaults: d, met: [], topics: sample) else { Issue.record("took an empty step"); return }
+        #expect(empty.message.hasPrefix("step is empty. Steps: "))
         out = try TourAgent.run("tour.reset", input: ["step": "c"], defaults: d, met: [], topics: sample).get()
         #expect(out["new"] as? [String] == ["c"])
         #expect(out["showsNext"] as? String == "new")

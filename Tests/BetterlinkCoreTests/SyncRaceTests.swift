@@ -225,5 +225,23 @@ struct SyncRaceTests {
         try b.pull(); let r = try a.pull()
         #expect(config(a) == nil)
         #expect(try String(contentsOf: #require(r.configReplaced), encoding: .utf8) == "from b")
+        // No link to nothing is left behind, which the next sync would refuse.
+        #expect(!SettingsFile.isThere(a.settings.configFile))
+        try a.pull()
+    }
+
+    /// A dotfiles folder that moved or isn't there yet isn't a deleted config.ts.
+    @Test func aConfigLinkToNothingIsNeverReadAsDeleted() throws {
+        let sync = tempDir()
+        let a = try mac("A", sync), b = try mac("B", sync)
+        let real = tempDir().appendingPathComponent("config.ts")
+        try "mine".write(to: real, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: a.settings.configFile, withDestinationURL: real)
+        try a.pull(); try b.pull()
+        #expect(config(b) == "mine")
+        try FileManager.default.moveItem(at: real, to: real.appendingPathExtension("away"))
+        #expect(throws: (any Error).self) { try a.pull() }
+        try b.pull()
+        #expect(config(b) == "mine")
     }
 }

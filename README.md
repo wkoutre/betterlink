@@ -1,7 +1,7 @@
 # betterlink
 
 A native macOS link router. Set it as your default browser, and it opens each link in the right browser and profile:
-- Modifier keys: hold a combination such as ⌃⌘ while you click a link to open it in a chosen profile.
+- Modifier keys: hold a combination such as ⌥⌘ while you click a link to open it in a chosen profile.
 - Link Rules, made in a Dia-style editor, decide where a link opens.
 - An optional `config.ts` in TypeScript runs before those rules.
 - Everything else opens in your fallback profile.
@@ -85,7 +85,7 @@ Each rule reads "Open … in a profile". Rules are checked top to bottom, across
 The Link Rules page lists the profiles that have rules. Click one to see and edit only its rules; each keeps its number in the full order, and **All Rules in Order** shows the whole list. Grouping hides the order between profiles, so a profile's page says where it still matters: a rule for another profile above that takes the links a rule is written for ("domains matching example.com" in Personal above "domains matching app.example.com" in Work) is marked hidden, with a button to move it above, and an exception that only works while it stays above ("URLs starting with https://github.com/acme" in Work above "domains matching github.com" in Personal) says so on both rules. Editing one profile's rules leaves every other profile's rules in their places; new rules go last.
 
 - **domains matching** `example.com` matches example.com and every subdomain. It never matches `evil-example.com` or `example.com.evil.com`.
-- **URLs starting with** `https://app.example.com/billing` needs exactly that host, then that path, ending at a `/`, `?` or `#` (so it doesn't match `/billingx`); a prefix that reaches into the query (`?tab=`) is matched as plain text. Leave the scheme out to match both http and https.
+- **URLs starting with** `https://app.example.com/billing` needs exactly that host, then that path, ending at a `/`, `?` or `#` (so it doesn't match `/billingx`); a prefix that reaches into the query (`?tab=`) or the fragment (`/#/billing`) is matched as plain text. Use this for one port, such as `localhost:3000`: a domain rule covers them all. Leave the scheme out to match both http and https.
 - **URLs containing** `text` matches the text anywhere in the link, so a link to any site can match it.
 
 A rule can name more than one profile, in order: "Open domains matching example.com in Dia Primary, or in Brave Primary". The **+** beside a rule's profile in **Edit Rules** adds another. Each Mac opens the link in the first of the rule's profiles it has (the profile is listed and its browser is installed), so one rule synced to a Mac with Dia and a Mac with only Brave does the right thing on both. A rule is listed under the profile it uses on this Mac, with a note naming the others. Add the profiles a Mac doesn't have from a Mac that does: each Mac can only pick its own. From the command line, `--then` adds them, repeated in order: `betterlink rules add --kind domain --pattern example.com --profile Primary --browser Dia --then Brave:Primary`, and `betterlink rules update <id> --then none` removes them. `rules list` gives each rule its `backups` and `opensIn`, the profile it uses here. A rule (or modifier key) that names no profile this Mac has, synced from a Mac with another browser, is passed over here, so the next matching rule gets the link; Link Rules keeps such rules under **Rules for Other Macs**, and `rules list --all` lists them with `appliesHere: false`.
@@ -94,15 +94,16 @@ Rules and profiles are stored in `rules.json` in betterlink's settings folder (`
 
 ## Modifier keys
 
-Hold keys while you click a link to choose its profile for that one click, like Finicky's modifier rules. Set them under **Link Rules › Modifier keys › Edit Keys…**: each row reads "Hold ⌃⌘ to open links in Work".
+Hold keys while you click a link to choose its profile for that one click, like Finicky's modifier rules. Set them under **Link Rules › Modifier keys › Edit Keys…**: each row reads "Hold ⌥⌘ to open links in Work".
 
 - They are checked first, before config.ts and the Link Rules, because holding the keys is a choice made for that click.
-- The keys must match exactly. ⌃⌘ doesn't match ⌃⌥⌘ or a plain ⌘-click (which is how Terminal opens links), so each combination can have its own profile. Caps Lock and fn are ignored.
+- The keys must match exactly. ⌥⌘ doesn't match ⌥⇧⌘ or a plain ⌘-click (which is how Terminal opens links), so each combination can have its own profile. Caps Lock and fn are ignored.
+- Leave ⌃ out. In most apps a Control-click opens a menu instead of the link, so the click never reaches betterlink. Combinations with ⌃ saved before still work where an app hands the link on.
 - They work for any link betterlink would open, including a local file and a link whose host it can't read with certainty: the keys don't depend on the host, so a lookalike host can't fool them. Links betterlink refuses stay refused.
 - betterlink reads the keys as the link arrives, so keep holding them until the browser comes forward. If betterlink isn't running yet, it may start too late to see them; turn on **Open at login** to avoid that.
 - Some apps treat a modified click as their own shortcut and never send the link. Pick a combination the app ignores.
 
-Test a combination in the link tester on the Link Rules page (the **Holding** keys), or with `betterlink test <link> --keys control,command`.
+Test a combination in the link tester on the Link Rules page (the **Holding** keys), or with `betterlink test <link> --keys option,command`.
 
 ### Ask where
 
@@ -138,7 +139,7 @@ export default function route(link: Link): Target | undefined {
 }
 ```
 
-Return a profile name on its own (`"Work"`) when only one profile has that name, or `{ browser, profile }`. Return a list of them, first choice first, for a config.ts that syncs to Macs with different browsers: `[{ browser: "Dia", profile: "Primary" }, { browser: "Brave", profile: "Primary" }]` opens in the first one this Mac has. Entries in a list aren't limited to this Mac's profile names, so the same file type-checks on every Mac. A name more than one profile uses is left out of `ProfileName`, so returning it bare fails the type check. That means adding a same-named profile to another browser (or installing Firefox Developer Edition next to Firefox, which share profiles) stops a config.ts that returns that name until you add the browser. Two profiles with the same name in one browser can't be told apart at all: rename one in the browser. Without browser data access you can rename it under **Profiles › Edit Profiles…** instead; with access, betterlink takes names from the browser, so a rename there wouldn't stick.
+Return a profile name on its own (`"Work"`) when only one profile has that name, or `{ browser, profile }`. Return a list of them, first choice first, for a config.ts that syncs to Macs with different browsers: `[{ browser: "Dia", profile: "Primary" }, { browser: "Brave", profile: "Primary" }]` opens in the first one this Mac has. Entries in a list aren't limited to this Mac's profile names, so the same file type-checks on every Mac. A name more than one profile uses is left out of `ProfileName`, so returning it bare fails the type check. That means adding a same-named profile to another browser (or installing Firefox Developer Edition next to Firefox, which share profiles) stops a config.ts that returns that name until you add the browser. Two profiles with the same name in one browser can't be told apart at all: rename one under **Profiles › Edit Profiles…**. betterlink keeps a name or color you choose there when it reads the browser's profiles again. Dia is the exception: it finds a profile by its name there, so rename it in Dia.
 
 How it's checked and run:
 - betterlink type-checks it with its own copy of the TypeScript compiler, 6.0.3, the last release written in JavaScript. Nothing needs to be installed.
@@ -247,8 +248,8 @@ betterlink rules profiles                            # the profiles that have ru
 betterlink rules list --profile Work                 # one profile's rules, numbered by their place in the full order
 betterlink rules add --kind domain --pattern example.com --profile Work
 betterlink test https://app.example.com/billing      # where it would open, and why
-betterlink keys add --keys control,command --profile Work   # hold ⌃⌘ to open in Work
-betterlink test https://example.com --keys control,command  # as if ⌃⌘ were held
+betterlink keys add --keys option,command --profile Work   # hold ⌥⌘ to open in Work
+betterlink test https://example.com --keys option,command  # as if ⌥⌘ were held
 betterlink fallback set --browser Brave --profile Personal
 betterlink config check                              # type errors in config.ts, exactly as the app sees them
 betterlink --llms                                    # the full command list, for agents
@@ -291,9 +292,10 @@ For screenshots and manual checks, these environment variables change how better
 | Variable | Effect |
 |---|---|
 | `BETTERLINK_HOME` | Settings folder to use instead of the standard one. Use a temporary folder so tests never touch your real rules. This Mac's own settings (the sidebar, Sync, the toast, the text size) are separate for each such folder too. |
+| `BETTERLINK_TABS_SOCKET_DIR` | Folder the sidebar and the browsers' Tabs extensions meet in, instead of the standard one (under `BETTERLINK_HOME`, `tabs-sockets` in there, or a short folder in `/tmp` when that path is too long for a socket). Start the browser under test with the same variables as betterlink, or the two don't meet. |
 | `BETTERLINK_TABS_EXTENSION_DIR` | Folder betterlink keeps the Tabs extension in, instead of the standard one (under `BETTERLINK_HOME`, `tabs-extension` in there). |
 | `BETTERLINK_APPEARANCE` | `light` or `dark`, regardless of the system setting. |
-| `BETTERLINK_PAGE` | Page to open: `rules`, `profiles`, `permissions`, `config`, `general`, `log`, `about`. |
+| `BETTERLINK_PAGE` | Page to open: `rules`, `profiles`, `permissions`, `config`, `general`, `log` (while it is shown), `about`. |
 | `BETTERLINK_SYNC_DEVICE` | Tests only: this copy's sync device id, with its own sync settings, so two copies on one Mac sync like two Macs. |
 | `BETTERLINK_TRACE` | `1` logs sidebar diagnostics to `trace.log` in the settings folder: how far the sidebar trailed each window drag, each show and hide, each word on the focus from macOS and from the extension, each pairing the focus made or lost, how long each read of the window server's list took, and each closed window with what said it was gone. |
 | `BETTERLINK_SHEET` | `rules` or `profiles` opens that editor sheet. |

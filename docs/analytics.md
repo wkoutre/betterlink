@@ -36,7 +36,7 @@ To count Macs rather than launches, betterlink makes a random id on this Mac the
 
 ## Where it goes
 
-To [TelemetryDeck](https://telemetrydeck.com), a privacy-focused analytics service hosted in the EU, at `https://nom.telemetrydeck.com/v2/`. TelemetryDeck does not store IP addresses. The request carries no cookies and uses an ephemeral connection.
+To [TelemetryDeck](https://telemetrydeck.com), a privacy-focused analytics service hosted in the EU, at `https://nom.telemetrydeck.com/v2/`. TelemetryDeck does not store IP addresses. The request carries no cookies and uses an ephemeral connection. Its headers are the same on every Mac: `User-Agent` is always `betterlink` and `Accept-Language` always `en`, in place of the ones macOS would add, which name the macOS build and your languages.
 
 ## When nothing is sent
 

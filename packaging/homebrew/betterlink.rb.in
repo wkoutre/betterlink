@@ -1,6 +1,6 @@
-# Homebrew cask template. scripts/release.sh fills in @VERSION@ and @SHA256@
-# and writes dist/betterlink.rb, which each GitHub Release carries. It goes in
-# the wkoutre/homebrew-tap repo as Casks/betterlink.rb (RELEASING.md).
+# The betterlink cask. Made by scripts/release.sh in wkoutre/betterlink from
+# packaging/homebrew/betterlink.rb.in, which fills in the version and checksum.
+# Change it there: each release replaces this file (RELEASING.md).
 cask "betterlink" do
   version "@VERSION@"
   sha256 "@SHA256@"

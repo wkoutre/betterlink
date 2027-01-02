@@ -14,8 +14,13 @@ import Foundation
 /// Brave's item has no checkmark, on or off.
 @MainActor
 enum TabStripTakeover {
+    /// The browser missed a call of the last `read` or `press`: nothing more
+    /// was asked, and what it gave says nothing about the window.
+    private(set) static var missed = false
+
     /// The window's tab strip and toolbar, and the two View menu items.
     static func read(pid: pid_t, window: AXUIElement) -> TabStripReading {
+        missed = false
         let items = menuItems(pid: pid)
         func item(_ e: AXUIElement?) -> TabStripReading.Item? {
             e.map { .init(enabled: copy($0, kAXEnabledAttribute as String), mark: copy($0, kAXMenuItemMarkCharAttribute as String)) }
@@ -27,7 +32,7 @@ enum TabStripTakeover {
         // browser's own chrome, a few hundred elements at most, pages skipped.
         let walk = ChromeWalk()
         let read = walk.run(window) { role, e, children in
-            guard let f = frame(e) else { return true }
+            guard let f = frame(e) else { return !missed }
             if role == kAXTabGroupRole as String {
                 var height: CGFloat = 0
                 let tab = walk.firstTab(in: children) { height = frame($0)?.height ?? 0; return height > 0 }
@@ -35,10 +40,11 @@ enum TabStripTakeover {
             } else if holdsTextField(e, depth: 0) {
                 toolbars.append(f)
             }
-            return true
+            return !missed
         }
         // A browser that stopped answering partway was not seen whole.
         if !read { groups = []; toolbars = [] }
+        if !walk.answered { missed = true }
         // Exactly one of each, or it isn't known which is the window's own.
         return TabStripReading(tabs: groups.count == 1 ? groups[0].frame : nil, toolbar: toolbars.count == 1 ? toolbars[0] : nil,
                                tabHeight: groups.count == 1 ? groups[0].tabHeight : nil,
@@ -47,9 +53,13 @@ enum TabStripTakeover {
 
     /// Presses the View menu item. False when it isn't there or the press failed.
     static func press(_ press: TabStripReading.Press, pid: pid_t) -> Bool {
+        missed = false
         let items = menuItems(pid: pid)
-        guard let item = press == .showVertically ? items.show : items.collapse else { return false }
-        return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
+        guard !missed, let item = press == .showVertically ? items.show : items.collapse else { return false }
+        AXWindow.limitWaiting(on: item)
+        let answer = AXUIElementPerformAction(item, kAXPressAction as CFString)
+        if answer == .cannotComplete { missed = true }
+        return answer == .success
     }
 
     /// Only the View menu's exact titles (TabStripMenu), never a page-titled
@@ -82,9 +92,15 @@ enum TabStripTakeover {
         (copy(e, kAXChildrenAttribute as String) as [AXUIElement]?) ?? []
     }
 
+    /// Nothing once a call was missed: each of the many after it would wait
+    /// too, on the main thread.
     private static func copy<T>(_ e: AXUIElement, _ attr: String) -> T? {
+        guard !missed else { return nil }
+        AXWindow.limitWaiting(on: e)
         var v: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(e, attr as CFString, &v) == .success, let v else { return nil }
+        let answer = AXUIElementCopyAttributeValue(e, attr as CFString, &v)
+        if answer == .cannotComplete { missed = true }
+        guard answer == .success, let v else { return nil }
         return v as? T
     }
 }

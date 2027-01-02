@@ -143,7 +143,7 @@ const rules = Cli.create('rules', { description: 'Link Rules: the first rule tha
   })
 
 const keyNames = z.string()
-  .describe('Modifier keys, comma separated: control, option, shift, command (or ctrl, alt, cmd). Example: control,command')
+  .describe('Modifier keys, comma separated: control, option, shift, command (or ctrl, alt, cmd). Example: option,command. Leave out control: in most apps a Control-click opens a menu instead of the link')
 
 const keys = Cli.create('keys', {
   description: 'Modifier keys: hold them while clicking a link to open it in a profile. Checked before config.ts and Link Rules; the keys must match exactly',
@@ -195,7 +195,7 @@ const profiles = Cli.create('profiles', { description: 'Browser profiles that ru
     run: (c) => core('profiles.add', c.options),
   })
   .command('update', {
-    description: 'Rename or recolour a profile',
+    description: 'Rename or recolour a profile. The name and color stay when the browser is read again (not a Dia name: Dia finds a profile by it)',
     options: z.object({
       browser: z.string(),
       directory: z.string(),
@@ -210,7 +210,7 @@ const profiles = Cli.create('profiles', { description: 'Browser profiles that ru
     run: (c) => core('profiles.remove', c.options),
   })
   .command('import', {
-    description: "Read every installed browser's profile list (needs access to other apps' data; a terminal usually has it)",
+    description: "Read every installed browser's profile list, keeping names and colors chosen in betterlink, and profiles links are sent to (needs access to other apps' data; a terminal usually has it)",
     run: () => core('profiles.import'),
   })
 
@@ -229,8 +229,12 @@ const config = Cli.create('config', { description: 'config.ts: optional TypeScri
   .command('path', { description: "Show config.ts's path", run: () => core('config.path') })
   .command('init', { description: 'Create a starter config.ts (never overwrites)', run: () => core('config.init') })
   .command('check', {
-    description: 'Type-check config.ts exactly as betterlink does and list the errors',
-    run: () => core('config.check'),
+    description: 'Type-check config.ts exactly as betterlink does and list the errors; exits with 1 when there are any. Warnings name returns that may not be a profile on this Mac',
+    run: () => {
+      const found = core('config.check')
+      if ((found as { errors?: unknown[] }).errors?.length) process.exitCode = 1
+      return found
+    },
   })
 
 const defaultBrowser = Cli.create('default-browser', { description: 'Whether betterlink is the default browser' })
@@ -420,7 +424,10 @@ const sidebarProfiles = Cli.create('profiles', {
   })
   .command('remove', {
     description: 'Delete a Sidebar Profile and everything saved in it (the last one stays)',
-    options: z.object({ profile: z.string().describe('Name or id') }),
+    options: z.object({
+      profile: z.string().describe('Name or id'),
+      withContents: z.boolean().optional().describe('Needed to delete one that has things in it'),
+    }),
     run: (c) => core('sidebar.profiles.remove', c.options),
   })
   .command('assign', {
@@ -641,11 +648,13 @@ const sidebar = Cli.create('sidebar', {
   .command('undo', {
     description:
       "Undo the last thing done in the sidebar or by these commands (a move, a removal, a rename, tabs the sidebar closed), as ⌘Z in the sidebar does",
-    run: () => core('sidebar.undo', {}),
+    options: z.object({ skip: z.boolean().optional().describe('Pass over closed tabs whose browser is gone, without opening them') }),
+    run: (c) => core('sidebar.undo', c.options),
   })
   .command('redo', {
     description: 'Do again what undo took back, as ⇧⌘Z in the sidebar does',
-    run: () => core('sidebar.redo', {}),
+    options: z.object({ skip: z.boolean().optional().describe('Pass over closed tabs whose browser is gone, without closing them') }),
+    run: (c) => core('sidebar.redo', c.options),
   })
   .command('history', {
     description: 'What undo and redo would do, the next one first',
@@ -756,10 +765,10 @@ const tabs = Cli.create('tabs', { description: 'Open tabs in browsers with the b
   })
   .command('open', {
     description: 'Open a page in a new tab',
-    args: z.object({ url: z.string().describe('An http or https address, or a browser page such as chrome://settings') }),
+    args: z.object({ url: z.string().describe('An http, https or file address, or a browser page such as chrome://settings') }),
     options: z.object({
-      window: z.number().int().optional().describe('Window id; default is the focused window'),
-      browser: z.string().optional().describe('Only when two browsers have a window with this id'),
+      window: z.number().int().optional().describe('Window id; default is the window you used last'),
+      browser: z.string().optional().describe('Browser name or bundle id, from tabs list; default is the browser you used last'),
       background: z.boolean().optional().describe('Open it behind the tab you are on (a middle-click on a saved link in the sidebar)'),
     }),
     run: (c) => core('tabs.open', { url: c.args.url, window: c.options.window, browser: c.options.browser, background: c.options.background }),
@@ -1070,9 +1079,9 @@ export const cli = Cli.create('betterlink', {
 })
   .command('status', { description: 'Settings folder, rule and profile counts, fallback, installed browsers', run: () => core('status') })
   .command('test', {
-    description: 'Show where a link would open, and why, without opening it',
+    description: 'Show where a link would open, and why, without opening it (asks: true when the held keys would show Ask Where instead)',
     args: z.object({ link: z.string().describe('The link to test') }),
-    options: z.object({ keys: keyNames.optional().describe('Pretend these modifier keys are held, e.g. control,command') }),
+    options: z.object({ keys: keyNames.optional().describe('Pretend these modifier keys are held, e.g. option,command') }),
     run: (c) => core('test', { link: c.args.link, keys: c.options.keys }),
   })
   .command(rules)
@@ -1099,6 +1108,43 @@ export const cli = Cli.create('betterlink', {
   .command(changelog)
   .command(license)
   .command(agentSkill)
+
+type Issue = { code?: string; path?: PropertyKey[]; expected?: string; values?: unknown[]; message?: string }
+
+/** What is wrong with one value, in words. */
+function inWords(issue: Issue, data: Record<string, unknown>, label: (key: string) => string): string {
+  const key = String(issue.path?.[0] ?? '')
+  const name = label(key)
+  if (!(key in data)) return `${name} is missing`
+  if (issue.values) return `${name} must be ${issue.values.join(', ').replace(/, (?=[^,]*$)/, ' or ')}, not "${String(data[key])}"`
+  if (issue.code === 'invalid_type' && issue.expected === 'int') return `${name} must be a whole number`
+  if (issue.code === 'invalid_type') return `${name} must be ${issue.expected === 'number' ? 'a number' : issue.expected}`
+  return `${name}: ${issue.message}`
+}
+
+/** Has every command say what is wrong with its words and options
+ *  (`inWords`). Incur puts the checker's message, a JSON list of its issues,
+ *  into its own. */
+function sayProblemsInWords(commands: Map<string, Leaf>) {
+  for (const at of commands.values()) {
+    if (at.commands) sayProblemsInWords(at.commands)
+    for (const [schema, label] of [[at.args, (k: string) => `<${k}>`], [at.options, (k: string) => `--${k}`]] as const) {
+      if (!schema) continue
+      const parse = schema.parse.bind(schema)
+      schema.parse = (data: unknown) => {
+        try {
+          return parse(data)
+        } catch (e) {
+          const issues = (e as { issues?: Issue[] }).issues
+          if (!issues) throw e
+          const given = (data ?? {}) as Record<string, unknown>
+          throw Object.assign(new Error(''), { issues: issues.map((i) => ({ ...i, message: inWords(i, given, label) })) })
+        }
+      }
+    }
+  }
+}
+sayProblemsInWords(Cli.toCommands.get(cli) as unknown as Map<string, Leaf>)
 
 type Leaf = { args?: z.ZodObject<any>; options?: z.ZodObject<any>; commands?: Map<string, Leaf> }
 

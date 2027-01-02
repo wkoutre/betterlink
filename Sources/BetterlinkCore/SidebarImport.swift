@@ -28,17 +28,31 @@ public struct ImportedSidebar: Equatable, Sendable {
 public struct ImportNotes: Equatable, Sendable {
     /// Arc split views, saved as their tabs one after another.
     public var splitViews = 0
-    /// Easels, notes and other items with no web address (a file, an Arc page).
+    /// Items with no web address: Arc's easels, notes and pages; a browser's
+    /// bookmarklets, files and its own pages.
     public var skipped = 0
     /// Unpinned (Today) tabs, saved in a closed folder of their own.
     public var today = 0
+    /// Links past `SidebarImport.limit`.
+    public var overLimit = 0
 
-    public init(splitViews: Int = 0, skipped: Int = 0, today: Int = 0) {
-        self.splitViews = splitViews; self.skipped = skipped; self.today = today
+    public init(splitViews: Int = 0, skipped: Int = 0, today: Int = 0, overLimit: Int = 0) {
+        self.splitViews = splitViews; self.skipped = skipped; self.today = today; self.overLimit = overLimit
+    }
+
+    /// What to say of a bookmarks file's entries without a web address; nil for none.
+    public var notWeb: String? {
+        skipped == 0 ? nil : "\(skipped) \(skipped == 1 ? "bookmark" : "bookmarks") without a web address (bookmarklets, files, browser pages) stayed behind."
+    }
+
+    /// What to say of the links past the limit; nil for none.
+    public var pastLimit: String? {
+        overLimit == 0 ? nil : "One import brings \(SidebarImport.limit) links at most, so the last \(overLimit) stayed behind."
     }
 
     public static func + (a: Self, b: Self) -> Self {
-        Self(splitViews: a.splitViews + b.splitViews, skipped: a.skipped + b.skipped, today: a.today + b.today)
+        Self(splitViews: a.splitViews + b.splitViews, skipped: a.skipped + b.skipped, today: a.today + b.today,
+             overLimit: a.overLimit + b.overLimit)
     }
 }
 
@@ -62,7 +76,12 @@ public enum SidebarImportError: Error, Equatable, CustomStringConvertible {
 public enum SidebarImport {
     /// The most links one import brings in: more than anyone pins, and it
     /// keeps a huge or hostile file from swelling sidebar.json.
+    /// What is past it is counted, for the result to say so.
     public static let limit = 5000
+
+    /// The most folders inside each other an import makes. Links deeper than
+    /// that go into the last folder kept.
+    static let depth = 32
 
     // MARK: - Arc
 
@@ -119,6 +138,8 @@ public enum SidebarImport {
             out.append(imp)
         }
         guard !out.isEmpty else { throw SidebarImportError.notArc }
+        // The Favorites' own, once: several Spaces can share them.
+        out[0].notes = out[0].notes + ignored
         return out
     }
 
@@ -201,8 +222,8 @@ public enum SidebarImport {
             guard !seen.contains(child), let item = items[child], let data = item["data"] as? [String: Any] else { continue }
             let title = (item["title"] as? String) ?? ""
             if let tab = data["tab"] as? [String: Any] {
-                guard budget > 0 else { continue }
                 guard let url = tab["savedURL"] as? String, isWeb(url) else { notes.skipped += 1; continue }
+                guard budget > 0 else { notes.overLimit += 1; continue }
                 let name = !title.isEmpty ? title : ((tab["savedTitle"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? url)
                 out.append(.link(SavedLink(title: name, url: url)))
                 budget -= 1
@@ -287,7 +308,7 @@ public enum SidebarImport {
                 guard space != nil else { continue }
                 let address = String(line.dropFirst(2)).trimmingCharacters(in: .whitespaces)
                 guard isWeb(address), URLComponents(string: address)?.host != nil else { space?.notes.skipped += 1; continue }
-                guard budget > 0 else { continue }
+                guard budget > 0 else { space?.notes.overLimit += 1; continue }
                 budget -= 1
                 let link = SavedLink(title: URLComponents(string: address)?.host ?? address, url: address)
                 if inFavorites { space?.favorites.append(link) }
@@ -307,24 +328,29 @@ public enum SidebarImport {
     public static func chromiumBookmarks(_ data: Data) throws -> ImportedSidebar {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let roots = root["roots"] as? [String: Any] else { throw SidebarImportError.notBookmarks }
-        var budget = limit
-        var items = chromiumChildren(roots["bookmark_bar"], &budget, depth: 0)
+        var budget = limit, notes = ImportNotes()
+        var items = chromiumChildren(roots["bookmark_bar"], &budget, &notes, depth: 0)
         for (key, name) in [("other", "Other Bookmarks"), ("synced", "Mobile Bookmarks")] {
-            let inner = chromiumChildren(roots[key], &budget, depth: 0)
+            let inner = chromiumChildren(roots[key], &budget, &notes, depth: 0)
             if !inner.isEmpty { items.append(.folder(SidebarFolder(name: name, expanded: false, items: inner))) }
         }
-        return ImportedSidebar(name: "Bookmarks", items: items)
+        var out = ImportedSidebar(name: "Bookmarks", items: items)
+        out.notes = notes
+        return out
     }
 
-    private static func chromiumChildren(_ node: Any?, _ budget: inout Int, depth: Int) -> [SidebarItem] {
-        guard depth < 32, let children = (node as? [String: Any])?["children"] as? [Any] else { return [] }
+    private static func chromiumChildren(_ node: Any?, _ budget: inout Int, _ notes: inout ImportNotes, depth: Int) -> [SidebarItem] {
+        guard let children = (node as? [String: Any])?["children"] as? [Any] else { return [] }
         var out: [SidebarItem] = []
         for case let c as [String: Any] in children {
             let name = (c["name"] as? String) ?? ""
             if c["type"] as? String == "folder" {
-                let inner = chromiumChildren(c, &budget, depth: depth + 1)
+                let inner = chromiumChildren(c, &budget, &notes, depth: depth + 1)
+                if depth + 1 >= Self.depth { out += inner; continue }
                 out.append(.folder(SidebarFolder(name: name.isEmpty ? "Folder" : name, expanded: false, items: inner)))
-            } else if let url = c["url"] as? String, isWeb(url), budget > 0 {
+            } else if let url = c["url"] as? String {
+                guard isWeb(url) else { notes.skipped += 1; continue }
+                guard budget > 0 else { notes.overLimit += 1; continue }
                 out.append(.link(SavedLink(title: name.isEmpty ? url : name, url: url)))
                 budget -= 1
             }
@@ -339,16 +365,20 @@ public enum SidebarImport {
     /// An inline `ICON="data:…"` becomes the link's icon.
     public static func bookmarksHTML(_ text: String) -> ImportedSidebar {
         // One pass over the four tags that matter, in document order.
-        let pattern = #"<H3[^>]*>(.*?)</H3>|<A\s([^>]*)>(.*?)</A>|<DL[^>]*>|</DL>"#
+        // A quoted value may hold a ">" (a bookmarklet's `=>`), which doesn't end its tag.
+        let pattern = #"<H3[^>]*>(.*?)</H3>|<A\s((?:"[^"]*"|[^">]+)*+)>(.*?)</A>|<DL[^>]*>|</DL>"#
         guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else {
             return ImportedSidebar(name: "Bookmarks")
         }
         let ns = text as NSString
-        var budget = limit
+        var budget = limit, notes = ImportNotes()
         // The open lists, innermost last. A folder's name waits for its <DL>.
         var stack: [(name: String?, items: [SidebarItem])] = [(nil, [])]
+        // Lists open past `depth`: their links go into the last one kept.
+        var deeper = 0
         var pendingFolder: String?
         func close() {
+            if deeper > 0 { deeper -= 1; return }
             guard stack.count > 1 else { return }
             let done = stack.removeLast()
             if let name = done.name {
@@ -364,21 +394,25 @@ public enum SidebarImport {
                 pendingFolder = name.isEmpty ? "Folder" : name
             } else if m.range(at: 2).location != NSNotFound {
                 let attrs = ns.substring(with: m.range(at: 2))
-                guard budget > 0, let url = attribute("HREF", in: attrs).map(unescape), isWeb(url) else { continue }
+                guard let url = attribute("HREF", in: attrs).map(unescape) else { continue }
+                guard isWeb(url) else { notes.skipped += 1; continue }
+                guard budget > 0 else { notes.overLimit += 1; continue }
                 let title = unescape(stripTags(ns.substring(with: m.range(at: 3))))
                 let icon = attribute("ICON", in: attrs).flatMap { $0.hasPrefix("data:image/") && $0.count < 64 * 1024 ? $0 : nil }
                 stack[stack.count - 1].items.append(.link(SavedLink(title: title.isEmpty ? url : title, url: url, icon: icon)))
                 budget -= 1
             } else if whole.hasPrefix("<DL") {
-                guard stack.count < 32 else { continue }
-                stack.append((pendingFolder, []))
+                if stack.count > depth { deeper += 1 } else { stack.append((pendingFolder, [])) }
                 pendingFolder = nil
             } else {
                 close()
             }
         }
+        deeper = 0
         while stack.count > 1 { close() }
-        return ImportedSidebar(name: "Bookmarks", items: stack[0].items)
+        var out = ImportedSidebar(name: "Bookmarks", items: stack[0].items)
+        out.notes = notes
+        return out
     }
 
     private static func attribute(_ name: String, in attrs: String) -> String? {
@@ -451,8 +485,8 @@ extension SidebarLibrary {
     }
 
     /// Makes each import a Sidebar Profile of its own (an Arc Space becomes a
-    /// Sidebar Profile). Empty ones are skipped; a name already in use gets a
-    /// number. An untouched starter library is replaced instead of kept as an
+    /// Sidebar Profile). Empty ones are skipped; a name already in use
+    /// (`nameProblem`) gets a number. An untouched starter library is replaced instead of kept as an
     /// empty first profile, keeping its browser-profile links.
     ///
     /// With `replacing`, a Space imported before refills the Sidebar Profile
@@ -474,8 +508,9 @@ extension SidebarLibrary {
                 made.append(profiles[i].id)
                 continue
             }
-            var name = imp.name, n = 2
-            while profiles.contains(where: { $0.name == name }) { name = "\(imp.name) \(n)"; n += 1 }
+            let base = imp.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            var name = base.isEmpty ? "Imported" : base, n = 2
+            while nameProblem(name) != nil { name = "\(base.isEmpty ? "Imported" : base) \(n)"; n += 1 }
             var p = SidebarProfile(name: name, favorites: [], items: imp.items, theme: imp.theme)
             // Past `maxFavorites`, the rest of a Space's pinned tabs lead its list.
             p.items = p.addFavorites(imp.favorites).map { .link($0) } + p.items

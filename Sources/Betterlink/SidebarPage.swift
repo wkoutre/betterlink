@@ -577,6 +577,7 @@ private struct FavoriteShortcutsRow: View {
             s.set(n, $0)
             sidebar.favoriteShortcuts = s
         }
+        .disabled(!pro.isPro)
         if current != nil {
             Button("Clear") {
                 var s = sidebar.favoriteShortcuts
@@ -632,8 +633,11 @@ extension Shortcut {
     }
 }
 
-/// Click, then press the new shortcut. Escape cancels. `check` says why a
-/// shortcut pressed can't be used, or nil to take it (`record`).
+/// Click, then press the new shortcut. Escape cancels, and so do a click
+/// anywhere else, the window losing the keyboard and another recorder
+/// starting: left recording, it would take the next key meant for something
+/// else. `check` says why a shortcut pressed can't be used, or nil to take it
+/// (`record`).
 private struct KeyRecorder: View {
     var current: Shortcut?
     var prompt: String
@@ -642,21 +646,33 @@ private struct KeyRecorder: View {
     @State private var recording = false
     @State private var monitor: Any?
     @State private var hint: String?
+    /// The pointer is over the button, whose own click stops the recording.
+    @State private var over = false
+    /// Stops the recorder that is recording.
+    @MainActor private static var stopCurrent: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
             Button(recording ? "Press a shortcut…" : current?.display ?? "None") { recording ? stop() : start() }
                 .monospaced()
+                .onHover { over = $0 }
                 .accessibilityLabel(recording ? "Recording a shortcut" : "Shortcut \(current?.display ?? "none"). Click to change.")
             if let hint { Text(hint).font(DS.TextStyle.caption).foregroundStyle(DS.Palette.textTertiary) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in stop() }
         .onDisappear(perform: stop)
     }
 
     private func start() {
+        Self.stopCurrent?()
+        Self.stopCurrent = { stop() }
         recording = true
         hint = prompt
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { e in
+            guard e.type == .keyDown else {
+                if !over { stop() }
+                return e
+            }
             if e.keyCode == 53 { stop(); return nil } // Escape
             var m: UInt32 = 0
             let f = e.modifierFlags
@@ -677,6 +693,8 @@ private struct KeyRecorder: View {
     }
 
     private func stop() {
+        guard recording else { return }
+        Self.stopCurrent = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         recording = false

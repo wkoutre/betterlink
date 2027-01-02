@@ -95,9 +95,27 @@ public enum AgentSkill {
             let dir = folder(agent)
             var isDir: ObjCBool = false
             guard FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir) else { return .missing }
+            if isDir.boolValue, isEmpty(dir) { return .missing }
             guard isDir.boolValue, let text = try? String(contentsOf: dir.appendingPathComponent("SKILL.md"), encoding: .utf8) else { return .other }
             if text == skill { return .installed }
             return AgentSkill.frontMatterName(text) == AgentSkill.name ? .outdated : .other
+        }
+
+        /// Nothing in it, or only the file Finder leaves in folders it showed.
+        private func isEmpty(_ dir: URL) -> Bool {
+            (try? FileManager.default.contentsOfDirectory(atPath: dir.path))?.allSatisfy { $0 == ".DS_Store" } == true
+        }
+
+        /// Where the agent's `betterlink` folder points when it is a link.
+        private func linkTarget(_ agent: CodingAgent) -> URL? {
+            let dir = folder(agent)
+            guard let to = try? FileManager.default.destinationOfSymbolicLink(atPath: dir.path) else { return nil }
+            return URL(fileURLWithPath: to, relativeTo: dir.deletingLastPathComponent()).standardizedFileURL
+        }
+
+        /// Whether it is a link to a folder that is gone.
+        private func isDeadLink(_ agent: CodingAgent) -> Bool {
+            linkTarget(agent) != nil && !FileManager.default.fileExists(atPath: folder(agent).path)
         }
 
         public func install(_ agent: CodingAgent) throws {
@@ -105,26 +123,45 @@ public enum AgentSkill {
             if state(agent) == .other {
                 throw Problem(message: "\(dir.path) holds a skill that isn't betterlink's, so it was left alone.")
             }
+            if isDeadLink(agent) { try FileManager.default.removeItem(at: dir) }
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try Data(skill.utf8).write(to: dir.appendingPathComponent("SKILL.md"), options: .atomic)
         }
 
-        /// Removes betterlink's skill. A `betterlink` folder that is a link
-        /// (as `npx skills add` makes for some agents) loses only the link.
-        public func remove(_ agent: CodingAgent) throws {
+        public func remove(_ agent: CodingAgent) throws { try remove([agent]) }
+
+        /// Removes betterlink's skill for `agents` and answers those that had
+        /// it. A `betterlink` folder that is a link (as `npx skills add` makes
+        /// for some agents) loses only the link; an agent not named here whose
+        /// link leads to a folder that goes gets a copy of its own instead.
+        @discardableResult
+        public func remove(_ agents: [CodingAgent]) throws -> [CodingAgent] {
             let fm = FileManager.default
-            let dir = folder(agent)
-            switch state(agent) {
-            case .missing: return
-            case .other: throw Problem(message: "\(dir.path) holds a skill that isn't betterlink's, so it was left alone.")
-            case .installed, .outdated:
-                if (try? fm.destinationOfSymbolicLink(atPath: dir.path)) != nil {
-                    try fm.removeItem(at: dir)
-                    return
-                }
-                try fm.removeItem(at: dir.appendingPathComponent("SKILL.md"))
-                if (try? fm.contentsOfDirectory(atPath: dir.path))?.isEmpty == true { try fm.removeItem(at: dir) }
+            if let other = agents.first(where: { state($0) == .other }) {
+                throw Problem(message: "\(folder(other).path) holds a skill that isn't betterlink's, so it was left alone.")
             }
+            let had = agents.filter { state($0) != .missing }
+            // Links first: once the folder they lead to is gone they look like nothing.
+            for a in agents where linkTarget(a) != nil && (had.contains(a) || leadsToAnAgent(a)) { try fm.removeItem(at: folder(a)) }
+            for a in agents where linkTarget(a) == nil {
+                let dir = folder(a), file = dir.appendingPathComponent("SKILL.md")
+                if let text = try? Data(contentsOf: file) {
+                    for other in AgentSkill.agents where !agents.contains(other) && linkTarget(other)?.path == dir.standardizedFileURL.path {
+                        try fm.removeItem(at: folder(other))
+                        try fm.createDirectory(at: folder(other), withIntermediateDirectories: true)
+                        try text.write(to: folder(other).appendingPathComponent("SKILL.md"), options: .atomic)
+                    }
+                    try fm.removeItem(at: file)
+                }
+                if isEmpty(dir) { try fm.removeItem(at: dir) }
+            }
+            return had
+        }
+
+        /// Whether a link leads to another agent's `betterlink` folder, there or gone.
+        private func leadsToAnAgent(_ agent: CodingAgent) -> Bool {
+            guard let to = linkTarget(agent)?.path else { return false }
+            return AgentSkill.agents.contains { folder($0).standardizedFileURL.path == to }
         }
 
         /// Replaces every older betterlink skill with this copy's, so an
@@ -197,11 +234,12 @@ public enum SkillAgent {
             }
             return .success(report(["installed": installed, "skipped": skipped]))
         case "agent-skill.remove":
-            let targets = named ?? AgentSkill.agents.filter { [.installed, .outdated].contains(installer.state($0)) }
-            for a in targets {
-                do { try installer.remove(a) } catch { return .failure(Refusal(message: error.localizedDescription)) }
-            }
-            return .success(report(["removed": targets.map(\.id)]))
+            // With no agent named, every one: the ones listed are those that had it.
+            let shown = named ?? installer.listed()
+            do {
+                let had = try installer.remove(named ?? AgentSkill.agents.filter { installer.state($0) != .other })
+                return .success(report(["removed": had.filter(shown.contains).map(\.id)]))
+            } catch { return .failure(Refusal(message: error.localizedDescription)) }
         default:
             return .failure(Refusal(message: "Unknown command \(command)."))
         }

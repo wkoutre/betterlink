@@ -48,6 +48,24 @@ import Testing
         #expect(rule.matches(held) == match)
     }
 
+    /// What betterlink offers and teaches must work: Ask Where refuses
+    /// Control, and a Modifier Keys row used to start with it.
+    @Test func theKeysOfferedAreOnesALinkCanBeClickedWith() {
+        for keys in ModifierRule.starters {
+            #expect(AskWhere.problem(keys, modifierRules: []) == nil, "\(keys.symbols)")
+            #expect(ModifierRule(keys: keys, profile: "Default").note == nil, "\(keys.symbols)")
+        }
+        #expect(ModifierRule.starter(used: [], ask: []).symbols == "⌥⌘")
+        #expect(ModifierRule.starter(used: [[.option, .command]], ask: [.shift, .command]) == [.option, .shift])
+        #expect(ModifierRule.starter(used: Set(ModifierRule.starters), ask: []) == [])
+    }
+
+    /// Rules saved with Control keep working, with a note rather than a problem.
+    @Test func savedControlRulesStayValid() {
+        #expect(rule.problem == nil && rule.note != nil)
+        #expect(rule.matches([.control, .command]))
+    }
+
     @Test func aRuleWithNoKeysIsAProblemAndNeverMatches() {
         let empty = ModifierRule(keys: [], profile: "Profile 1")
         #expect(empty.problem != nil)

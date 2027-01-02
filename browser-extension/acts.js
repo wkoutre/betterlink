@@ -46,8 +46,12 @@ function has(api, path) {
   return at !== undefined && at !== null;
 }
 
-// The actions this browser can run, for the hello.
-export const actsFor = (api) => Object.keys(NEEDS).filter((name) => has(api, NEEDS[name]));
+// Firefox and the browsers built on it: no other has this call.
+const isFirefox = (api) => has(api, "runtime.getBrowserInfo");
+
+// The actions this browser can run, for the hello. Firefox has setEnabled,
+// for themes only.
+export const actsFor = (api) => Object.keys(NEEDS).filter((name) => has(api, NEEDS[name]) && !(name === "setExtension" && isFirefox(api)));
 
 // What Delete browsing data can delete: [key, the browser's data types].
 export const DATA_TYPES = {
@@ -274,6 +278,12 @@ export function createActs(api, { self = "" } = {}) {
       if (!keys.length || keys.some((k) => !DATA_TYPES[k])) throw new Error("unknown data type");
       if (!Number.isFinite(since) || since < 0) throw new Error("no since");
       const what = Object.assign({}, ...keys.map((k) => DATA_TYPES[k]));
+      if (isFirefox(api)) {
+        // A type Firefox doesn't know stops the whole call.
+        delete what.cacheStorage;
+        // It would delete the cookies, then fail on the rest.
+        if (what.localStorage && since > 0) throw new Error("Firefox deletes site data only all at once; choose all time");
+      }
       await api.browsingData.remove({ since }, what);
     },
     // Every extension but this one, by name.

@@ -101,6 +101,61 @@ struct TabStoreTests {
         #expect(s.tabs[11]?.windowId == 2)
     }
 
+    /// Merge windows, live in Chromium: the moved tab was active in its old
+    /// window, and the window it lands in keeps the tab it showed.
+    @Test func aMergedWindowKeepsOneActiveTab() {
+        var s = seeded()
+        s.apply(decode(#"{"type":"event","kind":"windowCreated","seq":2,"windowId":2,"focused":false,"incognito":false}"#))
+        s.apply(decode(#"{"type":"event","kind":"tabCreated","seq":3,"tab":\#(tabJSON(20, 2, 0, active: true))}"#))
+        s.apply(decode(#"{"type":"event","kind":"tabDetached","seq":4,"tabId":20,"windowId":2,"fromIndex":0}"#))
+        s.apply(decode(#"{"type":"event","kind":"tabAttached","seq":5,"tabId":20,"windowId":1,"toIndex":2}"#))
+        #expect(s.entry(1)?.tabs.filter(\.active).map(\.id) == [10])
+        // Dragged out into a window of its own, it is still the one showing.
+        s.apply(decode(#"{"type":"event","kind":"tabDetached","seq":6,"tabId":10,"windowId":1,"fromIndex":0}"#))
+        s.apply(decode(#"{"type":"event","kind":"tabAttached","seq":7,"tabId":10,"windowId":3,"toIndex":0}"#))
+        #expect(s.entry(3)?.tabs.filter(\.active).map(\.id) == [10])
+    }
+
+    /// An update made while the tab was between windows, or one that took over
+    /// another tab's place, names a window the tab isn't listed in.
+    @Test func aTabsWindowIsTheOneItIsListedIn() {
+        var s = seeded()
+        s.apply(decode(#"{"type":"event","kind":"tabUpdated","seq":2,"changes":["title"],"tab":\#(tabJSON(11, -1, 1))}"#))
+        #expect(s.tabs[11]?.windowId == 1)
+        s.apply(decode(#"{"type":"event","kind":"tabReplaced","seq":3,"tabId":30,"removedTabId":11}"#))
+        s.apply(decode(#"{"type":"event","kind":"tabReplaced","seq":4,"tabId":31,"removedTabId":30,"tab":\#(tabJSON(31, -1, 1))}"#))
+        #expect(ids(s) == [10, 31])
+        #expect(s.tabs[31]?.windowId == 1)
+    }
+
+    /// Zen lists only the workspace in front, and says nothing of a switch but
+    /// which tab shows then (Zen 1.28, live).
+    @Test func aTabShownThatIsNotListedAsksForTheList() {
+        var s = seeded()
+        #expect(s.apply(decode(#"{"type":"event","kind":"tabActivated","seq":2,"tabId":77,"windowId":1}"#)) == .needsSnapshot)
+        #expect(s.apply(decode(#"{"type":"event","kind":"tabActivated","seq":3,"tabId":11,"windowId":1}"#)) == .applied)
+    }
+
+    /// A tab of another workspace changes its title: it isn't put in this
+    /// one's list. The list is asked for once, not at every title.
+    @Test func anUpdateOfATabNotListedAsksOnceAndListsNothing() {
+        var s = seeded()
+        let update = { (seq: Int, id: Int) in self.decode(#"{"type":"event","kind":"tabUpdated","seq":\#(seq),"changes":["title"],"tab":\#(self.tabJSON(id, 1, 1))}"#) }
+        #expect(s.apply(update(2, 77)) == .needsSnapshot)
+        #expect(s.apply(update(3, 77)) == .applied)
+        #expect(ids(s) == [10, 11])
+        #expect(s.tabs[77] == nil)
+        // Zen's own empty tab has no id at all.
+        #expect(s.apply(update(4, -1)) == .applied)
+        #expect(ids(s) == [10, 11])
+    }
+
+    @Test func anUpdateThatShowsATabLeavesOneActive() {
+        var s = seeded()
+        s.apply(decode(#"{"type":"event","kind":"tabUpdated","seq":2,"changes":["status"],"tab":\#(tabJSON(11, 1, 1, active: true))}"#))
+        #expect(s.entry(1)?.tabs.filter(\.active).map(\.id) == [11])
+    }
+
     @Test func updatedKeepsPosition() {
         var s = seeded()
         s.apply(decode(#"{"type":"event","kind":"tabUpdated","seq":2,"tab":{"id":10,"windowId":1,"index":0,"title":"A2","url":"https://a2/","favIconUrl":"","active":true,"pinned":false,"audible":false,"status":"complete"},"changes":["title"]}"#))

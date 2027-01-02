@@ -110,20 +110,27 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
   // the snapshot is read again instead, and such an event that fired before
   // that reading began is dropped: the reading shows it. Every other event
   // sets its tab or window to where the browser says, so it is sent after.
-  let collecting = 0;
+  //
+  // One snapshot is read at a time, and everything that asks for one
+  // meanwhile (at every connect this copy takes one and the app, joining,
+  // asks) gets that one. Two readings at once shared what waits here: the one
+  // that ended first took events the other still needed, and the app's list
+  // kept a tab missing or out of order.
+  let collecting = null; // the snapshot being read: { icons, reads, asked, read, done }
   let waiting = [];
+  let held = 0; // events and acks that ever waited, to tell which came after a reading began
+  const hold = (w) => waiting.push({ ...w, n: ++held });
   const emitNow = (kind, body) => send({ type: "event", kind, seq: ++seq, t: now(), ...body });
-  const emit = (kind, body) => (collecting ? waiting.push({ kind, body }) : emitNow(kind, body));
-  const reply = (msg) => (collecting ? waiting.push({ msg }) : send(msg));
+  const emit = (kind, body) => (collecting ? hold({ kind, body }) : emitNow(kind, body));
+  const reply = (msg) => (collecting ? hold({ msg }) : send(msg));
   function flush() {
-    if (collecting) return;
     const out = waiting;
     waiting = [];
     for (const w of out) w.msg ? send(w.msg) : emitNow(w.kind, w.body);
   }
   const PLACES = new Set(["tabCreated", "tabMoved", "tabAttached", "tabDetached", "tabReplaced"]);
   const placesATab = (w) => !!w.kind && PLACES.has(w.kind);
-  // At most this many readings for one snapshot, while tabs keep moving under it.
+  // At most this many readings before a snapshot goes out, while tabs keep moving under it.
   const READS = 3;
   const iconSent = new Map(); // tabId -> the page and the icon address whose icon was last looked up
   const tabSent = new Map(); // tabId -> the tab as last sent in an update
@@ -244,33 +251,62 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
   // `icons: false` (the app checking a list it already has, see
   // `Command.refresh`) leaves out the icons: the app keeps the ones it has
   // for tabs still at the same address.
-  async function snapshot({ icons = true } = {}) {
-    collecting++;
+  function snapshot({ icons = true } = {}) {
+    if (collecting) {
+      collecting.icons ||= icons;
+      // The browser has gone quiet on this one: ask it again, and take
+      // whichever answer comes first.
+      if (now() - collecting.asked >= stallMs) collecting.read();
+      return collecting.done;
+    }
+    const job = { icons, reads: 0, asked: 0 };
+    collecting = job;
+    job.done = new Promise((resolve, reject) => {
+      const settle = (wins, error) => {
+        collecting = null;
+        try {
+          if (error) { flush(); reject(error); } else { sendSnapshot(wins, job.icons); resolve(); }
+        } catch (e) { reject(e); }
+      };
+      job.read = async () => {
+        const start = held; // what was held before this reading began, it shows
+        job.reads++;
+        job.asked = now();
+        let wins;
+        try {
+          wins = await browserCall("windows.getAll", () => chrome.windows.getAll({ populate: true, windowTypes: WINDOW_TYPES }));
+        } catch (e) {
+          if (collecting === job) settle(null, e);
+          return;
+        }
+        if (collecting !== job) return;
+        waiting = waiting.filter((w) => w.n > start || !placesATab(w));
+        if (job.reads < READS && waiting.some(placesATab)) job.read();
+        else {
+          // Tabs moved under the last reading too: those moves go out over a
+          // list that may already show them, so the app gets its order from
+          // another snapshot right behind this one.
+          const moving = waiting.some(placesATab);
+          settle(wins);
+          if (moving) snapshot({ icons: false }).catch(() => {});
+        }
+      };
+    });
     // The groups are listed alongside, not waited for (see groupMap).
     readGroups();
-    let wins;
-    try {
-      for (let read = 1; ; read++) {
-        const start = waiting.length; // held before this reading began
-        wins = await browserCall("windows.getAll", () => chrome.windows.getAll({ populate: true, windowTypes: WINDOW_TYPES }));
-        const moved = waiting.slice(start).some(placesATab);
-        // This reading began after those, so it shows them.
-        waiting = waiting.filter((w, i) => i >= start || !placesATab(w));
-        if (!moved || read >= READS) break;
-      }
-    } catch (e) {
-      collecting--;
-      flush();
-      throw e;
-    }
+    job.read();
+    return job.done;
+  }
+
+  function sendSnapshot(wins, icons) {
     // The groups as last heard. A group listed or changed meanwhile goes out
     // as an event right behind the snapshot.
     const groups = [...groupMap.values()];
     told.clear();
     for (const w of wins) told.add(w.id);
     snapped = true;
-    // seq is assigned AFTER the await so no event can slip between the
-    // snapshot's contents and its sequence number.
+    // seq is assigned once the windows are read, so no event can slip between
+    // the snapshot's contents and its sequence number.
     send({
       type: "snapshot",
       seq: ++seq,
@@ -285,7 +321,6 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
       })),
       groups,
     });
-    collecting--;
     flush();
     // Icons follow the snapshot, one event per tab, so the list appears at once.
     // A check (`icons: false`) sends only those of pages not sent yet: the app
@@ -298,6 +333,12 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
     }
     for (const w of wins) for (const t of w.tabs || []) sendFavicon(t);
   }
+
+  // The list changed in a way no event tells.
+  const listAgain = () => { snapshot({ icons: false }).catch(() => {}); };
+  const isZen = (async () => {
+    try { return (await chrome.runtime.getBrowserInfo()).name === "Zen"; } catch { return false; }
+  })();
 
   // The window events take a filter of window types; the tab events take none.
   const windowFilter = { windowTypes: WINDOW_TYPES };
@@ -343,6 +384,9 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
       if (!WINDOW_TYPES.includes(w.type)) return; // where the filter couldn't be given (attach)
       told.add(w.id);
       emit("windowCreated", windowBody(w));
+      // Zen opens a window with every workspace's tabs announced, and lists
+      // only the front one's.
+      isZen.then((zen) => { if (zen) listAgain(); });
     }, windowFilter],
     // Every type: a window sent because a tab named it (DevTools) is reported
     // gone as well.
@@ -356,6 +400,15 @@ export function createBridge(chrome, send, now = () => Date.now(), favicon = asy
       if (previews) previews.focused(windowId);
     }, windowFilter],
   ];
+  // Zen lists only the tabs of the workspace in front, and sends nothing when
+  // another comes to the front but the tab that shows then. Where that is the
+  // empty tab Zen keeps in each, the one word of it is a highlight of no tab
+  // at all, which no other browser sends (Zen 1.28, live).
+  if (chrome.tabs.onHighlighted) {
+    listeners.push([chrome.tabs.onHighlighted, (info) => {
+      if (Array.isArray(info.tabIds) && info.tabIds.length === 0) listAgain();
+    }]);
+  }
   // Tab groups: made, renamed, recolored, collapsed or gone. Which tabs are
   // in one comes with each tab (its groupId, on tabUpdated).
   if (chrome.tabGroups) {

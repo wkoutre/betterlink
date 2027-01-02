@@ -79,6 +79,58 @@ private func script(_ ts: String) throws -> ConfigScript {
         #expect(s.route(web("https://a.com"), opener: nil) == .error("took too long"))
     }
 
+    /// Loops compiled to machine code, where the limit used to be missed in
+    /// the signed app.
+    @Test(arguments: ["while (true) {}", "while (Date.now() > 0) {}",
+                      "const xs = [1, 2, 3]; let n = 0; for (let i = 0; i < xs.length; ) { n += xs[i]!; }"])
+    func everyKindOfLoopIsStopped(_ body: String) throws {
+        try #require(ConfigScript.hasTimeLimit)
+        let s = try script("export default function route(link: Link): any { \(body) }")
+        let start = Date()
+        #expect(s.route(web("https://a.com"), opener: nil) == .error("took too long"))
+        #expect(Date().timeIntervalSince(start) < 2)
+    }
+
+    /// A promise chain that never ends runs after route() has returned and is
+    /// stopped too. Nothing is thrown, and what route() returned is its answer
+    /// (macOS 26 and 27.2.1); no value at all would read as "took too long".
+    @Test func aPromiseThatNeverEndsIsStopped() throws {
+        try #require(ConfigScript.hasTimeLimit)
+        let s = try script("export default function route(link: Link): any { const f = (): any => Promise.resolve().then(f); f(); }")
+        let start = Date()
+        let verdict = s.route(web("https://a.com"), opener: nil)
+        #expect(verdict == .error("took too long") || verdict == .noOpinion, "\(verdict)")
+        #expect(Date().timeIntervalSince(start) < 2)
+    }
+
+    @Test func aLoopWhileLoadingIsAnError() {
+        #expect(throws: ConfigError.compile(["config.ts took too long to load. Look for a loop outside route() that never ends."])) {
+            try script("let n = 0; while (true) { n++; }\nexport default function route(link: Link): any { return n; }")
+        }
+    }
+
+    @Test func aListTooLongIsAnError() throws {
+        let s = try script("export default function route(link: Link): any { const a: string[] = []; a.length = 4294967295; return a; }")
+        #expect(s.route(web("https://a.com"), opener: nil)
+                == .error("the list route() returns is too long: give at most 1000 profiles"))
+    }
+
+    /// Without a return type TypeScript accepts any return, so a route() that
+    /// can never work used to check as fine.
+    @Test func returnsThatCantWorkAreWarnedAbout() {
+        func warnings(_ ts: String) -> [String] { compiler.returnWarnings(ts, declarations: decls) }
+        let wrong = warnings("export default function route(link: Link) { return 'Wrok'; }")
+        #expect(wrong.count == 1 && wrong[0].hasPrefix("config.ts:1:45 ") && wrong[0].contains("Wrok"))
+        #expect(!warnings("export default function route(link: Link) { return 5; }").isEmpty)
+        #expect(warnings("export default async function route(link: Link) { return 'Work'; }")
+                == ["config.ts:1:1 route() can't be async: betterlink needs its answer right away."])
+        #expect(!warnings("export default (link: Link) => 'Wrok';").isEmpty)
+        #expect(warnings("export default function route(link: Link) { if (link.host) return 'Work'; }").isEmpty)
+        #expect(warnings("export default function route(link: Link) { return ['Work', 'Home']; }").isEmpty)
+        #expect(warnings("export default (link: Link) => 'Work';").isEmpty)
+        #expect(warnings(ConfigLoader.starterConfig).isEmpty)
+    }
+
     @Test func nonStringResultIsAnError() throws {
         let s = try script("export default function route(link: Link): any { return 42; }")
         #expect(s.route(web("https://a.com"), opener: nil) == .error("route() must return a profile name, { browser, profile }, a list of them, or undefined"))

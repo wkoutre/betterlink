@@ -54,6 +54,8 @@ on:
       - ".github/**"
       - "Tests/**"
       - "cli/test/**"
+      - "e2e/**"
+      - "browser-extension/tests/**"
       - "scripts/set-release-secrets.sh" # setup helpers, not in the app
       - "scripts/set-version.sh"
       - "scripts/release-version.sh"

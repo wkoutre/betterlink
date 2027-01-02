@@ -155,14 +155,20 @@ public struct BrowserProfile: Codable, Equatable, Hashable, Sendable, Identifiab
     public let name: String
     /// The profile's color as 0xRRGGBB, when the browser records one.
     public let color: UInt32?
+    /// The name or color was chosen in betterlink, so reading the browser's
+    /// profiles again keeps it. Absent (nil) for what came from the browser.
+    public let ownName: Bool?
+    public let ownColor: Bool?
     public var id: String { browser + "|" + directory }
     public var ref: ProfileRef { ProfileRef(browser: browser, directory: directory) }
 
-    public init(browser: String = Browser.brave.bundleId, directory: String, name: String, color: UInt32?) {
+    public init(browser: String = Browser.brave.bundleId, directory: String, name: String, color: UInt32?,
+                ownName: Bool? = nil, ownColor: Bool? = nil) {
         self.browser = browser; self.directory = directory; self.name = name; self.color = color
+        self.ownName = ownName; self.ownColor = ownColor
     }
 
-    private enum CodingKeys: String, CodingKey { case browser, directory, name, color }
+    private enum CodingKeys: String, CodingKey { case browser, directory, name, color, ownName, ownColor }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         // Before 0.2 betterlink only knew Brave, so a profile without a browser is Brave's.
@@ -170,6 +176,51 @@ public struct BrowserProfile: Codable, Equatable, Hashable, Sendable, Identifiab
         directory = try c.decode(String.self, forKey: .directory)
         name = try c.decode(String.self, forKey: .name)
         color = try c.decodeIfPresent(UInt32.self, forKey: .color)
+        ownName = try c.decodeIfPresent(Bool.self, forKey: .ownName)
+        ownColor = try c.decodeIfPresent(Bool.self, forKey: .ownColor)
+    }
+
+    /// `list` as a person left it, with each name and color that isn't the
+    /// one in `before` marked as chosen in betterlink. So is everything typed
+    /// for a profile added by hand.
+    public static func markingEdits(_ list: [BrowserProfile], since before: [BrowserProfile]) -> [BrowserProfile] {
+        list.map { p in
+            let old = before.first { $0.ref == p.ref }
+            return BrowserProfile(browser: p.browser, directory: p.directory, name: p.name, color: p.color,
+                                  ownName: p.name == old?.name ? old?.ownName : true,
+                                  ownColor: p.color == old?.color ? old?.ownColor : true)
+        }
+    }
+
+    /// What reading the browsers' own profile lists changed.
+    public struct Refresh: Equatable, Sendable {
+        public var profiles: [BrowserProfile]
+        /// Saved profiles the browser no longer lists: still saved because `keep` said so, or gone.
+        public var kept: [BrowserProfile]
+        public var dropped: [BrowserProfile]
+        /// Saved profiles that got another name from the browser, as they were.
+        public var renamed: [BrowserProfile]
+    }
+
+    /// The saved profiles after the browsers in `live` were read: theirs are
+    /// the browser's now, but for names and colors chosen in betterlink.
+    public static func refresh(_ saved: [BrowserProfile], with live: [BrowserProfile], keep: (ProfileRef) -> Bool = { _ in false }) -> Refresh {
+        let read = Set(live.map(\.browser)), listed = Set(live.map(\.ref))
+        let now = live.map { p -> BrowserProfile in
+            guard let old = saved.first(where: { $0.ref == p.ref }) else { return p }
+            // Once the browser says the same, it is the browser's again.
+            // Dia finds a profile by its name there, so another name would
+            // send its links to the fallback.
+            let byName = Browser.known(bundleId: p.browser)?.switchesProfileByScript == true
+            let ownName = old.ownName == true && old.name != p.name && !byName, ownColor = old.ownColor == true && old.color != p.color
+            return BrowserProfile(browser: p.browser, directory: p.directory, name: ownName ? old.name : p.name,
+                                  color: ownColor ? old.color : p.color, ownName: ownName ? true : nil, ownColor: ownColor ? true : nil)
+        }
+        let missing = saved.filter { read.contains($0.browser) && !listed.contains($0.ref) }
+        let kept = missing.filter { keep($0.ref) }
+        return Refresh(profiles: saved.filter { !read.contains($0.browser) } + now + kept, kept: kept,
+                       dropped: missing.filter { !keep($0.ref) },
+                       renamed: saved.filter { old in now.contains { $0.ref == old.ref && $0.name != old.name } })
     }
 
     /// The first profile in `list` that shares its name with another profile
