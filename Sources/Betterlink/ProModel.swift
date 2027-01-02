@@ -1,5 +1,6 @@
 import AppKit
 import BetterlinkCore
+import Network
 import SwiftUI
 
 /// This Mac's betterlink Pro access, for the window and the sidebar. The
@@ -17,6 +18,8 @@ final class ProModel: ObservableObject {
     @Published private(set) var problem: String?
 
     private var timer: Timer?
+    private var network: NWPathMonitor?
+    private var checking = false
 
     private init() {
         state = ProLicense.load(ProLicense.defaults())
@@ -40,6 +43,16 @@ final class ProModel: ObservableObject {
             }
         }
         timer?.tolerance = 600
+        // A Mac that was offline past the grace days gets its license back when
+        // the network does, not at the next hour.
+        guard needsLicense, network == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in ProModel.shared.checkLicenseIfDue() }
+        }
+        monitor.start(queue: .main)
+        network = monitor
     }
 
     /// Re-reads the stored state (the CLI may have changed it).
@@ -59,13 +72,15 @@ final class ProModel: ObservableObject {
 
     private func checkLicenseIfDue() {
         let s = state
-        guard needsLicense, ProLicense.needsValidation(s, now: Date()) else { return }
+        guard needsLicense, !checking, ProLicense.needsValidation(s, now: Date()) else { return }
+        checking = true
         Task.detached {
             let next = PolarLicense.refresh(s)
             await MainActor.run {
+                ProModel.shared.checking = false
                 // Only what Polar said about this same license is kept.
                 var now = ProLicense.load(ProLicense.defaults())
-                guard now.license?.key == s.license?.key else { return }
+                guard now.license == s.license else { return }
                 now.license = next.license
                 ProLicense.save(now, in: ProLicense.defaults())
                 ProModel.shared.reload()
@@ -78,8 +93,10 @@ final class ProModel: ObservableObject {
         working = true
         problem = nil
         let model = Self.macModel()
+        let current = ProLicense.load(ProLicense.defaults()).license
         Task.detached {
-            let result = PolarLicense.activate(key: key, model: model)
+            let result = PolarLicense.activation(of: key, current: current, validate: { PolarLicense.validate($0) },
+                                                 activate: { PolarLicense.activate(key: $0, model: model) })
             await MainActor.run {
                 let m = ProModel.shared
                 m.working = false
